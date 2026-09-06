@@ -14,9 +14,10 @@
 """
 
 import logging
-import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
+
+from data_provider.circuit_breaker import CircuitBreaker, CircuitBreakerRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -29,16 +30,6 @@ class AllSourcesFailedError(Exception):
         self.errors = errors or []
         detail = "; ".join(self.errors) if self.errors else "无详情"
         super().__init__(f"[{category}] 所有数据源均失败: {detail}")
-
-
-@dataclass
-class _SourceHealth:
-    """单个数据源的健康状态"""
-    healthy: bool = True
-    fail_count: int = 0
-    last_fail_at: float = 0.0
-    last_error: str = ""
-    permanent_skip: bool = False  # 权限/认证错误时永久跳过
 
 
 @dataclass
@@ -55,9 +46,10 @@ class DataSourceChain:
     # 指数退避最大冷却时间 (秒)
     MAX_COOLDOWN = 300
 
-    def __init__(self):
+    def __init__(self, registry: Optional[CircuitBreakerRegistry] = None):
         self._chains: Dict[str, List[DataSource]] = {}
-        self._health: Dict[str, _SourceHealth] = {}
+        self._registered: Dict[str, List[str]] = {}
+        self._breakers = registry or CircuitBreakerRegistry()
 
     def register(self, category: str, sources: List[DataSource]) -> None:
         """注册某数据类别的优先级链。
@@ -67,10 +59,13 @@ class DataSourceChain:
             sources: 有序数据源列表 (高优先级在前)
         """
         self._chains[category] = sources
-        for src in sources:
-            key = f"{category}:{src.name}"
-            if key not in self._health:
-                self._health[key] = _SourceHealth()
+        self._registered[category] = [src.name for src in sources]
+        self._breakers.configure(
+            category,
+            failure_threshold=1,
+            base_cooldown_seconds=2.0,
+            max_cooldown_seconds=float(self.MAX_COOLDOWN),
+        )
         logger.debug("[DataSourceChain] 注册 %s: %s",
                      category, [s.name for s in sources])
 
@@ -88,26 +83,24 @@ class DataSourceChain:
             raise AllSourcesFailedError(category, ["未注册任何数据源"])
 
         errors: List[str] = []
+        breaker = self._breakers.for_datatype(category)
 
         for src in sources:
             if not src.enabled:
                 continue
 
-            health_key = f"{category}:{src.name}"
-            health = self._health.get(health_key, _SourceHealth())
-
-            if not self._is_available(health):
+            if not breaker.is_available(src.name):
                 logger.debug("[DataSourceChain] 跳过 %s (冷却中)", src.name)
                 continue
 
             try:
                 result = src.fetch(**kwargs)
-                self._mark_success(health_key)
+                breaker.record_success(src.name)
                 return result
             except Exception as exc:
                 err_msg = f"{src.name}: {exc}"
                 errors.append(err_msg)
-                self._mark_failure(health_key, exc)
+                breaker.record_failure(src.name, exc)
                 logger.warning("[DataSourceChain] %s 失败: %s, 尝试下一个",
                                src.name, exc)
 
@@ -115,69 +108,33 @@ class DataSourceChain:
 
     def get_health_report(self) -> Dict[str, Dict[str, Any]]:
         """返回所有数据源的健康状态 (调试/监控用)"""
-        report = {}
-        for key, health in self._health.items():
-            report[key] = {
-                "healthy": health.healthy,
-                "fail_count": health.fail_count,
-                "permanent_skip": health.permanent_skip,
-                "last_error": health.last_error,
-            }
+        report: Dict[str, Dict[str, Any]] = {}
+        breaker_reports = self._breakers.get_health_report()
+        for category, source_names in self._registered.items():
+            states = breaker_reports.get(category, {})
+            names = list(dict.fromkeys([*source_names, *states.keys()]))
+            for source in names:
+                key = f"{category}:{source}"
+                state = states.get(source)
+                if state is None:
+                    report[key] = {
+                        "healthy": True,
+                        "fail_count": 0,
+                        "permanent_skip": False,
+                        "last_error": "",
+                    }
+                    continue
+                report[key] = {
+                    "healthy": state["state"] == CircuitBreaker.CLOSED and not state["permanent"],
+                    "fail_count": state["failures"],
+                    "permanent_skip": state["permanent"],
+                    "last_error": state["last_error"] or "",
+                }
         return report
 
     def reset(self, category: Optional[str] = None) -> None:
         """重置健康状态 (用于配置变更后)"""
-        keys_to_reset = []
-        for key in self._health:
-            if category is None or key.startswith(f"{category}:"):
-                keys_to_reset.append(key)
-        for key in keys_to_reset:
-            self._health[key] = _SourceHealth()
-
-    # ==================== 内部方法 ====================
-
-    def _is_available(self, health: _SourceHealth) -> bool:
-        """判断数据源是否可用 (基于指数退避)"""
-        if health.permanent_skip:
-            return False
-        if health.healthy:
-            return True
-        # 指数退避: 冷却 min(2^fail_count, MAX_COOLDOWN) 秒
-        cooldown = min(2 ** health.fail_count, self.MAX_COOLDOWN)
-        elapsed = time.monotonic() - health.last_fail_at
-        return elapsed >= cooldown
-
-    def _mark_success(self, key: str) -> None:
-        health = self._health.setdefault(key, _SourceHealth())
-        health.healthy = True
-        health.fail_count = 0
-        health.last_error = ""
-
-    def _mark_failure(self, key: str, exc: Exception) -> None:
-        health = self._health.setdefault(key, _SourceHealth())
-        health.healthy = False
-        health.fail_count += 1
-        health.last_fail_at = time.monotonic()
-        health.last_error = str(exc)
-
-        # 权限/认证/配额类错误 → 永久跳过（直到 reset）
-        if self._is_permanent_error(exc):
-            health.permanent_skip = True
-            logger.info("[DataSourceChain] %s 永久跳过 (权限/认证错误)", key)
-
-    @staticmethod
-    def _is_permanent_error(exc: Exception) -> bool:
-        """判断是否为需永久跳过的错误 (权限/认证/配额)"""
-        status_code = getattr(exc, "status_code", None)
-        if status_code in (401, 403):
-            return True
-
-        code_str = str(getattr(exc, "code", "") or "").upper()
-        if code_str in ("PERMISSION_DENIED", "FORBIDDEN", "AUTHENTICATION_FAILED",
-                         "INVALID_API_KEY"):
-            return True
-
-        msg = str(exc).lower()
-        permanent_keywords = ("api key", "authentication", "permission denied",
-                              "forbidden", "unauthorized", "invalid key")
-        return any(kw in msg for kw in permanent_keywords)
+        if category is None:
+            self._breakers.reset()
+        else:
+            self._breakers.reset(datatype=category)
