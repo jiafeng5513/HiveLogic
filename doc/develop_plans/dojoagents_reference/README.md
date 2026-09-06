@@ -18,7 +18,10 @@ dojoagents_reference_analysis.md        【L0 出发点】DojoAgents 借鉴分�
 │       ├─ 03_data_asset_plan.md             【L2 计划】数据资产化：板块分类/预计算/持久化与主数据治理
 │       └─ 04_deployment_topology_plan.md    【L2 计划】部署拓扑：个人服务器化（7×24 数据底座）
 │
-├─【Agent 方向】待展开（见分析文档第十节待办：Agent Loop / Harness / 多智能体）
+├─【Agent 方向】框架评估已完成，其余待展开
+│   │
+│   └─ 05_agent_framework_evaluation.md    【L2 评估】Agent 框架引入评估（CrewAI/AutoGen/MetaGPT/LangGraph）
+│                                           结论：不引入；LangGraph 保持开放，融合 DojoAgents 经验后复评
 │
 └─【UI 方向】待展开（见分析文档第十节待办：SSE 流式 / 活动可视化）
 ```
@@ -28,7 +31,7 @@ dojoagents_reference_analysis.md        【L0 出发点】DojoAgents 借鉴分�
 | 方向 | 状态 | 现有文档 | 下一步 |
 |---|---|---|---|
 | 数据 | **已盘点，计划就绪** | 00（盘点）、01（行情）、02（新闻）、03（资产化）、04（部署拓扑） | 启动顺序见 03/04 的协同章节（01 P1-2 → 04 P0+P1 → 03 → 01 P3，02 可并行） |
-| Agent | 待展开 | — | Agent Loop 拆解、Harness 护栏落地、ConfigStore |
+| Agent | 框架评估完成，其余待展开 | 05（框架评估：不引入，LangGraph 保持开放待复评） | Agent Loop 拆解、Harness 护栏落地、ConfigStore |
 | UI | 待展开 | — | SSE 流式协议、Agent 活动可视化 |
 
 ## 编号规则
