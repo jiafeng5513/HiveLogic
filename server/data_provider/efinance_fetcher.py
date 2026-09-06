@@ -58,9 +58,9 @@ from .market_stats import calc_market_stats
 from .normalization import hands_to_shares
 from .realtime_types import (
     UnifiedRealtimeQuote, RealtimeSource,
-    get_realtime_circuit_breaker,
     safe_float, safe_int  # 使用统一的类型转换函数
 )
+from .circuit_breaker_registry import get_circuit_breaker_registry
 
 
 # 保留旧的类型别名，用于向后兼容
@@ -608,7 +608,7 @@ class EfinanceFetcher(BaseFetcher):
             return self._get_etf_realtime_quote(stock_code)
 
         import efinance as ef
-        circuit_breaker = get_realtime_circuit_breaker()
+        circuit_breaker = get_circuit_breaker_registry().for_datatype("realtime")
         source_key = "efinance"
         
         # 检查熔断器状态
@@ -706,7 +706,7 @@ class EfinanceFetcher(BaseFetcher):
             return None
         except Exception as e:
             logger.info(f"[API错误] 获取 {stock_code} 实时行情(efinance)失败: {e}")
-            circuit_breaker.record_failure(source_key, str(e))
+            circuit_breaker.record_failure(source_key, e)
             return None
 
     def _get_etf_realtime_quote(self, stock_code: str) -> Optional[UnifiedRealtimeQuote]:
@@ -716,7 +716,7 @@ class EfinanceFetcher(BaseFetcher):
         efinance 默认实时接口仅返回股票数据，ETF 需要显式传入 ['ETF']。
         """
         import efinance as ef
-        circuit_breaker = get_realtime_circuit_breaker()
+        circuit_breaker = get_circuit_breaker_registry().for_datatype("realtime")
         source_key = "efinance_etf"
 
         if not circuit_breaker.is_available(source_key):
@@ -800,7 +800,7 @@ class EfinanceFetcher(BaseFetcher):
             return quote
         except Exception as e:
             logger.info(f"[API错误] 获取 ETF {stock_code} 实时行情(efinance)失败: {e}")
-            circuit_breaker.record_failure(source_key, str(e))
+            circuit_breaker.record_failure(source_key, e)
             return None
 
     def get_main_indices(self, region: str = "cn") -> Optional[List[Dict[str, Any]]]:

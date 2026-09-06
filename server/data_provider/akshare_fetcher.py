@@ -48,9 +48,9 @@ from .normalization import compute_pct_chg, hands_to_shares
 from .market_stats import calc_market_stats
 from .realtime_types import (
     UnifiedRealtimeQuote, ChipDistribution, RealtimeSource,
-    get_realtime_circuit_breaker, get_chip_circuit_breaker,
     safe_float, safe_int  # 使用统一的类型转换函数
 )
+from .circuit_breaker_registry import get_circuit_breaker_registry
 from .us_index_mapping import is_us_index_code, is_us_stock_code
 
 
@@ -754,7 +754,7 @@ class AkshareFetcher(BaseFetcher):
         Returns:
             UnifiedRealtimeQuote 对象，获取失败返回 None
         """
-        circuit_breaker = get_realtime_circuit_breaker()
+        circuit_breaker = get_circuit_breaker_registry().for_datatype("realtime")
 
         # 根据代码类型选择不同的获取方法
         if is_us_stock_code(stock_code):
@@ -791,7 +791,7 @@ class AkshareFetcher(BaseFetcher):
         缺点：全量拉取，数据量大，容易超时/限流
         """
         import akshare as ak
-        circuit_breaker = get_realtime_circuit_breaker()
+        circuit_breaker = get_circuit_breaker_registry().for_datatype("realtime")
         source_key = "akshare_em"
         
         try:
@@ -831,7 +831,7 @@ class AkshareFetcher(BaseFetcher):
                 # 更新缓存：成功缓存数据；失败也缓存空数据，避免同一轮任务对同一接口反复请求
                 if df is None:
                     logger.info(f"[API错误] ak.stock_zh_a_spot_em 最终失败: {last_error}")
-                    circuit_breaker.record_failure(source_key, str(last_error))
+                    circuit_breaker.record_failure(source_key, last_error)
                     df = pd.DataFrame()
                 _realtime_cache['data'] = df
                 _realtime_cache['timestamp'] = current_time
@@ -880,7 +880,7 @@ class AkshareFetcher(BaseFetcher):
             
         except Exception as e:
             logger.info(f"[API错误] 获取 {stock_code} 实时行情(东财)失败: {e}")
-            circuit_breaker.record_failure(source_key, str(e))
+            circuit_breaker.record_failure(source_key, e)
             return None
     
     def _get_stock_realtime_quote_sina(self, stock_code: str) -> Optional[UnifiedRealtimeQuote]:
@@ -893,7 +893,7 @@ class AkshareFetcher(BaseFetcher):
         
         接口格式：http://hq.sinajs.cn/list=sh600519,sz000001
         """
-        circuit_breaker = get_realtime_circuit_breaker()
+        circuit_breaker = get_circuit_breaker_registry().for_datatype("realtime")
         source_key = "akshare_sina"
         symbol = _to_sina_tx_symbol(stock_code)
         url = f"http://{SINA_REALTIME_ENDPOINT}={symbol}"
@@ -1044,7 +1044,7 @@ class AkshareFetcher(BaseFetcher):
         
         接口格式：http://qt.gtimg.cn/q=sh600519,sz000001
         """
-        circuit_breaker = get_realtime_circuit_breaker()
+        circuit_breaker = get_circuit_breaker_registry().for_datatype("realtime")
         source_key = "akshare_tencent"
         symbol = _to_sina_tx_symbol(stock_code)
         url = f"http://{TENCENT_REALTIME_ENDPOINT}={symbol}"
@@ -1199,7 +1199,7 @@ class AkshareFetcher(BaseFetcher):
             UnifiedRealtimeQuote 对象，获取失败返回 None
         """
         import akshare as ak
-        circuit_breaker = get_realtime_circuit_breaker()
+        circuit_breaker = get_circuit_breaker_registry().for_datatype("realtime")
         source_key = "akshare_etf"
         
         try:
@@ -1235,7 +1235,7 @@ class AkshareFetcher(BaseFetcher):
 
                 if df is None:
                     logger.info(f"[API错误] ak.fund_etf_spot_em 最终失败: {last_error}")
-                    circuit_breaker.record_failure(source_key, str(last_error))
+                    circuit_breaker.record_failure(source_key, last_error)
                     df = pd.DataFrame()
                 _etf_realtime_cache['data'] = df
                 _etf_realtime_cache['timestamp'] = current_time
@@ -1281,7 +1281,7 @@ class AkshareFetcher(BaseFetcher):
             
         except Exception as e:
             logger.info(f"[API错误] 获取 ETF {stock_code} 实时行情失败: {e}")
-            circuit_breaker.record_failure(source_key, str(e))
+            circuit_breaker.record_failure(source_key, e)
             return None
     
     def _get_hk_realtime_quote(self, stock_code: str) -> Optional[UnifiedRealtimeQuote]:
@@ -1299,7 +1299,7 @@ class AkshareFetcher(BaseFetcher):
             UnifiedRealtimeQuote 对象，获取失败返回 None
         """
         import akshare as ak
-        circuit_breaker = get_realtime_circuit_breaker()
+        circuit_breaker = get_circuit_breaker_registry().for_datatype("realtime")
         em_key = "akshare_hk_em"
         sina_key = "akshare_hk_sina"
 
@@ -1359,7 +1359,7 @@ class AkshareFetcher(BaseFetcher):
 
             except Exception as e:
                 logger.warning(f"[API错误] ak.stock_hk_spot_em 获取港股 {stock_code} 失败: {e}，尝试 stock_hk_spot 备用接口")
-                circuit_breaker.record_failure(em_key, str(e))
+                circuit_breaker.record_failure(em_key, e)
         else:
             logger.info(f"[熔断] 数据源 {em_key} 处于熔断状态，尝试使用备用链路")
 
@@ -1400,7 +1400,7 @@ class AkshareFetcher(BaseFetcher):
 
         except Exception as e:
             logger.info(f"[API错误] ak.stock_hk_spot 备用接口也失败: {e}")
-            circuit_breaker.record_failure(sina_key, str(e))
+            circuit_breaker.record_failure(sina_key, e)
             return None
     
     def get_chip_distribution(self, stock_code: str) -> Optional[ChipDistribution]:

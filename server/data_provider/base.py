@@ -1533,7 +1533,7 @@ class DataFetcherManager:
         # Normalize code (strip SH/SZ prefix etc.)
         stock_code = normalize_stock_code(stock_code)
 
-        from .realtime_types import get_chip_circuit_breaker
+        from .circuit_breaker_registry import get_circuit_breaker_registry
         from src.config import get_config
 
         config = get_config()
@@ -1543,7 +1543,7 @@ class DataFetcherManager:
             logger.debug(f"[筹码分布] 功能已禁用，跳过 {stock_code}")
             return None
 
-        circuit_breaker = get_chip_circuit_breaker()
+        circuit_breaker = get_circuit_breaker_registry().for_datatype("chip")
 
         # 直接遍历管理器已经按 priority 排好序的数据源列表
         for fetcher in self._get_fetchers_snapshot():
@@ -1571,7 +1571,7 @@ class DataFetcherManager:
                     circuit_breaker.record_inconclusive(source_key)
             except Exception as e:
                 logger.warning(f"[筹码分布] {fetcher_name} 获取 {stock_code} 失败: {e}")
-                circuit_breaker.record_failure(source_key, str(e))
+                circuit_breaker.record_failure(source_key, e)
                 continue
 
         logger.warning(f"[筹码分布] {stock_code} 所有数据源均失败")
