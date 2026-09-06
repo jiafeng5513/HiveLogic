@@ -103,8 +103,8 @@ class TestKlineStore:
 class TestMarketGatewayKlineStorePath:
     """MarketGateway/UDF must read authoritative kline_data via KlineStore first."""
 
-    def test_get_kline_uses_kline_store_before_legacy_cache_or_live_fetch(self):
-        """Given a KlineStore hit, when MarketGateway serves UDF kline, then legacy kline_cache and live fetch are bypassed."""
+    def test_get_kline_uses_kline_store_before_live_fetch(self):
+        """Given a KlineStore hit, when MarketGateway serves UDF kline, then live fetch is bypassed (legacy kline_cache 已删除)."""
         from src.services.kline_store import KlineBar
         from src.services.market_gateway import MarketGateway
 
@@ -150,6 +150,4 @@ class TestMarketGatewayKlineStorePath:
         ]
         assert gateway._cache_metrics["kline_cache_hit"] == 1
         assert gateway._cache_metrics["kline_live_fetch"] == 0
-        gateway._cache.get_cached_kline.assert_not_called()
-        gateway._cache.set_cached_kline.assert_not_called()
         gateway._fetch_kline_from_source.assert_not_called()

@@ -22,7 +22,7 @@ import sqlite3
 import time
 import threading
 from contextlib import contextmanager
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Any
 
 try:
     from pypinyin import lazy_pinyin, Style
@@ -49,8 +49,6 @@ DEFAULT_CACHE_DB = os.path.join(DEFAULT_CACHE_DIR, "market_cache.db")
 
 # 缓存 TTL 配置 (秒)
 SYMBOL_LIST_TTL = 24 * 3600     # 标的列表: 24 小时
-KLINE_DAILY_TTL = 0             # 日 K 线: 不过期 (增量更新)
-KLINE_MINUTE_TTL = 5 * 60       # 分钟 K 线: 5 分钟
 
 
 class MarketCache:
@@ -93,23 +91,11 @@ class MarketCache:
                     ttl         REAL NOT NULL DEFAULT 0,
                     extra       TEXT DEFAULT ''
                 );
-
-                CREATE TABLE IF NOT EXISTS kline_cache (
-                    symbol      TEXT NOT NULL,
-                    period      TEXT NOT NULL,
-                    time        INTEGER NOT NULL,
-                    open        REAL NOT NULL,
-                    high        REAL NOT NULL,
-                    low         REAL NOT NULL,
-                    close       REAL NOT NULL,
-                    volume      REAL DEFAULT 0,
-                    turnover    REAL DEFAULT 0,
-                    PRIMARY KEY (symbol, period, time)
-                );
-
-                CREATE INDEX IF NOT EXISTS idx_kline_symbol_period
-                    ON kline_cache(symbol, period);
             """)
+
+            # Phase 2 收尾：遗留 kline_cache 表已废弃（权威源为 kline_data），
+            # 存量数据直接丢弃，清理旧库中的表。
+            conn.execute("DROP TABLE IF EXISTS kline_cache")
 
             # 迁移：为已有数据库添加 pinyin_short 列
             try:
@@ -243,84 +229,6 @@ class MarketCache:
                 ).fetchall()
             return [dict(r) for r in rows]
 
-    # ==================== K 线数据缓存 ====================
-
-    def get_cached_kline(
-        self,
-        symbol: str,
-        period: str,
-        start_time: int = 0,
-        end_time: int = 0,
-    ) -> List[Dict[str, Any]]:
-        """获取缓存的 K 线数据"""
-        with self._get_conn() as conn:
-            if start_time > 0 and end_time > 0:
-                rows = conn.execute(
-                    """SELECT * FROM kline_cache
-                       WHERE symbol = ? AND period = ? AND time >= ? AND time <= ?
-                       ORDER BY time""",
-                    (symbol, period, start_time, end_time),
-                ).fetchall()
-            elif start_time > 0:
-                rows = conn.execute(
-                    """SELECT * FROM kline_cache
-                       WHERE symbol = ? AND period = ? AND time >= ?
-                       ORDER BY time""",
-                    (symbol, period, start_time),
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    """SELECT * FROM kline_cache
-                       WHERE symbol = ? AND period = ?
-                       ORDER BY time""",
-                    (symbol, period),
-                ).fetchall()
-            return [dict(r) for r in rows]
-
-    def set_cached_kline(
-        self,
-        symbol: str,
-        period: str,
-        bars: List[Dict[str, Any]],
-    ):
-        """写入 K 线数据缓存 (增量 upsert)"""
-        if not bars:
-            return
-        with self._write_lock:
-            with self._get_conn() as conn:
-                conn.executemany(
-                    """INSERT OR REPLACE INTO kline_cache
-                       (symbol, period, time, open, high, low, close, volume, turnover)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    [
-                        (
-                            symbol,
-                            period,
-                            b["time"],
-                            b["open"],
-                            b["high"],
-                            b["low"],
-                            b["close"],
-                            b.get("volume", 0),
-                            b.get("turnover", 0),
-                        )
-                        for b in bars
-                    ],
-                )
-        logger.debug(f"[MarketCache] 缓存 K 线 {symbol}/{period} {len(bars)} 条")
-
-    def get_latest_kline_time(self, symbol: str, period: str) -> Optional[int]:
-        """获取缓存中最新的 K 线时间戳"""
-        with self._get_conn() as conn:
-            row = conn.execute(
-                """SELECT MAX(time) as max_time FROM kline_cache
-                   WHERE symbol = ? AND period = ?""",
-                (symbol, period),
-            ).fetchone()
-            if row and row["max_time"]:
-                return int(row["max_time"])
-            return None
-
     # ==================== 管理 ====================
 
     def clear_market_cache(self, market_type: str = ""):
@@ -339,7 +247,6 @@ class MarketCache:
                 else:
                     conn.execute("DELETE FROM symbol_cache")
                     conn.execute("DELETE FROM cache_meta")
-                    conn.execute("DELETE FROM kline_cache")
         logger.info(f"[MarketCache] 已清除缓存: {market_type or 'ALL'}")
 
     def get_cache_stats(self) -> Dict[str, Any]:
@@ -348,14 +255,10 @@ class MarketCache:
             symbol_count = conn.execute(
                 "SELECT COUNT(*) as cnt FROM symbol_cache"
             ).fetchone()["cnt"]
-            kline_count = conn.execute(
-                "SELECT COUNT(*) as cnt FROM kline_cache"
-            ).fetchone()["cnt"]
             meta_rows = conn.execute("SELECT * FROM cache_meta").fetchall()
             meta = {r["cache_key"]: {"updated_at": r["updated_at"], "ttl": r["ttl"]} for r in meta_rows}
         return {
             "symbol_count": symbol_count,
-            "kline_count": kline_count,
             "cache_meta": meta,
             "db_path": self._db_path,
         }
