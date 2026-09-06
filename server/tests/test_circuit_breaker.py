@@ -13,8 +13,8 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from data_provider.circuit_breaker import (
-    CircuitBreaker,
+from data_provider.circuit_breaker import CircuitBreaker
+from data_provider.circuit_breaker_registry import (
     CircuitBreakerRegistry,
     get_circuit_breaker_registry,
 )

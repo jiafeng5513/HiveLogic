@@ -17,7 +17,8 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
 
-from data_provider.circuit_breaker import CircuitBreaker, CircuitBreakerRegistry
+from data_provider.circuit_breaker import CircuitBreaker
+from data_provider.circuit_breaker_registry import CircuitBreakerRegistry
 
 logger = logging.getLogger(__name__)
 
