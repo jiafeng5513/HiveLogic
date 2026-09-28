@@ -203,7 +203,7 @@ INVENTORY_1_2_DATATYPES = {
         'sector_rankings': True, 'stock_list': True,
     },
     'PytdxFetcher': {
-        'daily': True, 'realtime_quote': False,  # 1.2 ⚠️返回dict -> 计 False
+        'daily': True, 'realtime_quote': True,  # Phase 3 收敛：返回 UnifiedRealtimeQuote
         'fundamentals': False, 'chip_distribution': False,
         'main_indices': False, 'sector_rankings': False, 'stock_list': False,
     },
@@ -249,10 +249,6 @@ _SECTOR_RANKINGS_INHERIT_NOTE = (
 # 矩阵与 1.2 表的已确认偏差（键: (fetcher, capability)）。
 # 新增/消除偏差必须同步更新本表与矩阵条目的 note。
 DOCUMENTED_DEVIATIONS = {
-    ('PytdxFetcher', 'realtime_quote'): (
-        '1.2 ⚠️：get_realtime_quote 方法存在但返回原生 dict，'
-        '违反 UnifiedRealtimeQuote 契约；矩阵按方法存在性记 True，Phase 3 收敛'
-    ),
     ('EfinanceFetcher', 'fundamentals'): (
         '1.2 ✅但无 get_financials/get_fundamental* 方法（仅 get_base_info），'
         '矩阵记 False'

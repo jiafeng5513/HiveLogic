@@ -145,7 +145,8 @@ def _build_scheduler() -> Scheduler:
 
     def run_backup():
         import subprocess
-        db_path = os.environ.get("DATABASE_PATH", "./data/stock_analysis.db")
+        from src.config import default_database_path
+        db_path = os.environ.get("DATABASE_PATH") or default_database_path()
         repo_root = Path(__file__).resolve().parent.parent.parent
         script = repo_root / "deploy" / "backup_db.sh"
         if not script.exists():

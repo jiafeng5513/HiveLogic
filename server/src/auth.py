@@ -57,7 +57,8 @@ def _ensure_env_loaded() -> None:
 
 def _get_data_dir() -> Path:
     """Return DATA_DIR as parent of DATABASE_PATH."""
-    db_path = os.getenv("DATABASE_PATH", "./data/stock_analysis.db")
+    from src.config import default_database_path
+    db_path = os.getenv("DATABASE_PATH") or default_database_path()
     return Path(db_path).resolve().parent
 
 

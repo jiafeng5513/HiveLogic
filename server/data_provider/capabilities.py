@@ -35,7 +35,6 @@ markets 为声明性元数据，与盘点文档 00_data_inventory.md §1.2 覆�
 tests/test_capabilities.py 的 DOCUMENTED_DEVIATIONS 中。
 
 已知契约偏差（Phase 3 处理）：
-- PytdxFetcher.get_realtime_quote 返回原生 dict，违反 UnifiedRealtimeQuote 契约
 - TickFlowFetcher 实时仅批量 get_realtime_quotes（复数），无单票方法
 - TickFlowFetcher 日K为 list-of-dicts 独立格式，不走 BaseFetcher 管线
 
@@ -105,8 +104,8 @@ CAPABILITY_MATRIX: Dict[str, FetcherCapability] = {
             'daily', 'realtime_quote', 'stock_name',
             _INHERITED_SECTOR_RANKINGS,
         }),
-        note='get_realtime_quote 返回原生 dict，违反 UnifiedRealtimeQuote 契约'
-             '（盘点 1.2 ⚠️），Phase 3 收敛',
+        note='get_realtime_quote 已返回 UnifiedRealtimeQuote（Phase 3 收敛完成）；'
+             'sector_rankings 继承 BaseFetcher 默认实现',
     ),
     'BaostockFetcher': FetcherCapability(
         fetcher='BaostockFetcher',

@@ -28,6 +28,15 @@ from src.report_language import (
 logger = logging.getLogger(__name__)
 
 
+def default_database_path() -> str:
+    """Absolute default path for the analysis SQLite DB, anchored to the repo root.
+
+    Resolves to ``<repo_root>/data/stock_analysis.db`` (matching deploy/run_server.sh)
+    so the DB location never depends on the current working directory.
+    """
+    return str(Path(__file__).resolve().parents[2] / "data" / "stock_analysis.db")
+
+
 @dataclass
 class ConfigIssue:
     """Structured configuration validation issue with a severity level.
@@ -685,7 +694,7 @@ class Config:
     prefetch_realtime_quotes: bool = True
 
     # === 数据库配置 ===
-    database_path: str = "./data/stock_analysis.db"
+    database_path: str = field(default_factory=default_database_path)
     sqlite_wal_enabled: bool = True
     sqlite_busy_timeout_ms: int = 5000
     sqlite_write_retry_max: int = 3
@@ -1462,7 +1471,7 @@ class Config:
             ),
             md2img_engine=cls._parse_md2img_engine(os.getenv('MD2IMG_ENGINE', 'wkhtmltoimage')),
             prefetch_realtime_quotes=os.getenv('PREFETCH_REALTIME_QUOTES', 'true').lower() == 'true',
-            database_path=os.getenv('DATABASE_PATH', './data/stock_analysis.db'),
+            database_path=os.getenv('DATABASE_PATH') or default_database_path(),
             sqlite_wal_enabled=os.getenv('SQLITE_WAL_ENABLED', 'true').lower() == 'true',
             sqlite_busy_timeout_ms=parse_env_int(
                 os.getenv('SQLITE_BUSY_TIMEOUT_MS'),
