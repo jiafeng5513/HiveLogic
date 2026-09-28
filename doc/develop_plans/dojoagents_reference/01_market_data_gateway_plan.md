@@ -1,7 +1,7 @@
 # 行情数据收敛计划（统一数据网关）
 
 > 创建日期：2026-07-29
-> 状态：**Phase 1 已完成**（2026-08-29：统一异常族 src/errors.py、能力矩阵 data_provider/capabilities.py、市场统计合并 data_provider/market_stats.py、规范化 data_provider/normalization.py；测试 353/353 全绿）；**Phase 2 已完成**（2026-09-03：KlineStore 单一读写门面 services/kline_store.py、UDF/MarketGateway 读路径切换、stock_daily 衍生构建器 stock_daily_deriver.py、回测/分析零网络覆盖（test_kline_phase2.py）、写路径收口 market_collector/realtime_ws；2026-09-05 收尾：遗留 kline_cache 存量数据决策为**直接废弃**，表与死代码已删除（market_cache.py））；**Phase 3 进行中**（2026-09-06：C1 统一熔断器落地并拆分 circuit_breaker/circuit_breaker_registry、C2 DataSourceChain 健康状态切换、C3 realtime/chip 旧全局熔断器删除且 efinance/akshare/chip 消费方迁入统一 registry；测试 383/383 全绿）
+> 状态：**Phase 1 已完成**（2026-08-29：统一异常族 src/errors.py、能力矩阵 data_provider/capabilities.py、市场统计合并 data_provider/market_stats.py、规范化 data_provider/normalization.py；测试 353/353 全绿）；**Phase 2 已完成**（2026-09-03：KlineStore 单一读写门面 services/kline_store.py、UDF/MarketGateway 读路径切换、stock_daily 衍生构建器 stock_daily_deriver.py、回测/分析零网络覆盖（test_kline_phase2.py）、写路径收口 market_collector/realtime_ws；2026-09-05 收尾：遗留 kline_cache 存量数据决策为**直接废弃**，表与死代码已删除（market_cache.py））；**Phase 3 实质收敛完成**（2026-09-06：C1 统一熔断器落地并拆分 circuit_breaker/circuit_breaker_registry、C2 DataSourceChain 健康状态切换、C3 realtime/chip 旧全局熔断器删除且 efinance/akshare/chip 消费方迁入统一 registry；2026-09-28：C4 Pytdx get_realtime_quote 契约修复为 UnifiedRealtimeQuote（新增 RealtimeSource.PYTDX，能力矩阵与 test 偏差表同步），并复核确认 MarketCollector 日线归档已走 KlineStore.upsert_bars（3.9 达成）；测试 383/383 全绿。余项转能力拉动：TickFlow 全收编受其 API 分档限制、主源字段补全迁入网关（DataFetcherManager 兼容层暂留））；**Phase 4（计划标 P2，部分可选）暂缓**（2026-09-28 复核：CandleBuilder 已落 kline_data、fundamental_snapshot 已有读路径并被 analysis/history 作 fallback；重启恢复、快照优先、as_of 历史、列式 POC 均为功能项，按能力拉动）
 > 输入基线：[00_data_inventory.md](./00_data_inventory.md) 第一~三节（fetcher 清单/故障转移/持久化现状）
 > 姊妹计划：[02_news_pipeline_refactor_plan.md](./02_news_pipeline_refactor_plan.md)（新闻/搜索管线）
 > 性质：对应盘点文档"阶段 1（统一数据网关）"，工作性质是**收敛**，不是从零建设
@@ -136,6 +136,8 @@
 2. **L0 快照历史**：`market_snapshot` 改追加写或按日归档，保留时序；在此基础上支持 `as_of` 历史窗口查询（参考 DojoAgents 的 `as_of=YYYY-MM-DD` 右边界裁剪模式）
 3. **`fundamental_snapshot` 打通读路径**：分析时先查快照再决定拉网（消除只写不读）
 4. **列式存储评估**：duckdb/parquet 作为分析/回测读取引擎的可行性验证（POC 先行，不直接迁移）
+
+> **2026-09-28 补充（DojoAgents v0.2.8 教训）**：其 AGENTS.md 新增“K线数据所有权”强制规则——单一所有者（对 HiveLogic 即 `KlineStore`）拥有 K线数据集，app 层只保留“有界的已组装响应缓存”，**禁止**全量 parquet 镜像 / `raw_by_symbol` 全量副本 / 启动时全量预载（会显著抬高启动 I/O、内存与序列化开销）。因此本 Phase 的“列式 POC”与“易失数据持久化”应遵循：① 权威数据集只在 `KlineStore` 一处；② 分析/回测/预计算按需查询，不在启动期把全量 K线读进内存；③ parquet 仅用于“预计算产物/发布后只读”（分析文档 §7.1 板块预计算），不做逐标的 K线本地全量镜像。
 
 **验收**：重启后分钟线可恢复；基本面分析命中快照时零网络请求；列式 POC 有明确性能对比数据支撑后续决策。
 

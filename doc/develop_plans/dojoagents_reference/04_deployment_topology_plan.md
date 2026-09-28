@@ -18,6 +18,8 @@
 | 4 | 桌面一体模式 | **永久保留**作为降级路径（离线可用、零运维选项） |
 | 5 | 存储选型 | **不变**——SQLite（状态/写入）+ DuckDB/parquet（分析）的结论在服务器侧依然成立；将来多人化时 Postgres 是可选项而非必需品 |
 
+> **2026-09-28 补充（DojoAgents v0.2.8）**：`docs/session-store-adapter.md` 提供了 SQLite→SQL/对象存储的**可插拔适配器**范式——Core 不绑定任何 SQL 驱动，在线部署通过 `module:attribute` 工厂注入满足 `SessionStore`/`BlobStore` Protocol 的适配器，配 conformance gate 与 file→SQL 切换演练。若 HiveLogic 将来走“多人化 Postgres”选项，应照此把存储抽象为 Protocol + 适配器，而非在业务代码里直连。两条即时可采纳的运行时纪律：① **不得跨 LLM/网络工具/SSE 连接持有 DB 事务**（每写操作短事务）；② “不存在”与“无权访问”统一映射为同一错误，防止通过 ID 探测他人资源（单用户下为前瞻，多客户端 token 化后即有意义）。
+
 ---
 
 ## 一、现状与差距

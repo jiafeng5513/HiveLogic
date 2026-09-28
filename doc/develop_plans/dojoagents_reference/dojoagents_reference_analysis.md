@@ -1,7 +1,7 @@
 # DojoAgents 项目借鉴分析
 
 > 调研日期：2026-07-28
-> 参考项目：`D:\ProjectsSoftware\Treading\DojoAgents`
+> 参考项目：`/Users/anna/WorkSpace/Projects/DojoAgents`（macOS；原调研于 Windows `D:\ProjectsSoftware\Treading\DojoAgents`）
 > 目标项目：HiveLogic（当前仓库）
 
 ---
@@ -111,7 +111,9 @@ Slack / Telegram / 微信 / 飞书各自一个适配器，统一 `GatewayEvent` 
 
 ## 五、建议优先级
 
-如果只做三件事：
+> ⚠️ **已被第九节取代**：本节是初次调研（2026-07-28）时的直觉排序，聚焦 Agent/UI。第九节战略结论重新诊断后，**实际落地已调整为“数据优先”**（数据底座是 Agent 产出与 UI 展示的前提），后续 00–04 号计划均据此展开。本节保留作为思路演进记录。
+
+如果只做三件事（初次判断）：
 
 1. **Agent Loop + 工具执行器** —— 让分析从"单次生成"变"多轮推理"
 2. **ConfigStore** —— 打通 UI 配置与密钥脱敏
@@ -329,12 +331,23 @@ DojoAgents 仓库里**没有任何独家数据源**——K线、财报、新闻�
 
 > 2026-07-29 更新：**数据方向已展开**——现状盘点见 [00_data_inventory.md](./00_data_inventory.md)，细化计划见 [01_market_data_gateway_plan.md](./01_market_data_gateway_plan.md)（行情数据收敛）、[02_news_pipeline_refactor_plan.md](./02_news_pipeline_refactor_plan.md)（新闻/搜索管线重构）。Agent / UI 方向待展开。目录组织见 [README.md](./README.md)。
 
+> **2026-09-28 DojoAgents 复survey（v0.2.8）**：距上次同步（~2026-08）后有多项结构性演进，对应计划更新点——
+>
+> 1. **K线数据所有权规则（新增强制约束，影响 01/03）**：其 AGENTS.md 明确“DojoSDK 是 K线离线文件 + 内存 DataFrame 缓存 + 索引的唯一所有者”，且**禁止** app 侧建全量 parquet 镜像 / `raw_by_symbol` 全量副本 / 启动时全量预载（“显著增加启动 I/O、内存与序列化时间”）；`kline_store.py` 只允许“有界的已组装响应缓存”。→ 已注入 [01 Phase 4](./01_market_data_gateway_plan.md)。**注意区分**：板块预计算 parquet（重历史、分发后按需只读）仍成立（§7.1），受限的是“逐标的 K线服务”。
+> 2. **金融 Harness + schema 化任务定义（影响 03）**：命名任务已收编进 `harnesses/built_in/financial/tasks/definitions/`（attribution-factor-crawl / event-trigger / sector-attribution / sector-brief-extract / ticker-sector-classify，各带 JSON schema），底层是通用 `tasks/` 框架（preflight → schema_validator → output_validation → write_contract → output_paths）。→ 已注入 [03 Phase 3](./03_data_asset_plan.md)：预计算 validate→publish 有了可照搬的“schema 驱动输出校验 + 写契约”模板。
+> 3. **Canvas/Viz 协议（UI 方向种子材料）**：`harnesses/built_in/financial/prompts/canvas_protocol.py` 定义“工具结果携带结构化 `viz_blocks`、前端只渲染结构化数据而非自由图表代码”的契约，kinds：price_kline / line / kpi_row / table / bar / hbar_rank / donut / sparkline / quote_card / timeline。→ HiveLogic 空白 UI 方向的直接种子（见下方新增待办）。
+> 4. **SessionStore/BlobStore 可插拔适配器规范（影响 04/03）**：`docs/session-store-adapter.md` 给出 file→SQL/对象存储的适配器 Protocol + conformance gate + 8 步切换演练（dry-run 计数 → 幂等重导 → 逐 scope 比对 → 跨租户 not-found → 租约 fencing → blob/DB 补偿 → 备份回滚），并规定“不得跨 LLM/网络/SSE 持有 DB 事务”。→ 已注入 [04](./04_deployment_topology_plan.md) 与 [03 Phase 1](./03_data_asset_plan.md)。
+> 5. **dojo_extensions 一等扩展协议（Agent/UI 方向）**：`DojoExtension` Protocol 把 tool_specs + dashboard_cards + prompt_context + execute_command + health 打包为一等扩展（比 plugin 更内聚）。→ HiveLogic 未来扩展架构可参考此“扩展 = 工具+UI 卡片+提示上下文”的聚合边界。
+> 6. **其余信号（暂只跟踪）**：`quant/`（quant context/risk 原语）、`attribution/`（DDD 领域模块）、portfolio agent + eval、`temporal_context`（交易日“当下”感知）、`model_context_registry`（按模型上下文窗口配置）。
+
 - [x] ~~市场数据体系（数据来源/分类体系/热图计算链/涨跌榜链路/更新频率）~~ → 见第七节
 - [x] ~~板块页数据拆解（云端vs本地/实时尾巴/跨市场日历合并）~~ → 见第八节
 - [x] ~~数据方向现状盘点与细化计划~~ → 见 00 / 01 / 02 号文档
 - [ ] 详细拆解 Agent Loop 多轮工具调用流程（loop.py 全部 1523 行 + providers 桥接）
 - [ ] ConfigStore 完整实现细节（loader.py 的 env 展开 / redacted / deep_merge）
 - [ ] SSE 流式协议设计（dashboard 的 chat API 事件类型与前端 activitySteps 还原）
+- [ ] **UI 方向种子**：Canvas/Viz 协议移植——工具结果携带结构化 `viz_blocks`（price_kline/line/kpi_row/table/bar/hbar_rank/donut/sparkline/quote_card/timeline），Vue 端只渲染结构化数据而非自由图表代码（参考 `harnesses/built_in/financial/prompts/canvas_protocol.py`）
+- [ ] schema 化任务定义框架（`tasks/definitions` + 通用 preflight/schema_validator/output_validation/write_contract）如何映射到 HiveLogic 03 预计算与 agent 任务
 - [ ] Harness 护栏体系如何落地到 HiveLogic 的 `/ask` 分析
 - [ ] 多智能体（`multi_agent/pool.py` + delegation 工具）是否适合 HiveLogic 的多策略并行分析
 - [x] ~~评估是否引入 CrewAI / AutoGen / MetaGPT / LangGraph 等 Agent 框架重构现有 agent 体系~~ → 见 [05_agent_framework_evaluation.md](./05_agent_framework_evaluation.md)。结论：不引入任何框架（AutoGen 弃用 / MetaGPT 停更 / CrewAI 错位）；**LangGraph 保持开放**，待 DojoAgents 经验充分融合后复评（触发条件见 05 文档第五节）

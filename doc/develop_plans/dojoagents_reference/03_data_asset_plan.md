@@ -1,10 +1,14 @@
 # 03 数据资产化计划：板块分类 / 预计算管线 / 持久化与主数据治理
 
 > 创建日期：2026-07-29
-> 状态：待决策确认后启动
+> 状态：待决策确认后启动（**但 §1.3 的 P0 数据库路径隐患已于 2026-09-28 证实，须即时处置，不等本计划排期**）
 > 上游文档：[00_data_inventory.md](./00_data_inventory.md)、[dojoagents_reference_analysis.md](./dojoagents_reference_analysis.md) 第 9.3 节（阶段 3/4）
 > 姊妹计划：[01_market_data_gateway_plan.md](./01_market_data_gateway_plan.md)、[02_news_pipeline_refactor_plan.md](./02_news_pipeline_refactor_plan.md)
 > 范围：01（行情）、02（新闻）之外的**剩余数据域**——板块分类、每日预计算、持久化治理、主数据、缓存维护
+
+---
+
+> ✅ **P0 已修复（2026-09-28）**：根因是 `DATABASE_PATH` 未设置时代码回退到 CWD 相对路径 `./data/stock_analysis.db`。已在 4 处（`config.py` 字段默认与 env 回退、`auth.py`、`api/app.py`）统一改为锢定 repo 根的绝对默认 `config.py::default_database_path()`（= `<repo_root>/data/stock_analysis.db`，与 `deploy/run_server.sh` 一致），DB 位置不再依赖 CWD；全量 383/383 测试通过。**真实运行时**：生产走 `run_server.sh` 已注入绝对 `DATABASE_PATH`；`get_db_url()` 会自动建目录建库。**旧数据处置已决策（2026-09-28，方案 B）**：未跟踪的 `backend/` 旧副本（5-6 月，pre-rename 遗留）**原样留作归档，不迁移**；规范位置 `<repo_root>/data/` 从空白干净起步（首次运行自动建新库）。详见 §1.3 与 Phase 1 第 1 项。
 
 ---
 
@@ -46,7 +50,7 @@
 ### 1.3 持久化：双库并存，裸 sqlite3 六处开花，schema 无版本
 
 - `market_cache.db` 被 **6 个模块**用裸 sqlite3 各自操作（scheduler / market_cache / kline_cache_manager / market_collector / cache_maintenance / symbol_list_service，另有 watchlist），连接/PRAGMA 管理各写各的，存在隐式锁竞争
-- `stock_analysis.db` 由 SQLAlchemy 管理（16+ 表），**但探索发现物理文件疑似不存在**（配置默认路径 `./data/stock_analysis.db` 可能依赖 CWD）——**P0 待核实**：若属实，等于 ORM 库一直在一个"临时位置"建库，数据可能散落在不同工作目录
+- `stock_analysis.db` 由 SQLAlchemy 管理（16+ 表），**CWD 相对路径隐患已于 2026-09-28 证实**：默认路径 `./data/stock_analysis.db`（`config.py:688`、`config.py:1465`、`auth.py:60`）依赖 CWD；实测物理文件散落在 `backend/data/stock_analysis.db`（492K，5-24）与 `backend/src/data/market_cache.db`（25M，6-3）——**分属两个不同父目录**、时间戳陈旧，且计划全篇引用的 `server/` 目录下**无任何 .db 文件**。等于 ORM 库一直在"临时位置"建库，真实运行时 DB 落点不确定——**P0 已确认，须即时处置（见文首 callout）**
 - 无 alembic；手写 try-ALTER 迁移散落三处（`storage.py:762-846`、`market_cache.py:114-136`）
 - 无任何 parquet/duckdb 文件
 
@@ -97,9 +101,9 @@
 
 **目标**：把"地基"收拢，后续所有新表都长在规范上。
 
-1. **P0 核实 `stock_analysis.db` 路径问题**：确认物理文件位置与 CWD 依赖；统一为绝对路径（基于 server 根目录解析），如有多处散落的 DB 文件做归并
+1. **P0 处置 `stock_analysis.db` 路径问题（✅ 2026-09-28 已修复代码）**：根因是 `DATABASE_PATH` 未设置时回退 CWD 相对路径；已统一为锢定 repo 根的绝对默认 `config.py::default_database_path()`（4 处：config 字段默认/env 回退、auth.py、api/app.py），383/383 测试通过。**旧数据处置已决策（方案 B）**：未跟踪的 `backend/` 旧副本原样留作归档，`<repo_root>/data/` 干净起步（`get_db_url()` 首次运行自建目录与新库）
 2. **统一 DB 访问层**：`market_cache.db` 的 6 处裸 sqlite3 收拢为单一访问模块（统一连接管理、WAL/PRAGMA、异常边界）；各模块改为调用访问层，不直接 `sqlite3.connect`
-3. **迁移纪律**：引入版本化迁移机制——轻量方案（`schema_migrations` 表 + 编号 SQL 脚本目录）或 alembic，二选一；现有三处手写 try-ALTER 迁移收编为初始版本记录。参考 DojoAgents 2026-08 的 `sessions/migration.py`：其 `SessionMigrator` 采用 dry-run + fingerprint + 幂等重跑策略迁移旧 strands 文件会话到 canonical store，HiveLogic 的迁移脚本可借鉴同样的"指纹判重 + 可重跑"纪律
+3. **迁移纪律**：引入版本化迁移机制——轻量方案（`schema_migrations` 表 + 编号 SQL 脚本目录）或 alembic，二选一；现有三处手写 try-ALTER 迁移收编为初始版本记录。参考 DojoAgents 2026-08 的 `sessions/migration.py`：其 `SessionMigrator` 采用 dry-run + fingerprint + 幂等重跑策略迁移旧 strands 文件会话到 canonical store，HiveLogic 的迁移脚本可借鉴同样的“指纹判重 + 可重跑”纪律（同处）（2026-09-28 补充：DojoAgents `docs/session-store-adapter.md` 进一步给出 file→SQL/对象存储的 **8 步切换演练**——dry-run 计数 → 首次导入 → 幂等重导（计数不增）→ 逐 scope 比对 → 从新后端反向导出比对 → 备份回滚演练；HiveLogic 未来若从 SQLite 迁 Postgres 可照此演练纪律，且“应用进程不得在正常请求中隐式改生产 schema”）
 4. **SymbolMaster 单一权威**：
    - 合并 `symbol_cache` / `symbol_list` 为一张 symbol 主表（保留拼音、exchange、currency、status 字段）
    - name-to-code 三套映射统一为层级策略：**SymbolMaster（DB）→ 内存缓存 → 在线回落**；`stock_mapping.py` 硬编码迁移入库后删除；`stocks.index.json` 改为从 SymbolMaster 导出的 build 产物
@@ -133,6 +137,8 @@
 4. **validate→publish 纪律**：校验规则（行数/字段非空/涨跌幅合理区间）通过后标记 publish；消费方只读 published 快照
 5. **首批预计算产物**：板块日指标（涨幅/涨跌家数/涨停数/成交占比）、市场宽度（涨跌平家数、新高新低）、自选股日摘要；指标表至少包含 `index_level`、`daily_return_pct`、`total_market_cap`、`weighted_pe`、`member_count`，窗口收益采用复利 `daily_return_pct` 而非首尾 `index_level` 相除（参考 DojoAgents 2026-08 更新）
 6. **（可选增强）叙事/事件资产层**：在数值预计算稳定后，参考 DojoAgents 新增 `attribution-factor-crawl`（板块异动归因）、`sector-brief-extract`（板块主题简报）、`event-trigger`（市场主线事件），叠加 LLM 生成的结构化 narrative assets。这些产物同样按 `data/precompute/YYYY-MM-DD/` 分区，validate→publish 后只读；它们依赖 03 Phase 2 的板块纯度/leader 数据，应作为 Phase 3 完成后的增量能力
+
+> **2026-09-28 补充（DojoAgents v0.2.8）**：上述命名任务已收编为 `harnesses/built_in/financial/tasks/definitions/` 下的 **schema 化任务定义**（每个任务带 JSON schema），底层通用框架为 `tasks/`：`preflight`（声明式预检）→ `schema_validator`（按 JSON Schema 生成/校验输出骨架）→ `output_validation` → `write_contract`（写契约）→ `output_paths`。HiveLogic 的 validate→publish 可直接照搬这套“**schema 驱动输出校验 + 写契约**”结构：每类预计算产物先定 JSON schema，compute 后按 schema 校验再 publish，脏数据在 write_contract 处被拦。
 
 **验收**：任务连续 N 日自动跑通（task_log 可证）；失败日 catch-up 补跑成功；parquet 产物 schema 稳定，Agent 工具/未来 UI 可离线读取。
 
