@@ -45,6 +45,7 @@ const props = defineProps<{
 
 const host = ref<HTMLDivElement | null>(null)
 const sharedToolbar = ref<HTMLDivElement | null>(null)
+const sharedSidebar = ref<HTMLDivElement | null>(null)
 const gridRef = shallowRef<ChartWidgetGrid | null>(null)
 let syncingFromGrid = false
 let freshnessTimer: number | undefined
@@ -55,6 +56,14 @@ const unsubs: Array<() => void> = []
 /** Currently lifted toolbar + its original parent inside the cell widget root. */
 let liftedToolbar: HTMLElement | null = null
 let liftedHome: HTMLElement | null = null
+
+/** Active cell's drawing sidebar parked in the shared left host. */
+let liftedSidebar: HTMLElement | null = null
+let liftedSidebarHome: HTMLElement | null = null
+let liftedSidebarNext: ChildNode | null = null
+let flyoutObserver: MutationObserver | null = null
+let flyoutStyleObserver: MutationObserver | null = null
+let flyoutStyleTarget: HTMLElement | null = null
 
 const KNOWN_TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1h', '4h', '1d']
 
@@ -95,6 +104,142 @@ function findWidgetRootByIndex(index: number): HTMLElement | null {
   return (cell?.querySelector('.tcw-root') as HTMLElement | null) ?? null
 }
 
+function findWidgetBody(root: HTMLElement | null): HTMLElement | null {
+  return (root?.querySelector(':scope > .tcw-body') as HTMLElement | null) ?? null
+}
+
+function copyTcwVars(from: HTMLElement, to: HTMLElement): void {
+  const styles = getComputedStyle(from)
+  for (let i = 0; i < styles.length; i++) {
+    const name = styles.item(i)
+    if (name.startsWith('--tcw-') || name.startsWith('--color-')) {
+      to.style.setProperty(name, styles.getPropertyValue(name))
+    }
+  }
+  to.style.color = styles.color
+  to.style.fontFamily = styles.fontFamily
+  to.style.fontSize = styles.fontSize
+  to.style.lineHeight = styles.lineHeight
+}
+
+/** Mild size bump for the drawing rail; avoid oversized controls that crush the spacer. */
+const SHARED_SIDEBAR_SIZE_VARS: Record<string, string> = {
+  '--tcw-sidebar-w': '48px',
+  '--tcw-tool-h': '34px',
+  '--tcw-tool-icon': '18px'
+}
+
+function applySidebarSizeVars(el: HTMLElement): void {
+  for (const [name, value] of Object.entries(SHARED_SIDEBAR_SIZE_VARS)) {
+    el.style.setProperty(name, value)
+  }
+}
+
+function syncSharedSidebarTheme(from: HTMLElement | null, sidebar?: HTMLElement | null): void {
+  const shared = sharedSidebar.value
+  if (!shared || !from) return
+  copyTcwVars(from, shared)
+  applySidebarSizeVars(shared)
+  if (sidebar) applySidebarSizeVars(sidebar)
+  shared.dataset.tcwTheme = from.dataset.tcwTheme ?? from.getAttribute('data-theme') ?? 'dark'
+}
+
+function stopFlyoutObserver(): void {
+  flyoutObserver?.disconnect()
+  flyoutObserver = null
+  flyoutStyleObserver?.disconnect()
+  flyoutStyleObserver = null
+  flyoutStyleTarget = null
+}
+
+/** TC placeFlyout writes body-relative left/top after we park the menu — re-assert fixed coords. */
+function positionSharedFlyout(flyout: HTMLElement): void {
+  const sidebar = liftedSidebar
+  const shared = sharedSidebar.value
+  if (!sidebar) return
+
+  const expanded =
+    (sidebar.querySelector('[aria-expanded="true"]') as HTMLElement | null) ??
+    (sidebar.querySelector('.tcw-sidebar-btn.tcw-active') as HTMLElement | null)
+  const anchor = expanded ?? sidebar
+  const ar = anchor.getBoundingClientRect()
+  const sr = sidebar.getBoundingClientRect()
+  const leftPx = `${Math.round(sr.right + 4)}px`
+  const topPx = `${Math.round(Math.min(ar.top, window.innerHeight - 120))}px`
+  const maxH = `${Math.max(120, window.innerHeight - Math.round(ar.top) - 12)}px`
+
+  flyoutStyleObserver?.disconnect()
+
+  // Park on body so the narrow rail cannot clip the menu panel.
+  if (flyout.parentElement !== document.body) {
+    document.body.appendChild(flyout)
+  }
+  if (shared) copyTcwVars(shared, flyout)
+
+  const alreadyOk =
+    flyout.style.position === 'fixed' &&
+    flyout.style.left === leftPx &&
+    flyout.style.top === topPx &&
+    flyout.style.background !== ''
+
+  if (!alreadyOk) {
+    flyout.style.setProperty('position', 'fixed', 'important')
+    flyout.style.setProperty('left', leftPx, 'important')
+    flyout.style.setProperty('right', 'auto', 'important')
+    flyout.style.setProperty('top', topPx, 'important')
+    flyout.style.setProperty('z-index', '200', 'important')
+    flyout.style.setProperty('max-height', maxH, 'important')
+    flyout.style.setProperty('background', 'var(--tcw-bg-elevated, #1b1c1f)', 'important')
+    flyout.style.setProperty('border', '1px solid var(--tcw-border, #2a2b2f)', 'important')
+    flyout.style.setProperty('border-radius', 'var(--tcw-menu-radius, 6px)', 'important')
+    flyout.style.setProperty(
+      'box-shadow',
+      'var(--tcw-menu-shadow, 0 8px 28px rgba(0,0,0,.45))',
+      'important'
+    )
+    flyout.style.setProperty('min-width', '200px', 'important')
+    flyout.style.setProperty('padding', '6px 0', 'important')
+    flyout.style.setProperty('color', 'var(--tcw-text, #e6e3dc)', 'important')
+    flyout.style.setProperty('overflow-y', 'auto', 'important')
+  }
+
+  if (!flyoutStyleObserver || flyoutStyleTarget !== flyout) {
+    flyoutStyleTarget = flyout
+    flyoutStyleObserver = new MutationObserver(() => {
+      if (!liftedSidebar || !flyout.isConnected) return
+      const expectLeft = `${Math.round(liftedSidebar.getBoundingClientRect().right + 4)}px`
+      if (
+        flyout.style.left !== expectLeft ||
+        flyout.style.position !== 'fixed' ||
+        flyout.parentElement !== document.body
+      ) {
+        positionSharedFlyout(flyout)
+      }
+    })
+  }
+  flyoutStyleObserver.observe(flyout, { attributes: true, attributeFilter: ['style'] })
+}
+
+function bindFlyoutObserver(body: HTMLElement | null): void {
+  stopFlyoutObserver()
+  if (!body) return
+  flyoutObserver = new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      for (const node of mutation.addedNodes) {
+        if (!(node instanceof HTMLElement)) continue
+        const flyout = node.classList.contains('tcw-flyout')
+          ? node
+          : (node.querySelector?.('.tcw-flyout') as HTMLElement | null)
+        if (flyout) {
+          positionSharedFlyout(flyout)
+          requestAnimationFrame(() => positionSharedFlyout(flyout))
+        }
+      }
+    }
+  })
+  flyoutObserver.observe(body, { childList: true })
+}
+
 /**
  * Size-only overrides after theme sync.
  * Keep control shorter than the bar so touch min(40px) icons still fit without clipping.
@@ -122,13 +267,7 @@ function applyToolbarSizeVars(el: HTMLElement): void {
 function syncSharedToolbarTheme(from: HTMLElement | null, toolbar?: HTMLElement | null): void {
   const shared = sharedToolbar.value
   if (!shared || !from) return
-  const styles = getComputedStyle(from)
-  for (let i = 0; i < styles.length; i++) {
-    const name = styles.item(i)
-    if (name.startsWith('--tcw-') || name.startsWith('--color-')) {
-      shared.style.setProperty(name, styles.getPropertyValue(name))
-    }
-  }
+  copyTcwVars(from, shared)
   applyToolbarSizeVars(shared)
   if (toolbar) {
     applyToolbarSizeVars(toolbar)
@@ -137,10 +276,6 @@ function syncSharedToolbarTheme(from: HTMLElement | null, toolbar?: HTMLElement 
     toolbar.style.removeProperty('max-height')
     toolbar.style.overflow = 'visible'
   }
-  shared.style.color = styles.color
-  shared.style.fontFamily = styles.fontFamily
-  shared.style.fontSize = styles.fontSize
-  shared.style.lineHeight = styles.lineHeight
   shared.dataset.tcwTheme = from.dataset.tcwTheme ?? from.getAttribute('data-theme') ?? 'dark'
 }
 
@@ -318,15 +453,76 @@ function syncActiveSidebar(activeIndex: number): void {
   })
 }
 
+function restoreLiftedSidebar(): void {
+  stopFlyoutObserver()
+  if (liftedSidebar && liftedSidebarHome && liftedSidebar.isConnected) {
+    if (liftedSidebarNext && liftedSidebarNext.parentNode === liftedSidebarHome) {
+      liftedSidebarHome.insertBefore(liftedSidebar, liftedSidebarNext)
+    } else {
+      liftedSidebarHome.insertBefore(liftedSidebar, liftedSidebarHome.firstChild)
+    }
+  }
+  liftedSidebar = null
+  liftedSidebarHome = null
+  liftedSidebarNext = null
+}
+
+/** Park the active cell's drawing sidebar in the shared left host (TV-style). */
+function liftActiveSidebar(activeIndex: number): void {
+  const shared = sharedSidebar.value
+  if (!shared) return
+
+  const root = findWidgetRootByIndex(activeIndex)
+  const body = findWidgetBody(root)
+  if (!root || !body) return
+
+  let sidebar =
+    (body.querySelector(':scope > .tcw-sidebar') as HTMLElement | null) ??
+    (liftedSidebar?.isConnected ? liftedSidebar : null)
+
+  if (!sidebar && liftedSidebar && shared.contains(liftedSidebar)) {
+    sidebar = liftedSidebar
+  }
+  if (!sidebar) {
+    sidebar = shared.querySelector(':scope > .tcw-sidebar') as HTMLElement | null
+  }
+  if (!sidebar) return
+
+  if (liftedSidebar && liftedSidebar !== sidebar) {
+    restoreLiftedSidebar()
+  }
+
+  if (sidebar.parentElement !== shared) {
+    liftedSidebarHome = body
+    liftedSidebarNext = sidebar.nextSibling
+    liftedSidebar = sidebar
+    shared.appendChild(sidebar)
+  } else {
+    liftedSidebar = sidebar
+    liftedSidebarHome = body
+  }
+
+  syncSharedSidebarTheme(root, sidebar)
+  bindFlyoutObserver(body)
+}
+
 function syncActiveChrome(activeIndex: number): void {
   liftActiveToolbar(activeIndex)
   relocateNativeChrome()
+  // Return the previous sidebar while its widget still has sidebar:true.
+  restoreLiftedSidebar()
   syncActiveSidebar(activeIndex)
+  // Feature toggle rebuilds DOM asynchronously; lift once it appears.
+  requestAnimationFrame(() => {
+    liftActiveSidebar(activeIndex)
+    requestAnimationFrame(() => liftActiveSidebar(activeIndex))
+  })
   requestAnimationFrame(() => window.dispatchEvent(new Event('resize')))
 }
 
 function createGrid(): void {
   if (!host.value) return
+  restoreLiftedSidebar()
   restoreLiftedToolbar()
   for (const stop of unsubs.splice(0)) stop()
   gridRef.value?.destroy()
@@ -351,8 +547,9 @@ function createGrid(): void {
       openLast: false
     },
     sync: {
-      crosshair: true,
-      time: true,
+      // Keep multi-chart cells fully independent (pan/zoom + crosshair).
+      crosshair: false,
+      time: false,
       symbol: false,
       interval: false,
       drawings: false,
@@ -506,6 +703,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  restoreLiftedSidebar()
   restoreLiftedToolbar()
   chartHosts.unregister(props.tabId)
   if (freshnessTimer) window.clearInterval(freshnessTimer)
@@ -519,7 +717,10 @@ onBeforeUnmount(() => {
 <template>
   <section class="grid-panel">
     <div ref="sharedToolbar" class="shared-toolbar-host" />
-    <div ref="host" class="grid-host" />
+    <div class="grid-body">
+      <div ref="sharedSidebar" class="shared-sidebar-host" />
+      <div ref="host" class="grid-host" />
+    </div>
   </section>
 </template>
 
@@ -615,6 +816,66 @@ onBeforeUnmount(() => {
   line-height: 1;
 }
 
+.grid-body {
+  display: flex;
+  flex-direction: row;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.shared-sidebar-host {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  align-self: stretch;
+  width: var(--tcw-sidebar-w, 48px);
+  min-width: var(--tcw-sidebar-w, 48px);
+  overflow: visible;
+  background: var(--tcw-bg-surface, var(--tcw-bg, #131416));
+  color: var(--tcw-text, #e6e3dc);
+  border-right: 1px solid var(--tcw-border, #2a2b2f);
+  z-index: 25;
+}
+
+.shared-sidebar-host:empty {
+  width: 0;
+  min-width: 0;
+  border-right: none;
+}
+
+.shared-sidebar-host :deep(.tcw-sidebar) {
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  width: 100%;
+  padding: 4px 0;
+  box-sizing: border-box;
+  border-right: none !important;
+}
+
+/* Only the rail tools — never flyout / menu buttons. */
+.shared-sidebar-host :deep(.tcw-sidebar > .tcw-sidebar-btn),
+.shared-sidebar-host :deep(.tcw-sidebar > .tcw-dropdown-trigger) {
+  width: calc(var(--tcw-sidebar-w, 48px) - 6px);
+  height: var(--tcw-tool-h, 34px);
+  min-height: var(--tcw-tool-h, 34px);
+  box-sizing: border-box;
+}
+
+.shared-sidebar-host :deep(.tcw-sidebar > .tcw-sidebar-btn svg),
+.shared-sidebar-host :deep(.tcw-sidebar-icon svg) {
+  width: var(--tcw-tool-icon, 18px);
+  height: var(--tcw-tool-icon, 18px);
+}
+
+.shared-sidebar-host :deep(.tcw-sidebar-spacer) {
+  flex: 1 1 auto;
+  min-height: 8px;
+}
+
 .grid-host {
   position: relative;
   flex: 1;
@@ -639,6 +900,12 @@ onBeforeUnmount(() => {
   display: none !important;
 }
 
+/* Hide in-cell drawing chrome; the active sidebar is lifted into shared-sidebar-host. */
+.grid-host :deep(.tcw-sidebar),
+.grid-host :deep(.tcw-sidebar-fab) {
+  display: none !important;
+}
+
 .grid-host :deep(.tcw-grid-cells) {
   flex: 1;
   min-height: 0;
@@ -648,5 +915,36 @@ onBeforeUnmount(() => {
 .grid-host :deep(.tcw-grid-cell .tcw-root) {
   width: 100%;
   height: 100%;
+}
+</style>
+
+<!-- Flyouts are parked on document.body; keep row metrics out of the narrow rail. -->
+<style>
+body > .tcw-flyout .tcw-flyout-item,
+body > .tcw-flyout button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: auto !important;
+  height: auto !important;
+  min-height: 32px;
+  padding: 6px 12px !important;
+  margin: 0 !important;
+  box-sizing: border-box;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+body > .tcw-flyout .tcw-flyout-header {
+  padding: 8px 12px 4px;
+  font-size: 11px;
+  line-height: 1.3;
+  opacity: 0.7;
+}
+
+body > .tcw-flyout svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
 }
 </style>
