@@ -16,7 +16,11 @@ function onMiddleClick(event: MouseEvent, tabId: string): void {
         v-for="tab in tabsStore.state.tabs"
         :key="tab.id"
         class="tab"
-        :class="{ active: tab.id === tabsStore.state.activeTabId, settings: tab.kind === 'settings' }"
+        :class="{
+          active: tab.id === tabsStore.state.activeTabId,
+          settings: tab.kind === 'settings',
+          newtab: tab.kind === 'newtab'
+        }"
         type="button"
         role="tab"
         :aria-selected="tab.id === tabsStore.state.activeTabId"
@@ -26,7 +30,7 @@ function onMiddleClick(event: MouseEvent, tabId: string): void {
         <span class="title">{{ tab.title }}</span>
         <span class="close" title="关闭" @click.stop="tabsStore.closeTab(tab.id)">×</span>
       </button>
-      <button class="add" type="button" title="新建图表" @click="tabsStore.addBlankChartTab()">
+      <button class="add" type="button" title="新标签页" @click="tabsStore.openNewTab()">
         +
       </button>
     </div>
@@ -87,7 +91,8 @@ function onMiddleClick(event: MouseEvent, tabId: string): void {
   color: var(--text-strong);
 }
 
-.tab.settings .title {
+.tab.settings .title,
+.tab.newtab .title {
   font-style: italic;
 }
 

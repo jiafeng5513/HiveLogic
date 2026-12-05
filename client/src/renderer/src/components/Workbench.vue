@@ -5,13 +5,17 @@ import WorkbenchChrome from './WorkbenchChrome.vue'
 import LeftSidebar from './LeftSidebar.vue'
 import ChartPanel from './ChartPanel.vue'
 import SettingsTab from './SettingsTab.vue'
+import NewTabPage from './NewTabPage.vue'
 import ParamsPanel from './ParamsPanel.vue'
 import EditorPanel from './EditorPanel.vue'
 import StatusBar from './StatusBar.vue'
 import { chartStore } from '../stores/chart'
 import { tabsStore } from '../stores/tabs'
 
-const showSettings = computed(() => tabsStore.activeTab.value?.kind === 'settings')
+const activeKind = computed(() => tabsStore.activeTab.value?.kind ?? null)
+const activeNewTabId = computed(() =>
+  tabsStore.activeTab.value?.kind === 'newtab' ? tabsStore.activeTab.value.id : null
+)
 
 function onVerticalResize(panes: { size: number }[]): void {
   if (!panes?.length) return
@@ -47,13 +51,16 @@ function onHorizontalResize(panes: { size: number }[]): void {
               :min-size="30"
             >
               <div class="tab-stage">
-                <div v-show="showSettings" class="stage-layer">
+                <div v-show="activeKind === 'settings'" class="stage-layer">
                   <SettingsTab />
+                </div>
+                <div v-if="activeNewTabId" v-show="activeKind === 'newtab'" class="stage-layer">
+                  <NewTabPage :tab-id="activeNewTabId" />
                 </div>
                 <template v-for="tab in tabsStore.chartTabs.value" :key="tab.id">
                   <div
                     v-if="tabsStore.isChartAlive(tab.id)"
-                    v-show="!showSettings && tab.id === tabsStore.state.activeTabId"
+                    v-show="activeKind === 'chart' && tab.id === tabsStore.state.activeTabId"
                     class="stage-layer"
                   >
                     <ChartPanel

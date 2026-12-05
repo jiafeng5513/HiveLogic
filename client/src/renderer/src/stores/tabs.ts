@@ -7,6 +7,7 @@ export type ChartTab = {
   title: string
   symbol: string
   timeframe: string
+  layoutId?: string
 }
 
 export type SettingsTab = {
@@ -15,7 +16,13 @@ export type SettingsTab = {
   title: '设置'
 }
 
-export type AppTab = ChartTab | SettingsTab
+export type NewTab = {
+  id: string
+  kind: 'newtab'
+  title: '新标签页'
+}
+
+export type AppTab = ChartTab | SettingsTab | NewTab
 
 const MAX_ALIVE_CHARTS = 5
 const DEFAULT_SYMBOL = 'BTCUSDT'
@@ -24,7 +31,6 @@ const DEFAULT_TIMEFRAME = '1h'
 type TabsState = {
   tabs: AppTab[]
   activeTabId: string | null
-  /** Chart tab ids kept mounted (LRU soft cap). */
   aliveChartIds: string[]
   workspacePath: string | null
 }
@@ -46,11 +52,13 @@ function newId(prefix: string): string {
 
 function persist(): void {
   if (!state.workspacePath) return
-  const payload = {
-    tabs: state.tabs,
-    activeTabId: state.activeTabId
-  }
-  localStorage.setItem(storageKey(state.workspacePath), JSON.stringify(payload))
+  localStorage.setItem(
+    storageKey(state.workspacePath),
+    JSON.stringify({
+      tabs: state.tabs,
+      activeTabId: state.activeTabId
+    })
+  )
 }
 
 function touchAlive(tabId: string): void {
@@ -63,14 +71,12 @@ function touchAlive(tabId: string): void {
   const stillOpen = new Set(
     state.tabs.filter((item) => item.kind === 'chart').map((item) => item.id)
   )
-  const next = without.filter((id) => stillOpen.has(id)).slice(0, MAX_ALIVE_CHARTS)
-  state.aliveChartIds = next
+  state.aliveChartIds = without.filter((id) => stillOpen.has(id)).slice(0, MAX_ALIVE_CHARTS)
 }
 
-function ensureActiveChartExists(): void {
-  const hasChart = state.tabs.some((tab) => tab.kind === 'chart')
-  if (!hasChart) {
-    openChartTab(DEFAULT_SYMBOL, { focus: true, persistNow: false })
+function ensureNotEmpty(): void {
+  if (state.tabs.length === 0) {
+    openNewTab({ focus: true, persistNow: false })
   }
 }
 
@@ -81,9 +87,75 @@ function setActive(tabId: string): void {
   persist()
 }
 
+function openNewTab(options: { focus?: boolean; persistNow?: boolean } = {}): string {
+  const tab: NewTab = {
+    id: newId('newtab'),
+    kind: 'newtab',
+    title: '新标签页'
+  }
+  state.tabs = [...state.tabs, tab]
+  if (options.focus !== false) state.activeTabId = tab.id
+  if (options.persistNow !== false) persist()
+  layoutStore.appendLog('打开新标签页')
+  return tab.id
+}
+
 function openChartTab(
   symbol: string,
-  options: { focus?: boolean; persistNow?: boolean; timeframe?: string } = {}
+  options: {
+    focus?: boolean
+    persistNow?: boolean
+    timeframe?: string
+    forceNew?: boolean
+    replaceTabId?: string
+  } = {}
+): string {
+  const normalized = symbol.trim().toUpperCase() || DEFAULT_SYMBOL
+  const timeframe = options.timeframe ?? DEFAULT_TIMEFRAME
+
+  if (!options.forceNew && !options.replaceTabId) {
+    const existing = state.tabs.find(
+      (tab) => tab.kind === 'chart' && tab.symbol === normalized
+    ) as ChartTab | undefined
+    if (existing) {
+      if (options.focus !== false) setActive(existing.id)
+      return existing.id
+    }
+  }
+
+  const chartTab: ChartTab = {
+    id: options.replaceTabId ?? newId('chart'),
+    kind: 'chart',
+    title: normalized,
+    symbol: normalized,
+    timeframe
+  }
+
+  if (options.replaceTabId) {
+    const exists = state.tabs.some((tab) => tab.id === options.replaceTabId)
+    if (exists) {
+      state.tabs = state.tabs.map((tab) => (tab.id === options.replaceTabId ? chartTab : tab))
+    } else {
+      state.tabs = [...state.tabs, chartTab]
+    }
+  } else {
+    state.tabs = [...state.tabs, chartTab]
+  }
+
+  if (options.focus !== false) {
+    state.activeTabId = chartTab.id
+    touchAlive(chartTab.id)
+  }
+  if (options.persistNow !== false) persist()
+  layoutStore.appendLog(`打开图表 Tab ${normalized}`)
+  return chartTab.id
+}
+
+/** Turn a newtab into a chart in place, or open chart and drop the newtab if symbol already open. */
+function launchChartFromNewTab(
+  newTabId: string,
+  symbol = DEFAULT_SYMBOL,
+  timeframe = DEFAULT_TIMEFRAME
 ): string {
   const normalized = symbol.trim().toUpperCase() || DEFAULT_SYMBOL
   const existing = state.tabs.find(
@@ -91,25 +163,20 @@ function openChartTab(
   ) as ChartTab | undefined
 
   if (existing) {
-    if (options.focus !== false) setActive(existing.id)
+    state.tabs = state.tabs.filter((tab) => tab.id !== newTabId)
+    state.activeTabId = existing.id
+    touchAlive(existing.id)
+    persist()
+    layoutStore.appendLog(`聚焦已有图表 ${normalized}`)
     return existing.id
   }
 
-  const tab: ChartTab = {
-    id: newId('chart'),
-    kind: 'chart',
-    title: normalized,
-    symbol: normalized,
-    timeframe: options.timeframe ?? DEFAULT_TIMEFRAME
-  }
-  state.tabs = [...state.tabs, tab]
-  if (options.focus !== false) {
-    state.activeTabId = tab.id
-    touchAlive(tab.id)
-  }
-  if (options.persistNow !== false) persist()
-  layoutStore.appendLog(`打开图表 Tab ${normalized}`)
-  return tab.id
+  return openChartTab(normalized, {
+    forceNew: true,
+    replaceTabId: newTabId,
+    timeframe,
+    focus: true
+  })
 }
 
 function openSettingsTab(): string {
@@ -130,10 +197,6 @@ function openSettingsTab(): string {
   return tab.id
 }
 
-function addBlankChartTab(): string {
-  return openChartTab(DEFAULT_SYMBOL, { focus: true })
-}
-
 function closeTab(tabId: string): void {
   const index = state.tabs.findIndex((tab) => tab.id === tabId)
   if (index < 0) return
@@ -148,10 +211,8 @@ function closeTab(tabId: string): void {
     if (fallback) touchAlive(fallback.id)
   }
 
-  if (closing.kind === 'chart') {
-    ensureActiveChartExists()
-    if (state.activeTabId) touchAlive(state.activeTabId)
-  }
+  ensureNotEmpty()
+  if (state.activeTabId) touchAlive(state.activeTabId)
 
   persist()
   layoutStore.appendLog(`关闭 Tab ${closing.title}`)
@@ -207,7 +268,7 @@ function bootstrapWorkspace(workspacePath: string): void {
     // ignore corrupt session
   }
 
-  ensureActiveChartExists()
+  ensureNotEmpty()
   if (state.activeTabId) touchAlive(state.activeTabId)
   persist()
 }
@@ -222,7 +283,7 @@ function clearWorkspaceSession(): void {
 
 function isValidTab(tab: AppTab): tab is AppTab {
   if (!tab || typeof tab !== 'object' || typeof tab.id !== 'string') return false
-  if (tab.kind === 'settings') return true
+  if (tab.kind === 'settings' || tab.kind === 'newtab') return true
   if (tab.kind === 'chart') {
     return typeof tab.symbol === 'string' && tab.symbol.length > 0
   }
@@ -230,6 +291,8 @@ function isValidTab(tab: AppTab): tab is AppTab {
 }
 
 function normalizeTab(tab: AppTab): AppTab {
+  if (tab.kind === 'newtab') return { ...tab, title: '新标签页' }
+  if (tab.kind === 'settings') return { ...tab, title: '设置' }
   if (tab.kind !== 'chart') return tab
   return {
     ...tab,
@@ -252,14 +315,17 @@ export const tabsStore = {
   chartTabs,
   activeChartSymbol,
   setActive,
+  openNewTab,
   openChartTab,
+  launchChartFromNewTab,
   openSettingsTab,
-  addBlankChartTab,
   closeTab,
   updateChartSymbol,
   updateChartTimeframe,
   isChartAlive,
   bootstrapWorkspace,
   clearWorkspaceSession,
-  MAX_ALIVE_CHARTS
+  MAX_ALIVE_CHARTS,
+  DEFAULT_SYMBOL,
+  DEFAULT_TIMEFRAME
 }
