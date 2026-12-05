@@ -1,17 +1,21 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { tabsStore } from '../stores/tabs'
-import { layoutsStore } from '../stores/layouts'
-import { chartStore } from '../stores/chart'
+import { layoutsStore, type ChartLayout } from '../stores/layouts'
 
 const props = defineProps<{
   tabId: string
 }>()
 
-const createName = ref('')
-const showSaveForm = ref(false)
+const renameId = ref<string | null>(null)
+const renameValue = ref('')
+const menuId = ref<string | null>(null)
 
 const layouts = computed(() => layoutsStore.allLayouts.value)
+
+function hasContent(item: ChartLayout): boolean {
+  return typeof item.content === 'string' && item.content.length > 0
+}
 
 function startChart(): void {
   tabsStore.launchChartFromNewTab(
@@ -26,35 +30,43 @@ function openSettings(): void {
 }
 
 function cloneLayout(layoutId: string): void {
-  // Close this launcher after cloning a fresh chart tab.
   const created = layoutsStore.cloneLayout(layoutId)
-  if (created) {
-    tabsStore.closeTab(props.tabId)
+  if (created) tabsStore.closeTab(props.tabId)
+}
+
+function openMenu(id: string, event: Event): void {
+  event.stopPropagation()
+  menuId.value = menuId.value === id ? null : id
+}
+
+function beginRename(item: ChartLayout, event: Event): void {
+  event.stopPropagation()
+  if (item.builtIn) return
+  renameId.value = item.id
+  renameValue.value = item.name
+  menuId.value = null
+}
+
+function confirmRename(): void {
+  if (!renameId.value) return
+  layoutsStore.renameLayout(renameId.value, renameValue.value)
+  renameId.value = null
+}
+
+function starLayout(item: ChartLayout, event: Event): void {
+  event.stopPropagation()
+  if (item.builtIn) return
+  layoutsStore.toggleStar(item.id)
+  menuId.value = null
+}
+
+function deleteLayout(item: ChartLayout, event: Event): void {
+  event.stopPropagation()
+  if (item.builtIn) return
+  if (window.confirm(`删除布局「${item.name}」？`)) {
+    layoutsStore.removeLayout(item.id)
   }
-}
-
-function beginCreateLayout(): void {
-  const active = tabsStore.activeTab.value
-  const chart =
-    active?.kind === 'chart'
-      ? active
-      : tabsStore.chartTabs.value[0]
-  createName.value = chart ? `${chart.symbol} 布局` : '我的布局'
-  showSaveForm.value = true
-}
-
-function confirmCreateLayout(): void {
-  const chart =
-    tabsStore.chartTabs.value.find((tab) => tab.id === tabsStore.state.activeTabId) ??
-    tabsStore.chartTabs.value[0]
-  const symbol = chart?.symbol ?? chartStore.state.symbol ?? tabsStore.DEFAULT_SYMBOL
-  const timeframe = chart?.timeframe ?? chartStore.state.timeframe ?? tabsStore.DEFAULT_TIMEFRAME
-  layoutsStore.saveLayout({
-    name: createName.value,
-    symbol,
-    timeframe
-  })
-  showSaveForm.value = false
+  menuId.value = null
 }
 
 const comingSoon = [
@@ -65,36 +77,55 @@ const comingSoon = [
 </script>
 
 <template>
-  <section class="newtab">
+  <section class="newtab" @click="menuId = null">
     <header class="hero">
       <h1>超级图表</h1>
-      <p class="muted">选择布局或从下方启动内容，新标签页将显示对应页面。</p>
+      <p class="muted">
+        选择布局以克隆新图表；保存请用图表工具栏「另存为…」（Ctrl/⌘+S）。
+      </p>
     </header>
 
     <section class="block">
       <div class="block-head">
         <h2>布局</h2>
-        <button class="link" type="button" @click="beginCreateLayout">+ 创建新布局</button>
-      </div>
-
-      <div v-if="showSaveForm" class="save-form">
-        <input v-model="createName" type="text" placeholder="布局名称" @keydown.enter="confirmCreateLayout" />
-        <button class="primary" type="button" @click="confirmCreateLayout">保存</button>
-        <button type="button" @click="showSaveForm = false">取消</button>
       </div>
 
       <div class="cards">
-        <button
-          v-for="item in layouts"
-          :key="item.id"
-          class="card layout"
-          type="button"
-          @click="cloneLayout(item.id)"
-        >
-          <div class="card-title">{{ item.name }}</div>
-          <div class="card-meta muted">{{ item.symbol }} · {{ item.timeframe }}</div>
-          <div v-if="item.builtIn" class="badge">内置</div>
-        </button>
+        <div v-for="item in layouts" :key="item.id" class="card-wrap">
+          <button class="card layout" type="button" @click="cloneLayout(item.id)">
+            <div class="card-title-row">
+              <span class="card-title">{{ item.name }}</span>
+              <span v-if="item.starred" class="star" title="已标星">★</span>
+            </div>
+            <div class="card-meta muted">{{ item.symbol }} · {{ item.timeframe }}</div>
+            <div v-if="item.builtIn" class="badge">内置</div>
+            <div v-else-if="hasContent(item)" class="badge snap">已保存</div>
+          </button>
+
+          <button
+            v-if="!item.builtIn"
+            class="more"
+            type="button"
+            title="更多"
+            @click="openMenu(item.id, $event)"
+          >
+            ⋯
+          </button>
+
+          <div v-if="menuId === item.id" class="menu" @click.stop>
+            <button type="button" @click="starLayout(item, $event)">
+              {{ item.starred ? '取消标星' : '标星' }}
+            </button>
+            <button type="button" @click="beginRename(item, $event)">重命名</button>
+            <button class="danger" type="button" @click="deleteLayout(item, $event)">删除</button>
+          </div>
+
+          <div v-if="renameId === item.id" class="rename" @click.stop>
+            <input v-model="renameValue" type="text" @keydown.enter="confirmRename" />
+            <button class="primary" type="button" @click="confirmRename">确定</button>
+            <button type="button" @click="renameId = null">取消</button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -105,7 +136,9 @@ const comingSoon = [
       <div class="cards launch">
         <button class="card launch-card" type="button" @click="startChart">
           <div class="card-title">新建图表</div>
-          <div class="card-meta muted">单图 · {{ tabsStore.DEFAULT_SYMBOL }} · {{ tabsStore.DEFAULT_TIMEFRAME }}</div>
+          <div class="card-meta muted">
+            单图 · {{ tabsStore.DEFAULT_SYMBOL }} · {{ tabsStore.DEFAULT_TIMEFRAME }}
+          </div>
         </button>
         <button class="card launch-card" type="button" @click="openSettings">
           <div class="card-title">设置</div>
@@ -163,20 +196,19 @@ const comingSoon = [
   color: var(--text-strong);
 }
 
-.link {
-  border: none;
-  color: var(--accent);
-  background: transparent;
-}
-
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   gap: 12px;
 }
 
+.card-wrap {
+  position: relative;
+}
+
 .card {
   position: relative;
+  width: 100%;
   text-align: left;
   padding: 14px 16px;
   min-height: 88px;
@@ -195,14 +227,22 @@ const comingSoon = [
   cursor: default;
 }
 
-.layout {
-  border-style: solid;
+.card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding-right: 28px;
 }
 
 .card-title {
   font-weight: 600;
   color: var(--text-strong);
-  margin-bottom: 6px;
+}
+
+.star {
+  color: #e6b422;
+  font-size: 12px;
 }
 
 .card-meta {
@@ -220,30 +260,85 @@ const comingSoon = [
   color: var(--accent);
 }
 
-.save-form {
+.badge.snap {
+  right: 36px;
+  background: rgba(137, 209, 133, 0.16);
+  color: var(--ok);
+}
+
+.more {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.more:hover {
+  background: var(--bg-active);
+  color: var(--text-strong);
+}
+
+.menu {
+  position: absolute;
+  top: 36px;
+  right: 6px;
+  z-index: 3;
+  min-width: 120px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+}
+
+.menu button:hover {
+  background: var(--bg-hover);
+}
+
+.menu .danger {
+  color: var(--danger);
+}
+
+.rename {
   display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: 6px;
+  margin-top: 8px;
 }
 
-.save-form input {
+.rename input {
   flex: 1;
-  height: 32px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-elevated);
+}
+
+.rename button {
+  height: 28px;
   padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg-elevated);
-}
-
-.save-form button {
-  height: 32px;
-  padding: 0 12px;
   border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--bg-elevated);
 }
 
-.save-form .primary {
+.rename .primary {
   background: var(--accent);
   border-color: transparent;
   color: #fff;

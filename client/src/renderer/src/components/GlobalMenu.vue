@@ -121,8 +121,13 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
   border: none;
 }
 
-.dropdown button:hover {
+.dropdown button:hover:not(:disabled) {
   background: var(--bg-hover);
+}
+
+.dropdown button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .sep {

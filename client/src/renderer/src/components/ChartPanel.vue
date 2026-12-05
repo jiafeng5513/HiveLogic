@@ -6,6 +6,7 @@ import { registerWidgetLocales } from '@tradecanvas/chart/widget/locales'
 import { chartStore, type Timeframe } from '../stores/chart'
 import { tabsStore } from '../stores/tabs'
 import { layoutStore } from '../stores/layout'
+import { workspaceLayoutStorage } from '../utils/workspaceLayoutStorage'
 
 registerWidgetLocales()
 
@@ -13,6 +14,7 @@ const props = defineProps<{
   tabId: string
   symbol: string
   timeframe: string
+  layoutId?: string
   active: boolean
 }>()
 
@@ -20,6 +22,8 @@ const host = ref<HTMLDivElement | null>(null)
 const widgetRef = shallowRef<ChartWidget | null>(null)
 let syncingFromWidget = false
 let freshnessTimer: number | undefined
+let layoutSyncTimer: number | undefined
+let pendingOpenLayoutId: string | undefined
 
 const KNOWN_TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1h', '4h', '1d']
 
@@ -27,10 +31,34 @@ function isKnownTimeframe(tf: string): tf is Timeframe {
   return (KNOWN_TIMEFRAMES as string[]).includes(tf)
 }
 
+function syncLayoutIdFromSession(): void {
+  const session = widgetRef.value?.getLayoutSession()
+  if (!session) return
+  const currentId = session.current()?.id
+  tabsStore.updateChartLayoutId(props.tabId, currentId)
+}
+
+async function openNamedLayout(layoutId: string): Promise<void> {
+  const session = widgetRef.value?.getLayoutSession()
+  if (!session) return
+  try {
+    const ok = await session.open(layoutId)
+    if (ok) {
+      tabsStore.updateChartLayoutId(props.tabId, layoutId)
+      layoutStore.appendLog(`[${props.tabId}] 已打开布局 ${layoutId}`)
+    } else {
+      layoutStore.appendLog(`[${props.tabId}] 打开布局失败：未找到 ${layoutId}`)
+    }
+  } catch (error) {
+    layoutStore.appendLog(`[${props.tabId}] 打开布局失败: ${String(error)}`)
+  }
+}
+
 function createWidget(): void {
   if (!host.value) return
   widgetRef.value?.destroy()
   widgetRef.value = null
+  pendingOpenLayoutId = props.layoutId
 
   const widget = new ChartWidget(host.value, {
     symbol: props.symbol,
@@ -46,7 +74,11 @@ function createWidget(): void {
     settings: true,
     objectTree: true,
     alerts: true,
-    layouts: true,
+    layouts: {
+      storage: workspaceLayoutStorage,
+      autoSave: true,
+      openLast: false
+    },
     customTimeframes: true,
     intervalTyping: true,
     indicatorLegend: true,
@@ -94,18 +126,27 @@ function createWidget(): void {
         chartStore.setFeedStatus('live')
         chartStore.setLastBarTime(Date.now())
       }
-      for (const ind of chartStore.state.indicators) {
-        try {
-          chart.addIndicator(ind.id as 'ema', ind.params as { period: number }, ind.position)
-        } catch (error) {
-          layoutStore.appendLog(`指标加载失败 ${ind.id}: ${String(error)}`)
+      // Skip default indicators when a named layout will restore its own stack.
+      if (!pendingOpenLayoutId) {
+        for (const ind of chartStore.state.indicators) {
+          try {
+            chart.addIndicator(ind.id as 'ema', ind.params as { period: number }, ind.position)
+          } catch (error) {
+            layoutStore.appendLog(`指标加载失败 ${ind.id}: ${String(error)}`)
+          }
         }
       }
       layoutStore.appendLog(`ChartWidget 就绪 ${props.symbol}`)
-      // Hidden tabs still need a resize when first shown.
       requestAnimationFrame(() => {
         window.dispatchEvent(new Event('resize'))
       })
+      if (pendingOpenLayoutId) {
+        const id = pendingOpenLayoutId
+        pendingOpenLayoutId = undefined
+        void openNamedLayout(id)
+      } else {
+        syncLayoutIdFromSession()
+      }
     }
   })
 
@@ -119,6 +160,9 @@ onMounted(() => {
       chartStore.setLastBarTime(Date.now())
     }
   }, 5000)
+  layoutSyncTimer = window.setInterval(() => {
+    syncLayoutIdFromSession()
+  }, 1000)
 })
 
 watch(
@@ -138,12 +182,20 @@ watch(
 )
 
 watch(
+  () => props.layoutId,
+  (layoutId, prev) => {
+    if (!layoutId || layoutId === prev || !widgetRef.value) return
+    // External clone / tab restore may set layoutId after mount.
+    void openNamedLayout(layoutId)
+  }
+)
+
+watch(
   () => props.active,
   (active) => {
     if (!active) return
     chartStore.setFeedStatus('live')
     chartStore.setLastBarTime(Date.now())
-    // ChartWidget often needs a resize after becoming visible.
     requestAnimationFrame(() => {
       window.dispatchEvent(new Event('resize'))
     })
@@ -152,6 +204,7 @@ watch(
 
 onBeforeUnmount(() => {
   if (freshnessTimer) window.clearInterval(freshnessTimer)
+  if (layoutSyncTimer) window.clearInterval(layoutSyncTimer)
   widgetRef.value?.destroy()
   widgetRef.value = null
 })

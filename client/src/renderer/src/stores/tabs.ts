@@ -108,12 +108,16 @@ function openChartTab(
     timeframe?: string
     forceNew?: boolean
     replaceTabId?: string
+    /** Pre-assigned id (e.g. after seeding widget layout storage). */
+    tabId?: string
+    /** Named layout to open via ChartWidget LayoutSession after mount. */
+    layoutId?: string
   } = {}
 ): string {
   const normalized = symbol.trim().toUpperCase() || DEFAULT_SYMBOL
   const timeframe = options.timeframe ?? DEFAULT_TIMEFRAME
 
-  if (!options.forceNew && !options.replaceTabId) {
+  if (!options.forceNew && !options.replaceTabId && !options.tabId) {
     const existing = state.tabs.find(
       (tab) => tab.kind === 'chart' && tab.symbol === normalized
     ) as ChartTab | undefined
@@ -123,12 +127,14 @@ function openChartTab(
     }
   }
 
+  const id = options.replaceTabId ?? options.tabId ?? newId('chart')
   const chartTab: ChartTab = {
-    id: options.replaceTabId ?? newId('chart'),
+    id,
     kind: 'chart',
     title: normalized,
     symbol: normalized,
-    timeframe
+    timeframe,
+    layoutId: options.layoutId
   }
 
   if (options.replaceTabId) {
@@ -235,6 +241,15 @@ function updateChartTimeframe(tabId: string, timeframe: string): void {
   persist()
 }
 
+function updateChartLayoutId(tabId: string, layoutId: string | undefined): void {
+  state.tabs = state.tabs.map((tab) => {
+    if (tab.id !== tabId || tab.kind !== 'chart') return tab
+    if (tab.layoutId === layoutId) return tab
+    return { ...tab, layoutId }
+  })
+  persist()
+}
+
 function isChartAlive(tabId: string): boolean {
   return state.aliveChartIds.includes(tabId)
 }
@@ -298,7 +313,8 @@ function normalizeTab(tab: AppTab): AppTab {
     ...tab,
     symbol: tab.symbol.toUpperCase(),
     title: tab.title || tab.symbol.toUpperCase(),
-    timeframe: tab.timeframe || DEFAULT_TIMEFRAME
+    timeframe: tab.timeframe || DEFAULT_TIMEFRAME,
+    layoutId: typeof tab.layoutId === 'string' ? tab.layoutId : undefined
   }
 }
 
@@ -322,6 +338,7 @@ export const tabsStore = {
   closeTab,
   updateChartSymbol,
   updateChartTimeframe,
+  updateChartLayoutId,
   isChartAlive,
   bootstrapWorkspace,
   clearWorkspaceSession,

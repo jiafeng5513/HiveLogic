@@ -67,6 +67,7 @@ function onHorizontalResize(panes: { size: number }[]): void {
                       :tab-id="tab.id"
                       :symbol="tab.symbol"
                       :timeframe="tab.timeframe"
+                      :layout-id="tab.layoutId"
                       :active="tab.id === tabsStore.state.activeTabId"
                     />
                   </div>
