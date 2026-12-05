@@ -47,6 +47,7 @@ const props = defineProps<{
 const host = ref<HTMLDivElement | null>(null)
 const sharedToolbar = ref<HTMLDivElement | null>(null)
 const sharedSidebar = ref<HTMLDivElement | null>(null)
+const sharedStatusbar = ref<HTMLDivElement | null>(null)
 const gridRef = shallowRef<ChartWidgetGrid | null>(null)
 let syncingFromGrid = false
 let freshnessTimer: number | undefined
@@ -65,7 +66,27 @@ let liftedSidebarNext: ChildNode | null = null
 let flyoutObserver: MutationObserver | null = null
 let flyoutStyleObserver: MutationObserver | null = null
 let flyoutStyleTarget: HTMLElement | null = null
+
+/** Active cell's status/range bar parked in the shared bottom host. */
+let liftedStatusbar: HTMLElement | null = null
+let liftedStatusbarHome: HTMLElement | null = null
+let liftedStatusbarNext: ChildNode | null = null
+let priceStatusItem: { remove: () => void } | null = null
+
 let trackController: GridTrackController | null = null
+
+/** TV-style Chinese labels for TC range presets. */
+const RANGE_PRESET_LABELS: Record<string, string> = {
+  '1D': '1天',
+  '5D': '5天',
+  '1M': '1个月',
+  '3M': '3个月',
+  '6M': '6个月',
+  YTD: 'YTD',
+  '1Y': '1年',
+  '5Y': '5年',
+  All: '全部'
+}
 
 function syncGridTracks(): void {
   const layout = gridRef.value?.getLayout()
@@ -425,11 +446,15 @@ function applyShellLayout(layout: GridLayout): void {
 }
 
 function restoreLiftedToolbar(): void {
+  // Pull grid chrome off the cell toolbar before putting it back, otherwise
+  // those page-level buttons disappear with the restored (hidden) toolbar.
+  relocateNativeChrome()
   if (liftedToolbar && liftedHome && liftedToolbar.isConnected) {
     liftedHome.insertBefore(liftedToolbar, liftedHome.firstChild)
   }
   liftedToolbar = null
   liftedHome = null
+  relocateNativeChrome()
 }
 
 /** Park the active cell's native toolbar in the shared host (TV-style single bar). */
@@ -469,28 +494,31 @@ function liftActiveToolbar(activeIndex: number): void {
 }
 
 /**
- * Native split picker + layouts menu buttons live on the shared bar
- * (siblings after the lifted toolbar).
+ * Native split picker + layouts menu must stay on the shared host itself
+ * (siblings of the lifted toolbar). Parking them inside a cell toolbar makes
+ * them vanish when restoreLiftedToolbar runs on active-cell change.
  */
-function relocateNativeChrome(): void {
+function findNativeChromeBtn(selector: string): HTMLElement | null {
   const shared = sharedToolbar.value
   const bar = host.value?.querySelector('.tcw-grid-bar') as HTMLElement | null
+  return (
+    (shared?.querySelector(`:scope > ${selector}`) as HTMLElement | null) ??
+    (bar?.querySelector(selector) as HTMLElement | null) ??
+    (shared?.querySelector(selector) as HTMLElement | null) ??
+    (host.value?.querySelector(selector) as HTMLElement | null)
+  )
+}
+
+function relocateNativeChrome(): void {
+  const shared = sharedToolbar.value
   if (!shared) return
 
-  const layoutBtn =
-    (bar?.querySelector('.tcw-grid-layout-btn') as HTMLElement | null) ??
-    (shared.querySelector('.tcw-grid-layout-btn') as HTMLElement | null)
-  const layoutsBtn =
-    (bar?.querySelector('.tcw-layouts-btn') as HTMLElement | null) ??
-    (shared.querySelector('.tcw-layouts-btn') as HTMLElement | null)
+  const layoutBtn = findNativeChromeBtn('.tcw-grid-layout-btn')
+  const layoutsBtn = findNativeChromeBtn('.tcw-layouts-btn')
 
-  // Park inside the lifted toolbar so they share the same control metrics.
-  const toolbar = shared.querySelector('.tcw-toolbar') as HTMLElement | null
-  const home = toolbar ?? shared
-
-  // TV order on the right: layouts (save), then split picker last.
-  if (layoutsBtn) home.appendChild(layoutsBtn)
-  if (layoutBtn) home.appendChild(layoutBtn)
+  // Always park on shared host — never inside the per-cell .tcw-toolbar.
+  if (layoutsBtn) shared.appendChild(layoutsBtn)
+  if (layoutBtn) shared.appendChild(layoutBtn)
 
   for (const btn of [layoutBtn, layoutsBtn]) {
     if (!btn) continue
@@ -499,6 +527,7 @@ function relocateNativeChrome(): void {
     btn.style.removeProperty('max-width')
     btn.style.removeProperty('transform')
     btn.style.removeProperty('zoom')
+    btn.style.display = ''
   }
 }
 
@@ -508,6 +537,107 @@ function syncActiveSidebar(activeIndex: number): void {
   grid.getWidgets().forEach((widget, index) => {
     widget.setFeatures({ sidebar: index === activeIndex })
   })
+}
+
+function syncActiveStatusbar(activeIndex: number): void {
+  const grid = gridRef.value
+  if (!grid) return
+  grid.getWidgets().forEach((widget, index) => {
+    const on = index === activeIndex
+    widget.setFeatures({
+      statusBar: on,
+      'statusBar.range': on,
+      // Keep chart timeframe; only change the visible window (TV-like).
+      'statusBar.rangeTimeframe': false,
+      goToDate: on
+    })
+  })
+}
+
+function localizeRangeButtons(statusbar: HTMLElement): void {
+  statusbar.querySelectorAll<HTMLElement>('.tcw-range-btn[data-range]').forEach((btn) => {
+    const key = btn.dataset.range
+    if (key && RANGE_PRESET_LABELS[key]) btn.textContent = RANGE_PRESET_LABELS[key]
+  })
+}
+
+function syncSharedStatusbarTheme(from: HTMLElement | null, statusbar?: HTMLElement | null): void {
+  const shared = sharedStatusbar.value
+  if (!shared || !from) return
+  copyTcwVars(from, shared)
+  if (statusbar) copyTcwVars(from, statusbar)
+  shared.dataset.tcwTheme = from.dataset.tcwTheme ?? from.getAttribute('data-theme') ?? 'dark'
+}
+
+function clearPriceStatusItem(): void {
+  priceStatusItem?.remove()
+  priceStatusItem = null
+}
+
+/** Demo-like "价格: 市价" chip before the live indicator on the right. */
+function ensurePriceStatusItem(activeIndex: number): void {
+  clearPriceStatusItem()
+  const widget = gridRef.value?.getWidget(activeIndex)
+  if (!widget) return
+  priceStatusItem = widget.addStatusBarItem({
+    id: 'hl-price-mode',
+    text: '价格: 市价',
+    label: '价格',
+    side: 'right'
+  })
+}
+
+function restoreLiftedStatusbar(): void {
+  clearPriceStatusItem()
+  if (liftedStatusbar && liftedStatusbarHome && liftedStatusbar.isConnected) {
+    if (liftedStatusbarNext && liftedStatusbarNext.parentNode === liftedStatusbarHome) {
+      liftedStatusbarHome.insertBefore(liftedStatusbar, liftedStatusbarNext)
+    } else {
+      liftedStatusbarHome.appendChild(liftedStatusbar)
+    }
+  }
+  liftedStatusbar = null
+  liftedStatusbarHome = null
+  liftedStatusbarNext = null
+}
+
+/** Park the active cell's range/status bar in the shared bottom host (TV-style). */
+function liftActiveStatusbar(activeIndex: number): void {
+  const shared = sharedStatusbar.value
+  if (!shared) return
+
+  const root = findWidgetRootByIndex(activeIndex)
+  if (!root) return
+
+  let statusbar =
+    (root.querySelector(':scope > .tcw-statusbar') as HTMLElement | null) ??
+    (liftedStatusbar?.isConnected ? liftedStatusbar : null)
+
+  if (!statusbar && liftedStatusbar && shared.contains(liftedStatusbar)) {
+    statusbar = liftedStatusbar
+  }
+  if (!statusbar) {
+    statusbar = shared.querySelector(':scope > .tcw-statusbar') as HTMLElement | null
+  }
+  if (!statusbar) return
+
+  if (liftedStatusbar && liftedStatusbar !== statusbar) {
+    restoreLiftedStatusbar()
+  }
+
+  if (statusbar.parentElement !== shared) {
+    liftedStatusbarHome = root
+    liftedStatusbarNext = statusbar.nextSibling
+    liftedStatusbar = statusbar
+    shared.appendChild(statusbar)
+  } else {
+    liftedStatusbar = statusbar
+    liftedStatusbarHome = root
+  }
+
+  syncSharedStatusbarTheme(root, statusbar)
+  localizeRangeButtons(statusbar)
+  ensurePriceStatusItem(activeIndex)
 }
 
 function restoreLiftedSidebar(): void {
@@ -566,13 +696,19 @@ function liftActiveSidebar(activeIndex: number): void {
 function syncActiveChrome(activeIndex: number): void {
   liftActiveToolbar(activeIndex)
   relocateNativeChrome()
-  // Return the previous sidebar while its widget still has sidebar:true.
+  // Return previous chrome while the prior widget still has those features on.
   restoreLiftedSidebar()
+  restoreLiftedStatusbar()
   syncActiveSidebar(activeIndex)
+  syncActiveStatusbar(activeIndex)
   // Feature toggle rebuilds DOM asynchronously; lift once it appears.
   requestAnimationFrame(() => {
     liftActiveSidebar(activeIndex)
-    requestAnimationFrame(() => liftActiveSidebar(activeIndex))
+    liftActiveStatusbar(activeIndex)
+    requestAnimationFrame(() => {
+      liftActiveSidebar(activeIndex)
+      liftActiveStatusbar(activeIndex)
+    })
   })
   // TC applyShape resets equal fr — re-apply saved track sizes.
   syncGridTracks()
@@ -581,6 +717,7 @@ function syncActiveChrome(activeIndex: number): void {
 
 function createGrid(): void {
   if (!host.value) return
+  restoreLiftedStatusbar()
   restoreLiftedSidebar()
   restoreLiftedToolbar()
   trackController?.destroy()
@@ -624,6 +761,7 @@ function createGrid(): void {
       historyLimit: 500,
       toolbar: true,
       drawingTools: true,
+      // Built per active cell in syncActiveStatusbar, then lifted to shared host.
       statusBar: false,
       rangeBar: false,
       settings: true,
@@ -646,8 +784,12 @@ function createGrid(): void {
         depthLadder: false,
         tape: false,
         'toolbar.trade': false,
-        // Sidebars enabled per active cell in syncActiveSidebar.
-        sidebar: false
+        // Sidebars / range bar enabled per active cell, then DOM-lifted.
+        sidebar: false,
+        statusBar: false,
+        'statusBar.range': false,
+        'statusBar.rangeTimeframe': false,
+        goToDate: false
       }
     },
     cells: symbols.map((symbol, index) => ({
@@ -773,6 +915,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  restoreLiftedStatusbar()
   restoreLiftedSidebar()
   restoreLiftedToolbar()
   trackController?.destroy()
@@ -793,6 +936,7 @@ onBeforeUnmount(() => {
       <div ref="sharedSidebar" class="shared-sidebar-host" />
       <div ref="host" class="grid-host" />
     </div>
+    <div ref="sharedStatusbar" class="shared-statusbar-host" />
   </section>
 </template>
 
@@ -1006,6 +1150,111 @@ onBeforeUnmount(() => {
 .grid-host :deep(.tcw-sidebar),
 .grid-host :deep(.tcw-sidebar-fab) {
   display: none !important;
+}
+
+/* Hide in-cell status/range bar; the active one is lifted into shared-statusbar-host. */
+.grid-host :deep(.tcw-statusbar) {
+  display: none !important;
+}
+
+.shared-statusbar-host {
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 10px;
+  overflow: visible;
+  background: var(--tcw-bg-surface, var(--tcw-bg, #131416));
+  color: var(--tcw-text-muted, #a9a6a0);
+  border-top: 1px solid var(--tcw-border, #2a2b2f);
+  z-index: 20;
+  box-sizing: border-box;
+}
+
+.shared-statusbar-host:empty {
+  display: none;
+  min-height: 0;
+  padding: 0;
+  border-top: none;
+}
+
+.shared-statusbar-host :deep(.tcw-statusbar) {
+  display: flex !important;
+  align-items: center !important;
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 6px !important;
+  border-top: none !important;
+  box-sizing: border-box;
+}
+
+.shared-statusbar-host :deep(.tcw-range-bar) {
+  gap: 4px !important;
+  margin-block: 0 !important;
+}
+
+.shared-statusbar-host :deep(.tcw-range-btn) {
+  font-size: 12px;
+  line-height: 1.2;
+  padding: 5px 10px !important;
+}
+
+.shared-statusbar-host :deep(.tcw-status-right) {
+  gap: 14px !important;
+  padding-inline-end: 6px;
+  align-items: center;
+}
+
+.shared-statusbar-host :deep(.tcw-status-indicator) {
+  gap: 8px !important;
+}
+
+.shared-statusbar-host :deep(.tcw-status-host-item) {
+  color: var(--tcw-text-muted, #a9a6a0);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.shared-statusbar-host :deep(.tcw-status-clock) {
+  padding: 0 6px;
+  border-radius: var(--tcw-control-radius, 4px);
+  color: var(--tcw-text, #e6e3dc);
+}
+
+.shared-statusbar-host :deep(.tcw-status-scale) {
+  display: flex !important;
+  align-items: center;
+  gap: 4px !important;
+  padding-inline-start: 10px !important;
+  margin-inline-start: 2px;
+  border-inline-start: 1px solid var(--tcw-border, #2a2b2f);
+}
+
+.shared-statusbar-host :deep(.tcw-status-scale-btn) {
+  height: 24px !important;
+  min-width: 28px;
+  padding: 0 8px !important;
+  border-radius: var(--tcw-control-radius, 4px);
+  color: var(--tcw-text-dim, #a9a6a0);
+  background: transparent;
+  font-size: 12px;
+  line-height: 1;
+}
+
+/* Demo-like selected chip (blue/accent fill), not accent-colored text alone. */
+.shared-statusbar-host :deep(.tcw-status-scale-btn[aria-pressed='true']) {
+  color: var(--tcw-accent-ink, #131416) !important;
+  background: var(--tcw-accent, #7d9bff) !important;
+  font-weight: 600;
+}
+
+.shared-statusbar-host :deep(.tcw-range-btn.tcw-active),
+.shared-statusbar-host :deep(.tcw-range-btn[aria-pressed='true']) {
+  color: var(--tcw-text, #e6e3dc);
+  background: var(--tcw-active-bg, rgba(230, 227, 220, 0.12));
 }
 
 .grid-host :deep(.tcw-grid-cells) {
