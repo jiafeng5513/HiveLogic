@@ -14,6 +14,7 @@ import { layoutStore } from '../stores/layout'
 import { layoutsStore } from '../stores/layouts'
 import { chartHosts } from '../stores/chartHosts'
 import { workspaceLayoutStorage } from '../utils/workspaceLayoutStorage'
+import { createGridTrackController, type GridTrackController } from '../utils/gridTrackResize'
 
 registerWidgetLocales()
 
@@ -64,6 +65,13 @@ let liftedSidebarNext: ChildNode | null = null
 let flyoutObserver: MutationObserver | null = null
 let flyoutStyleObserver: MutationObserver | null = null
 let flyoutStyleTarget: HTMLElement | null = null
+let trackController: GridTrackController | null = null
+
+function syncGridTracks(): void {
+  const layout = gridRef.value?.getLayout()
+  if (!layout || !trackController) return
+  trackController.sync(layout)
+}
 
 const KNOWN_TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1h', '4h', '1d']
 
@@ -334,6 +342,7 @@ async function openNamedLayout(layoutId: string): Promise<void> {
       const layout = grid.getLayout()
       if (layout) tabsStore.updateChartGridLayout(props.tabId, layout)
       syncActiveChrome(grid.getActiveIndex())
+      syncGridTracks()
       layoutStore.appendLog(`[${props.tabId}] 已打开多图布局 ${layoutId}`)
       return
     }
@@ -363,6 +372,7 @@ function applyShellLayout(layout: GridLayout): void {
   tabsStore.updateChartGridLayout(props.tabId, layout)
   requestAnimationFrame(() => {
     syncActiveChrome(grid.getActiveIndex())
+    syncGridTracks()
     window.dispatchEvent(new Event('resize'))
   })
 }
@@ -517,6 +527,8 @@ function syncActiveChrome(activeIndex: number): void {
     liftActiveSidebar(activeIndex)
     requestAnimationFrame(() => liftActiveSidebar(activeIndex))
   })
+  // TC applyShape resets equal fr — re-apply saved track sizes.
+  syncGridTracks()
   requestAnimationFrame(() => window.dispatchEvent(new Event('resize')))
 }
 
@@ -524,6 +536,8 @@ function createGrid(): void {
   if (!host.value) return
   restoreLiftedSidebar()
   restoreLiftedToolbar()
+  trackController?.destroy()
+  trackController = null
   for (const stop of unsubs.splice(0)) stop()
   gridRef.value?.destroy()
   gridRef.value = null
@@ -617,10 +631,16 @@ function createGrid(): void {
     getLayout: () => gridRef.value?.getLayout() ?? null
   })
 
+  trackController = createGridTrackController({
+    tabId: props.tabId,
+    getCellsEl: () => host.value?.querySelector('.tcw-grid-cells') as HTMLElement | null
+  })
+
   const layoutPoll = window.setInterval(() => {
     const current = gridRef.value?.getLayout()
     if (current && current !== props.gridLayout) {
       tabsStore.updateChartGridLayout(props.tabId, current)
+      syncGridTracks()
     }
   }, 1000)
   unsubs.push(() => window.clearInterval(layoutPoll))
@@ -633,6 +653,7 @@ function createGrid(): void {
 
   requestAnimationFrame(() => {
     syncActiveChrome(grid.getActiveIndex())
+    syncGridTracks()
     window.dispatchEvent(new Event('resize'))
   })
   layoutStore.appendLog(`ChartWidgetGrid 就绪 ${initialLayout}`)
@@ -681,6 +702,7 @@ watch(
     requestAnimationFrame(() => {
       const grid = gridRef.value
       if (grid) syncActiveChrome(grid.getActiveIndex())
+      syncGridTracks()
       window.dispatchEvent(new Event('resize'))
     })
   }
@@ -705,6 +727,8 @@ watch(
 onBeforeUnmount(() => {
   restoreLiftedSidebar()
   restoreLiftedToolbar()
+  trackController?.destroy()
+  trackController = null
   chartHosts.unregister(props.tabId)
   if (freshnessTimer) window.clearInterval(freshnessTimer)
   if (layoutSyncTimer) window.clearInterval(layoutSyncTimer)
@@ -907,6 +931,7 @@ onBeforeUnmount(() => {
 }
 
 .grid-host :deep(.tcw-grid-cells) {
+  position: relative;
   flex: 1;
   min-height: 0;
   height: 100%;
@@ -946,5 +971,40 @@ body > .tcw-flyout svg {
   width: 16px;
   height: 16px;
   flex-shrink: 0;
+}
+
+/* Multi-chart track resize hit targets (created outside Vue scoped CSS). */
+.hl-grid-splitters {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+
+.hl-grid-splitter {
+  position: absolute;
+  pointer-events: auto;
+  background: transparent;
+  touch-action: none;
+  user-select: none;
+}
+
+.hl-grid-splitter--col {
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+}
+
+.hl-grid-splitter--row {
+  left: 0;
+  right: 0;
+  height: 8px;
+  cursor: row-resize;
+}
+
+.hl-grid-splitter:hover,
+.hl-grid-splitter.is-dragging {
+  background: color-mix(in srgb, var(--tcw-accent, #7d9bff) 55%, transparent);
 }
 </style>
