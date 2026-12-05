@@ -120,6 +120,39 @@ function findWidgetBody(root: HTMLElement | null): HTMLElement | null {
   return (root?.querySelector(':scope > .tcw-body') as HTMLElement | null) ?? null
 }
 
+/** Vars that selection/active chrome needs; getComputedStyle iteration can miss custom props. */
+const TCW_THEME_VARS = [
+  '--tcw-bg',
+  '--tcw-bg-surface',
+  '--tcw-bg-elevated',
+  '--tcw-border',
+  '--tcw-text',
+  '--tcw-text-muted',
+  '--tcw-text-dim',
+  '--tcw-accent',
+  '--tcw-accent-soft',
+  '--tcw-accent-fill',
+  '--tcw-accent-ink',
+  '--tcw-active-bg',
+  '--tcw-hover-bg',
+  '--tcw-on-bg',
+  '--tcw-on-fg',
+  '--tcw-on-ring',
+  '--tcw-on-icon-bg',
+  '--tcw-on-icon-fg',
+  '--tcw-on-icon-ring',
+  '--tcw-menu-shadow',
+  '--tcw-menu-radius',
+  '--tcw-control-radius',
+  '--tcw-font',
+  '--tcw-font-size',
+  '--tcw-sidebar-w',
+  '--tcw-tool-h',
+  '--tcw-tool-size',
+  '--tcw-tool-icon',
+  '--tcw-icon'
+] as const
+
 function copyTcwVars(from: HTMLElement, to: HTMLElement): void {
   const styles = getComputedStyle(from)
   for (let i = 0; i < styles.length; i++) {
@@ -127,6 +160,16 @@ function copyTcwVars(from: HTMLElement, to: HTMLElement): void {
     if (name.startsWith('--tcw-') || name.startsWith('--color-')) {
       to.style.setProperty(name, styles.getPropertyValue(name))
     }
+  }
+  for (const name of TCW_THEME_VARS) {
+    const value = styles.getPropertyValue(name).trim()
+    if (value) to.style.setProperty(name, value)
+  }
+  // Keep UI-preset hooks so on-icon tokens resolve like inside .tcw-root.
+  for (const attr of ['data-tcw-ui', 'data-tcw-active', 'data-theme'] as const) {
+    const value = from.getAttribute(attr)
+    if (value != null) to.setAttribute(attr, value)
+    else to.removeAttribute(attr)
   }
   to.style.color = styles.color
   to.style.fontFamily = styles.fontFamily
@@ -875,6 +918,7 @@ onBeforeUnmount(() => {
 }
 
 .shared-sidebar-host :deep(.tcw-sidebar) {
+  --tcw-tool-size: min(var(--tcw-tool-h, 34px), calc(var(--tcw-sidebar-w, 48px) - 6px));
   display: flex !important;
   flex-direction: column;
   align-items: center;
@@ -885,24 +929,53 @@ onBeforeUnmount(() => {
   border-right: none !important;
 }
 
-/* Only the rail tools — never flyout / menu buttons. */
-.shared-sidebar-host :deep(.tcw-sidebar > .tcw-sidebar-btn),
-.shared-sidebar-host :deep(.tcw-sidebar > .tcw-dropdown-trigger) {
-  width: calc(var(--tcw-sidebar-w, 48px) - 6px);
-  height: var(--tcw-tool-h, 34px);
-  min-height: var(--tcw-tool-h, 34px);
+/* Keep every tool on the same square footprint (split wraps included). */
+.shared-sidebar-host :deep(.tcw-sidebar > .tcw-sidebar-split) {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  width: var(--tcw-tool-size);
+  height: var(--tcw-tool-size);
+}
+
+.shared-sidebar-host :deep(.tcw-sidebar .tcw-sidebar-btn) {
+  width: var(--tcw-tool-size) !important;
+  height: var(--tcw-tool-size) !important;
+  min-width: var(--tcw-tool-size);
+  min-height: var(--tcw-tool-size);
+  margin: 1px 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  border-radius: var(--tcw-control-radius, 4px);
   box-sizing: border-box;
 }
 
-.shared-sidebar-host :deep(.tcw-sidebar > .tcw-sidebar-btn svg),
+.shared-sidebar-host :deep(.tcw-sidebar .tcw-sidebar-btn svg),
 .shared-sidebar-host :deep(.tcw-sidebar-icon svg) {
   width: var(--tcw-tool-icon, 18px);
   height: var(--tcw-tool-icon, 18px);
 }
 
+/*
+ * Official TC active chrome uses --tcw-on-icon-*; after DOM-lift those tokens
+ * can be missing, so keep visible fallbacks matching the demo highlight.
+ */
+.shared-sidebar-host :deep(.tcw-sidebar-btn.tcw-active),
+.shared-sidebar-host :deep(.tcw-sidebar-btn[aria-pressed='true']) {
+  color: var(--tcw-on-icon-fg, var(--tcw-text, #e6e3dc)) !important;
+  background: var(--tcw-on-icon-bg, var(--tcw-active-bg, rgba(230, 227, 220, 0.14))) !important;
+  box-shadow: var(--tcw-on-icon-ring, none);
+}
+
 .shared-sidebar-host :deep(.tcw-sidebar-spacer) {
   flex: 1 1 auto;
   min-height: 8px;
+  align-self: stretch;
 }
 
 .grid-host {
