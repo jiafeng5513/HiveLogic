@@ -1,10 +1,15 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { chartStore } from '../stores/chart'
 import { workspaceStore } from '../stores/workspace'
 import { layoutStore } from '../stores/layout'
+import { tabsStore } from '../stores/tabs'
+
+const activeSymbol = computed(() => tabsStore.activeChartSymbol.value)
 
 function selectSymbol(symbol: string): void {
   chartStore.setSymbol(symbol)
+  tabsStore.openChartTab(symbol, { focus: true })
 }
 
 function selectIndicator(path: string): void {
@@ -41,7 +46,7 @@ function selectIndicator(path: string): void {
         v-for="symbol in chartStore.state.watchlist"
         :key="symbol"
         class="list-item"
-        :class="{ active: symbol === chartStore.state.symbol }"
+        :class="{ active: symbol === activeSymbol }"
         @click="selectSymbol(symbol)"
       >
         {{ symbol }}

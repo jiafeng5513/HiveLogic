@@ -1,5 +1,6 @@
 import { computed, reactive, readonly } from 'vue'
 import type { IndicatorFile, WorkspaceResult } from '../../../shared/ipc'
+import { tabsStore } from './tabs'
 
 const RECENT_KEY = 'hivelogic.recentWorkspaces'
 const LAST_KEY = 'hivelogic.lastWorkspace'
@@ -62,6 +63,7 @@ async function openWorkspace(ws: WorkspaceResult): Promise<void> {
   remember(ws)
   await window.api.ensureDemoIndicator(ws.path)
   await refreshIndicators()
+  tabsStore.bootstrapWorkspace(ws.path)
 }
 
 async function pickOpen(): Promise<boolean> {
@@ -79,6 +81,7 @@ async function pickCreate(): Promise<boolean> {
 }
 
 function closeWorkspace(): void {
+  tabsStore.clearWorkspaceSession()
   state.current = null
   state.indicators = []
   state.activeIndicatorPath = null

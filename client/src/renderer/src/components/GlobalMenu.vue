@@ -1,0 +1,133 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { workspaceStore } from '../stores/workspace'
+import { tabsStore } from '../stores/tabs'
+import { chartStore } from '../stores/chart'
+
+const open = ref(false)
+const root = ref<HTMLElement | null>(null)
+
+function toggle(): void {
+  open.value = !open.value
+}
+
+function close(): void {
+  open.value = false
+}
+
+async function openWorkspace(): Promise<void> {
+  close()
+  await workspaceStore.pickOpen()
+}
+
+async function createWorkspace(): Promise<void> {
+  close()
+  await workspaceStore.pickCreate()
+}
+
+function openSettings(): void {
+  close()
+  tabsStore.openSettingsTab()
+}
+
+function toggleParams(): void {
+  close()
+  chartStore.toggleRightPanel()
+}
+
+function onDocClick(event: MouseEvent): void {
+  if (!open.value || !root.value) return
+  if (!root.value.contains(event.target as Node)) close()
+}
+
+onMounted(() => document.addEventListener('mousedown', onDocClick))
+onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
+</script>
+
+<template>
+  <div ref="root" class="global-menu">
+    <button
+      class="trigger"
+      type="button"
+      :title="workspaceStore.workspacePath.value || '全局菜单'"
+      @click="toggle"
+    >
+      {{ workspaceStore.workspaceName.value.slice(0, 1).toUpperCase() || 'H' }}
+    </button>
+    <div v-if="open" class="dropdown" role="menu">
+      <div class="workspace-label muted">{{ workspaceStore.workspaceName.value }}</div>
+      <button type="button" role="menuitem" @click="openWorkspace">打开工作区…</button>
+      <button type="button" role="menuitem" @click="createWorkspace">新建工作区…</button>
+      <div class="sep" />
+      <button type="button" role="menuitem" @click="openSettings">设置</button>
+      <button type="button" role="menuitem" @click="toggleParams">
+        {{ chartStore.state.rightPanelOpen ? '收起参数面板' : '打开参数面板' }}
+      </button>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.global-menu {
+  position: relative;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+}
+
+.trigger {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: linear-gradient(145deg, #3a3a3a, #2a2a2a);
+  color: var(--text-strong);
+  font-weight: 700;
+  font-size: 12px;
+  -webkit-app-region: no-drag;
+}
+
+.trigger:hover {
+  border-color: var(--accent);
+}
+
+.dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  min-width: 200px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  -webkit-app-region: no-drag;
+}
+
+.workspace-label {
+  padding: 6px 8px 8px;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dropdown button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 7px 8px;
+  border-radius: 5px;
+  border: none;
+}
+
+.dropdown button:hover {
+  background: var(--bg-hover);
+}
+
+.sep {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--border-soft);
+}
+</style>

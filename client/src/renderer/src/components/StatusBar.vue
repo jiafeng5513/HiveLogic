@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { chartStore } from '../stores/chart'
 import { workspaceStore } from '../stores/workspace'
+import { tabsStore } from '../stores/tabs'
 
 const feedLabel = computed(() => {
   switch (chartStore.state.feedStatus) {
@@ -25,6 +26,9 @@ const pythonLabel = computed(() =>
 <template>
   <footer class="statusbar">
     <span class="item" :class="feedClass">{{ feedLabel }}</span>
+    <span v-if="tabsStore.activeChartSymbol.value" class="item">
+      {{ tabsStore.activeChartSymbol.value }}
+    </span>
     <span class="item">数据 {{ chartStore.freshnessLabel.value }}</span>
     <span class="item warn">{{ pythonLabel }}</span>
     <span class="spacer" />

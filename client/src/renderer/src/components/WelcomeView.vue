@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WelcomeTitleBar from './WelcomeTitleBar.vue'
 import { workspaceStore } from '../stores/workspace'
 import { layoutStore } from '../stores/layout'
 
@@ -20,6 +21,8 @@ async function openRecent(path: string, name: string): Promise<void> {
 
 <template>
   <div class="welcome">
+    <WelcomeTitleBar />
+    <div class="welcome-body">
     <div class="welcome-card">
       <div class="brand">HiveLogic</div>
       <p class="tagline">本地交易工作台 · TradeCanvas 图表 · Python 指标运行时（后续）</p>
@@ -41,17 +44,26 @@ async function openRecent(path: string, name: string): Promise<void> {
         </button>
       </div>
     </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .welcome {
   flex: 1;
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   background:
     radial-gradient(1200px 500px at 50% -10%, rgba(55, 148, 255, 0.18), transparent 60%),
     linear-gradient(180deg, #1b1b1b, #121212);
+}
+
+.welcome-body {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 0;
 }
 
 .welcome-card {

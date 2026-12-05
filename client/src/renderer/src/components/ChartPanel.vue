@@ -4,9 +4,17 @@ import { BinanceAdapter, type TimeFrame } from '@tradecanvas/chart'
 import { ChartWidget } from '@tradecanvas/chart/widget'
 import { registerWidgetLocales } from '@tradecanvas/chart/widget/locales'
 import { chartStore, type Timeframe } from '../stores/chart'
+import { tabsStore } from '../stores/tabs'
 import { layoutStore } from '../stores/layout'
 
 registerWidgetLocales()
+
+const props = defineProps<{
+  tabId: string
+  symbol: string
+  timeframe: string
+  active: boolean
+}>()
 
 const host = ref<HTMLDivElement | null>(null)
 const widgetRef = shallowRef<ChartWidget | null>(null)
@@ -25,8 +33,8 @@ function createWidget(): void {
   widgetRef.value = null
 
   const widget = new ChartWidget(host.value, {
-    symbol: chartStore.state.symbol,
-    timeframe: chartStore.state.timeframe,
+    symbol: props.symbol,
+    timeframe: (props.timeframe || '1h') as TimeFrame,
     theme: 'dark',
     locale: 'zh',
     adapter: new BinanceAdapter(),
@@ -45,7 +53,9 @@ function createWidget(): void {
     fullscreen: true,
     trading: false,
     watchlist: true,
-    persistLayouts: true,
+    persistLayouts: {
+      keyPrefix: `tcw:layout:${props.tabId}:`
+    },
     timeframes: ['1m', '5m', '15m', '1h', '4h', '1d'],
     symbols: [...chartStore.state.watchlist],
     features: {
@@ -59,23 +69,31 @@ function createWidget(): void {
     },
     onSymbolChange: (symbol) => {
       syncingFromWidget = true
+      tabsStore.updateChartSymbol(props.tabId, symbol)
       chartStore.setSymbol(symbol)
-      chartStore.setFeedStatus('live')
-      chartStore.setLastBarTime(Date.now())
-      layoutStore.appendLog(`品种切换 ${symbol}`)
+      if (props.active) {
+        chartStore.setFeedStatus('live')
+        chartStore.setLastBarTime(Date.now())
+      }
+      layoutStore.appendLog(`[${props.tabId}] 品种 ${symbol}`)
       syncingFromWidget = false
     },
     onTimeframeChange: (tf) => {
       syncingFromWidget = true
+      tabsStore.updateChartTimeframe(props.tabId, tf)
       if (isKnownTimeframe(tf)) chartStore.setTimeframe(tf)
-      chartStore.setFeedStatus('live')
-      chartStore.setLastBarTime(Date.now())
-      layoutStore.appendLog(`周期切换 ${tf}`)
+      if (props.active) {
+        chartStore.setFeedStatus('live')
+        chartStore.setLastBarTime(Date.now())
+      }
+      layoutStore.appendLog(`[${props.tabId}] 周期 ${tf}`)
       syncingFromWidget = false
     },
     onReady: (chart) => {
-      chartStore.setFeedStatus('live')
-      chartStore.setLastBarTime(Date.now())
+      if (props.active) {
+        chartStore.setFeedStatus('live')
+        chartStore.setLastBarTime(Date.now())
+      }
       for (const ind of chartStore.state.indicators) {
         try {
           chart.addIndicator(ind.id as 'ema', ind.params as { period: number }, ind.position)
@@ -83,7 +101,11 @@ function createWidget(): void {
           layoutStore.appendLog(`指标加载失败 ${ind.id}: ${String(error)}`)
         }
       }
-      layoutStore.appendLog(`ChartWidget 就绪 ${chartStore.state.symbol} ${chartStore.state.timeframe}`)
+      layoutStore.appendLog(`ChartWidget 就绪 ${props.symbol}`)
+      // Hidden tabs still need a resize when first shown.
+      requestAnimationFrame(() => {
+        window.dispatchEvent(new Event('resize'))
+      })
     }
   })
 
@@ -93,12 +115,14 @@ function createWidget(): void {
 onMounted(() => {
   createWidget()
   freshnessTimer = window.setInterval(() => {
-    if (chartStore.state.feedStatus === 'live') chartStore.setLastBarTime(Date.now())
+    if (props.active && chartStore.state.feedStatus === 'live') {
+      chartStore.setLastBarTime(Date.now())
+    }
   }, 5000)
 })
 
 watch(
-  () => chartStore.state.symbol,
+  () => props.symbol,
   (symbol) => {
     if (syncingFromWidget || !widgetRef.value) return
     void widgetRef.value.setSymbol(symbol)
@@ -106,10 +130,23 @@ watch(
 )
 
 watch(
-  () => chartStore.state.timeframe,
+  () => props.timeframe,
   (timeframe) => {
     if (syncingFromWidget || !widgetRef.value) return
     void widgetRef.value.setTimeframe(timeframe as TimeFrame)
+  }
+)
+
+watch(
+  () => props.active,
+  (active) => {
+    if (!active) return
+    chartStore.setFeedStatus('live')
+    chartStore.setLastBarTime(Date.now())
+    // ChartWidget often needs a resize after becoming visible.
+    requestAnimationFrame(() => {
+      window.dispatchEvent(new Event('resize'))
+    })
   }
 )
 

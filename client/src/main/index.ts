@@ -2,7 +2,7 @@ import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
 import { join, basename } from 'path'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, statSync } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import { IPC, type IndicatorFile, type WorkspaceResult } from '../shared/ipc'
+import { IPC, type IndicatorFile, type WindowChrome, type WorkspaceResult } from '../shared/ipc'
 
 const DEMO_INDICATOR = `"""HiveLogic demo indicator (placeholder).
 
@@ -14,8 +14,30 @@ def calculate(bars):
     return []
 `
 
+const TITLE_BAR_HEIGHT = 40
+
+function getChrome(): WindowChrome {
+  if (process.platform === 'darwin') {
+    return {
+      platform: 'darwin',
+      usesNativeControls: true,
+      leftInset: 78,
+      rightInset: 0,
+      titleBarHeight: TITLE_BAR_HEIGHT
+    }
+  }
+  // Windows/Linux: frameless + in-app window controls (more reliable than titleBarOverlay).
+  return {
+    platform: process.platform,
+    usesNativeControls: false,
+    leftInset: 0,
+    rightInset: 0,
+    titleBarHeight: TITLE_BAR_HEIGHT
+  }
+}
+
 function createWindow(): void {
-  const mainWindow = new BrowserWindow({
+  const windowOptions: Electron.BrowserWindowConstructorOptions = {
     width: 1440,
     height: 900,
     minWidth: 960,
@@ -30,10 +52,47 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false
     }
+  }
+
+  if (process.platform === 'darwin') {
+    windowOptions.titleBarStyle = 'hiddenInset'
+    windowOptions.trafficLightPosition = { x: 14, y: 12 }
+  } else {
+    // Win/Linux: fully custom chrome so Tab bar can fuse with the title area.
+    windowOptions.frame = false
+  }
+
+  let mainWindow: BrowserWindow
+  try {
+    mainWindow = new BrowserWindow(windowOptions)
+  } catch (error) {
+    console.error('[main] BrowserWindow create failed:', error)
+    // Last-resort: framed window so the app still opens.
+    mainWindow = new BrowserWindow({
+      width: 1440,
+      height: 900,
+      show: true,
+      webPreferences: windowOptions.webPreferences
+    })
+  }
+
+  const reveal = (): void => {
+    if (mainWindow.isDestroyed()) return
+    if (!mainWindow.isVisible()) mainWindow.show()
+    mainWindow.focus()
+  }
+
+  mainWindow.on('ready-to-show', reveal)
+  // Failsafe: some environments never emit ready-to-show.
+  setTimeout(reveal, 1500)
+
+  mainWindow.webContents.on('did-fail-load', (_e, code, desc, url) => {
+    console.error('[main] did-fail-load', { code, desc, url })
+    reveal()
   })
 
-  mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
+  mainWindow.webContents.on('render-process-gone', (_e, details) => {
+    console.error('[main] render-process-gone', details)
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
@@ -41,10 +100,19 @@ function createWindow(): void {
     return { action: 'deny' }
   })
 
-  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
+  const rendererUrl = process.env['ELECTRON_RENDERER_URL']
+  console.log('[main] is.dev=', is.dev, 'rendererUrl=', rendererUrl)
+
+  if (is.dev && rendererUrl) {
+    void mainWindow.loadURL(rendererUrl).catch((error) => {
+      console.error('[main] loadURL failed:', error)
+      reveal()
+    })
   } else {
-    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+    void mainWindow.loadFile(join(__dirname, '../renderer/index.html')).catch((error) => {
+      console.error('[main] loadFile failed:', error)
+      reveal()
+    })
   }
 }
 
@@ -69,7 +137,32 @@ function ensureDemoFile(workspacePath: string): string {
   return demoPath
 }
 
+function windowFromEvent(event: Electron.IpcMainInvokeEvent): BrowserWindow | null {
+  return BrowserWindow.fromWebContents(event.sender)
+}
+
 function registerIpc(): void {
+  ipcMain.handle(IPC.getChrome, (): WindowChrome => getChrome())
+
+  ipcMain.handle(IPC.windowMinimize, (event) => {
+    windowFromEvent(event)?.minimize()
+  })
+
+  ipcMain.handle(IPC.windowMaximize, (event) => {
+    const win = windowFromEvent(event)
+    if (!win) return
+    if (win.isMaximized()) win.unmaximize()
+    else win.maximize()
+  })
+
+  ipcMain.handle(IPC.windowClose, (event) => {
+    windowFromEvent(event)?.close()
+  })
+
+  ipcMain.handle(IPC.windowIsMaximized, (event): boolean => {
+    return windowFromEvent(event)?.isMaximized() ?? false
+  })
+
   ipcMain.handle(IPC.openWorkspace, async (): Promise<WorkspaceResult | null> => {
     const result = await dialog.showOpenDialog({
       title: '打开工作区',
@@ -148,4 +241,8 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit()
   }
+})
+
+process.on('uncaughtException', (error) => {
+  console.error('[main] uncaughtException', error)
 })

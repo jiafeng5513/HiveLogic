@@ -1,12 +1,17 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { Splitpanes, Pane } from 'splitpanes'
-import TopBar from './TopBar.vue'
+import WorkbenchChrome from './WorkbenchChrome.vue'
 import LeftSidebar from './LeftSidebar.vue'
 import ChartPanel from './ChartPanel.vue'
+import SettingsTab from './SettingsTab.vue'
 import ParamsPanel from './ParamsPanel.vue'
 import EditorPanel from './EditorPanel.vue'
 import StatusBar from './StatusBar.vue'
 import { chartStore } from '../stores/chart'
+import { tabsStore } from '../stores/tabs'
+
+const showSettings = computed(() => tabsStore.activeTab.value?.kind === 'settings')
 
 function onVerticalResize(panes: { size: number }[]): void {
   if (!panes?.length) return
@@ -25,7 +30,7 @@ function onHorizontalResize(panes: { size: number }[]): void {
 
 <template>
   <div class="workbench">
-    <TopBar />
+    <WorkbenchChrome />
     <div class="body">
       <Splitpanes horizontal class="main-split" @resized="onHorizontalResize">
         <Pane :size="100 - chartStore.state.bottomSize" :min-size="35">
@@ -41,7 +46,25 @@ function onHorizontalResize(panes: { size: number }[]): void {
               "
               :min-size="30"
             >
-              <ChartPanel />
+              <div class="tab-stage">
+                <div v-show="showSettings" class="stage-layer">
+                  <SettingsTab />
+                </div>
+                <template v-for="tab in tabsStore.chartTabs.value" :key="tab.id">
+                  <div
+                    v-if="tabsStore.isChartAlive(tab.id)"
+                    v-show="!showSettings && tab.id === tabsStore.state.activeTabId"
+                    class="stage-layer"
+                  >
+                    <ChartPanel
+                      :tab-id="tab.id"
+                      :symbol="tab.symbol"
+                      :timeframe="tab.timeframe"
+                      :active="tab.id === tabsStore.state.activeTabId"
+                    />
+                  </div>
+                </template>
+              </div>
             </Pane>
             <Pane
               v-if="chartStore.state.rightPanelOpen"
@@ -78,5 +101,18 @@ function onHorizontalResize(panes: { size: number }[]): void {
 .main-split,
 .mid-split {
   height: 100%;
+}
+
+.tab-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.stage-layer {
+  position: absolute;
+  inset: 0;
 }
 </style>

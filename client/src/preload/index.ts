@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import { IPC, type IndicatorFile, type WorkspaceResult } from '../shared/ipc'
+import { IPC, type IndicatorFile, type WindowChrome, type WorkspaceResult } from '../shared/ipc'
 
 const api = {
   openWorkspace: (): Promise<WorkspaceResult | null> => ipcRenderer.invoke(IPC.openWorkspace),
@@ -14,7 +14,12 @@ const api = {
   listIndicators: (workspacePath: string): Promise<IndicatorFile[]> =>
     ipcRenderer.invoke(IPC.listIndicators, workspacePath),
   ensureDemoIndicator: (workspacePath: string): Promise<string> =>
-    ipcRenderer.invoke(IPC.ensureDemoIndicator, workspacePath)
+    ipcRenderer.invoke(IPC.ensureDemoIndicator, workspacePath),
+  getChrome: (): Promise<WindowChrome> => ipcRenderer.invoke(IPC.getChrome),
+  windowMinimize: (): Promise<void> => ipcRenderer.invoke(IPC.windowMinimize),
+  windowMaximize: (): Promise<void> => ipcRenderer.invoke(IPC.windowMaximize),
+  windowClose: (): Promise<void> => ipcRenderer.invoke(IPC.windowClose),
+  windowIsMaximized: (): Promise<boolean> => ipcRenderer.invoke(IPC.windowIsMaximized)
 }
 
 if (process.contextIsolated) {

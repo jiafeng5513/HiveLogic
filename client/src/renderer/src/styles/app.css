@@ -16,6 +16,8 @@
   --ok: #89d185;
   --warn: #cca700;
   --topbar-h: 40px;
+  --titlebar-left-inset: 0px;
+  --titlebar-right-inset: 0px;
   --statusbar-h: 24px;
   --font-ui: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: 'Cascadia Code', 'Consolas', 'Sarasa Mono SC', monospace;
