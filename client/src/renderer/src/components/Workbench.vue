@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { Splitpanes, Pane } from 'splitpanes'
 import WorkbenchChrome from './WorkbenchChrome.vue'
 import LeftSidebar from './LeftSidebar.vue'
-import ChartPanel from './ChartPanel.vue'
+import GridChartPanel from './GridChartPanel.vue'
 import SettingsTab from './SettingsTab.vue'
 import NewTabPage from './NewTabPage.vue'
 import ParamsPanel from './ParamsPanel.vue'
@@ -63,10 +63,11 @@ function onHorizontalResize(panes: { size: number }[]): void {
                     v-show="activeKind === 'chart' && tab.id === tabsStore.state.activeTabId"
                     class="stage-layer"
                   >
-                    <ChartPanel
+                    <GridChartPanel
                       :tab-id="tab.id"
                       :symbol="tab.symbol"
                       :timeframe="tab.timeframe"
+                      :grid-layout="tab.gridLayout || '1x1'"
                       :layout-id="tab.layoutId"
                       :active="tab.id === tabsStore.state.activeTabId"
                     />

@@ -17,12 +17,32 @@ function hasContent(item: ChartLayout): boolean {
   return typeof item.content === 'string' && item.content.length > 0
 }
 
+function layoutMeta(item: ChartLayout): string {
+  if (item.kind === 'grid') {
+    const shape = item.gridLayout || '多图'
+    return `${shape} · ${item.symbol} · ${item.timeframe}`
+  }
+  return `${item.symbol} · ${item.timeframe}`
+}
+
 function startChart(): void {
   tabsStore.launchChartFromNewTab(
     props.tabId,
     tabsStore.DEFAULT_SYMBOL,
     tabsStore.DEFAULT_TIMEFRAME
   )
+}
+
+function startGrid(gridLayout: string): void {
+  const created = tabsStore.openChartTab(tabsStore.DEFAULT_SYMBOL, {
+    forceNew: true,
+    replaceTabId: props.tabId,
+    timeframe: tabsStore.DEFAULT_TIMEFRAME,
+    paneMode: 'grid',
+    gridLayout,
+    focus: true
+  })
+  if (!created) return
 }
 
 function openSettings(): void {
@@ -81,7 +101,7 @@ const comingSoon = [
     <header class="hero">
       <h1>超级图表</h1>
       <p class="muted">
-        选择布局以克隆新图表；保存请用图表工具栏「另存为…」（Ctrl/⌘+S）。
+        图表工具条右侧有分割图例与布局菜单（与标的同一行），行为与 TradeCanvas 原生一致。
       </p>
     </header>
 
@@ -97,8 +117,15 @@ const comingSoon = [
               <span class="card-title">{{ item.name }}</span>
               <span v-if="item.starred" class="star" title="已标星">★</span>
             </div>
-            <div class="card-meta muted">{{ item.symbol }} · {{ item.timeframe }}</div>
-            <div v-if="item.builtIn" class="badge">内置</div>
+            <div class="card-meta muted">{{ layoutMeta(item) }}</div>
+            <div
+              v-if="item.builtIn && item.kind === 'grid' && item.gridLayout !== '1x1'"
+              class="badge"
+            >
+              多图
+            </div>
+            <div v-else-if="item.builtIn" class="badge">内置</div>
+            <div v-else-if="item.kind === 'grid'" class="badge snap">多图</div>
             <div v-else-if="hasContent(item)" class="badge snap">已保存</div>
           </button>
 
@@ -137,8 +164,16 @@ const comingSoon = [
         <button class="card launch-card" type="button" @click="startChart">
           <div class="card-title">新建图表</div>
           <div class="card-meta muted">
-            单图 · {{ tabsStore.DEFAULT_SYMBOL }} · {{ tabsStore.DEFAULT_TIMEFRAME }}
+            1×1 · 顶栏可改分割 · {{ tabsStore.DEFAULT_SYMBOL }}
           </div>
+        </button>
+        <button class="card launch-card" type="button" @click="startGrid('1x2')">
+          <div class="card-title">左右双图</div>
+          <div class="card-meta muted">1×2 · 默认同步十字线/时间轴</div>
+        </button>
+        <button class="card launch-card" type="button" @click="startGrid('2x2')">
+          <div class="card-title">四宫格</div>
+          <div class="card-meta muted">2×2 · 可在工具栏改排列与同步</div>
         </button>
         <button class="card launch-card" type="button" @click="openSettings">
           <div class="card-title">设置</div>

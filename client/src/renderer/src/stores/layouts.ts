@@ -9,9 +9,11 @@ export type ChartLayout = {
   symbol: string
   timeframe: string
   updatedAt: number
-  /** TradeCanvas SavedLayout.content (WidgetLayoutContent JSON). */
+  /** TradeCanvas SavedLayout.content (WidgetLayoutContent or WidgetGridLayoutContent JSON). */
   content?: string | null
   kind?: 'chart' | 'grid'
+  /** Built-in grid starter shape (when content is empty). */
+  gridLayout?: string
   builtIn?: boolean
   starred?: boolean
 }
@@ -23,9 +25,36 @@ const BUILTIN_BLANK: ChartLayout = {
   timeframe: '1h',
   updatedAt: 0,
   builtIn: true,
-  kind: 'chart',
+  kind: 'grid',
+  gridLayout: '1x1',
   content: null
 }
+
+const BUILTIN_DUAL: ChartLayout = {
+  id: 'builtin-grid-1x2',
+  name: '左右双图',
+  symbol: 'BTCUSDT',
+  timeframe: '1h',
+  updatedAt: 0,
+  builtIn: true,
+  kind: 'grid',
+  gridLayout: '1x2',
+  content: null
+}
+
+const BUILTIN_QUAD: ChartLayout = {
+  id: 'builtin-grid-2x2',
+  name: '四宫格',
+  symbol: 'BTCUSDT',
+  timeframe: '1h',
+  updatedAt: 0,
+  builtIn: true,
+  kind: 'grid',
+  gridLayout: '2x2',
+  content: null
+}
+
+const BUILTINS: ChartLayout[] = [BUILTIN_BLANK, BUILTIN_DUAL, BUILTIN_QUAD]
 
 type LayoutsState = {
   workspacePath: string | null
@@ -48,7 +77,6 @@ function persist(): void {
 
 function normalizeLoaded(item: ChartLayout): ChartLayout | null {
   if (!item || typeof item.id !== 'string' || typeof item.name !== 'string') return null
-  // Drop legacy widgetSnapshot-only payloads; keep row so user can delete, but no content.
   const content =
     typeof item.content === 'string' && item.content.length > 0 ? item.content : null
   return {
@@ -59,6 +87,7 @@ function normalizeLoaded(item: ChartLayout): ChartLayout | null {
     updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : Date.now(),
     content,
     kind: item.kind === 'grid' ? 'grid' : 'chart',
+    gridLayout: typeof item.gridLayout === 'string' ? item.gridLayout : undefined,
     starred: Boolean(item.starred)
   }
 }
@@ -114,7 +143,8 @@ function removeLayout(id: string): void {
 }
 
 function getLayout(id: string): ChartLayout | undefined {
-  if (id === BUILTIN_BLANK.id) return BUILTIN_BLANK
+  const builtin = BUILTINS.find((item) => item.id === id)
+  if (builtin) return builtin
   return state.userLayouts.find((item) => item.id === id)
 }
 
@@ -122,6 +152,15 @@ function getLayout(id: string): ChartLayout | undefined {
 function upsertSavedLayout(layout: SavedLayout): void {
   if (layout.id.startsWith('builtin-')) return
   const existing = state.userLayouts.find((item) => item.id === layout.id)
+  let gridLayout = existing?.gridLayout
+  if (layout.kind === 'grid' && layout.content) {
+    try {
+      const parsed = JSON.parse(layout.content) as { layout?: string }
+      if (typeof parsed.layout === 'string') gridLayout = parsed.layout
+    } catch {
+      // ignore
+    }
+  }
   const item: ChartLayout = {
     id: layout.id,
     name: layout.name.trim() || '未命名布局',
@@ -130,6 +169,7 @@ function upsertSavedLayout(layout: SavedLayout): void {
     updatedAt: layout.updatedAt || Date.now(),
     content: layout.content,
     kind: layout.kind === 'grid' ? 'grid' : 'chart',
+    gridLayout,
     starred: existing?.starred ?? false
   }
   state.userLayouts = [item, ...state.userLayouts.filter((row) => row.id !== item.id)].sort(
@@ -138,14 +178,13 @@ function upsertSavedLayout(layout: SavedLayout): void {
   persist()
 }
 
-function listSummaries(kind = 'chart'): SavedLayoutSummary[] {
+function listSummaries(kind?: 'chart' | 'grid'): SavedLayoutSummary[] {
   return state.userLayouts
-    .filter(
-      (item) =>
-        (item.kind ?? 'chart') === kind &&
-        typeof item.content === 'string' &&
-        item.content.length > 0
-    )
+    .filter((item) => {
+      if (typeof item.content !== 'string' || item.content.length === 0) return false
+      if (!kind) return true
+      return (item.kind ?? 'chart') === kind
+    })
     .map((item) => ({
       id: item.id,
       name: item.name,
@@ -171,32 +210,43 @@ function loadSavedLayout(id: string): SavedLayout | null {
   }
 }
 
-/** Clone a layout into a new chart tab; ChartPanel opens layoutId via LayoutSession. */
+/** Clone a layout into a new chart / grid tab. */
 function cloneLayout(layoutId: string): string | null {
   const layout = getLayout(layoutId)
   if (!layout) return null
 
   const hasContent = typeof layout.content === 'string' && layout.content.length > 0
+  const gridLayout =
+    layout.kind === 'grid'
+      ? layout.gridLayout || tabsStore.DEFAULT_GRID_LAYOUT
+      : tabsStore.DEFAULT_GRID_LAYOUT
+
   const tabId = tabsStore.openChartTab(layout.symbol, {
     focus: true,
     forceNew: true,
     timeframe: layout.timeframe,
-    layoutId: !layout.builtIn && hasContent ? layout.id : undefined
+    layoutId: !layout.builtIn && hasContent ? layout.id : undefined,
+    paneMode: 'grid',
+    gridLayout
   })
-  layoutStore.appendLog(`已从布局「${layout.name}」创建图表`)
+  layoutStore.appendLog(
+    `已从布局「${layout.name}」创建${gridLayout !== '1x1' ? '多图' : '图表'}`
+  )
   return tabId
 }
 
 const allLayouts = computed(() => {
   const starred = state.userLayouts.filter((item) => item.starred)
   const rest = state.userLayouts.filter((item) => !item.starred)
-  return [BUILTIN_BLANK, ...starred, ...rest]
+  return [...BUILTINS, ...starred, ...rest]
 })
 
 export const layoutsStore = {
   state: readonly(state),
   allLayouts,
   BUILTIN_BLANK,
+  BUILTIN_DUAL,
+  BUILTIN_QUAD,
   bootstrapWorkspace,
   clearWorkspace,
   renameLayout,
@@ -209,10 +259,10 @@ export const layoutsStore = {
   cloneLayout
 }
 
-/** Shared LayoutStorage for all ChartWidgets in this workspace. */
+/** Shared LayoutStorage for ChartWidget + ChartWidgetGrid (kind filtered by LayoutSession). */
 export const workspaceLayoutStorage: LayoutStorage = {
   list(): SavedLayoutSummary[] {
-    return layoutsStore.listSummaries('chart')
+    return layoutsStore.listSummaries()
   },
   load(id: string): SavedLayout | null {
     return layoutsStore.loadSavedLayout(id)

@@ -1,6 +1,8 @@
 import { computed, reactive, readonly } from 'vue'
 import { layoutStore } from './layout'
 
+export type ChartPaneMode = 'single' | 'grid'
+
 export type ChartTab = {
   id: string
   kind: 'chart'
@@ -8,6 +10,10 @@ export type ChartTab = {
   symbol: string
   timeframe: string
   layoutId?: string
+  /** single = ChartWidget；grid = ChartWidgetGrid */
+  paneMode?: ChartPaneMode
+  /** ChartWidgetGrid 初始排列；仅 paneMode=grid 有意义 */
+  gridLayout?: string
 }
 
 export type SettingsTab = {
@@ -27,6 +33,15 @@ export type AppTab = ChartTab | SettingsTab | NewTab
 const MAX_ALIVE_CHARTS = 5
 const DEFAULT_SYMBOL = 'BTCUSDT'
 const DEFAULT_TIMEFRAME = '1h'
+const DEFAULT_PANE_MODE: ChartPaneMode = 'grid'
+const DEFAULT_GRID_LAYOUT = '1x1'
+
+function chartTabTitle(symbol: string, paneMode: ChartPaneMode, gridLayout?: string): string {
+  if (paneMode === 'grid' && gridLayout && gridLayout !== '1x1') {
+    return `多图 · ${symbol}`
+  }
+  return symbol
+}
 
 type TabsState = {
   tabs: AppTab[]
@@ -110,17 +125,28 @@ function openChartTab(
     replaceTabId?: string
     /** Pre-assigned id (e.g. after seeding widget layout storage). */
     tabId?: string
-    /** Named layout to open via ChartWidget LayoutSession after mount. */
+    /** Named layout to open via ChartWidget / Grid LayoutSession after mount. */
     layoutId?: string
+    paneMode?: ChartPaneMode
+    gridLayout?: string
   } = {}
 ): string {
   const normalized = symbol.trim().toUpperCase() || DEFAULT_SYMBOL
   const timeframe = options.timeframe ?? DEFAULT_TIMEFRAME
+  const paneMode = options.paneMode ?? DEFAULT_PANE_MODE
+  const gridLayout =
+    paneMode === 'grid' ? options.gridLayout || DEFAULT_GRID_LAYOUT : undefined
 
   if (!options.forceNew && !options.replaceTabId && !options.tabId) {
-    const existing = state.tabs.find(
-      (tab) => tab.kind === 'chart' && tab.symbol === normalized
-    ) as ChartTab | undefined
+    const existing = state.tabs.find((tab) => {
+      if (tab.kind !== 'chart' || tab.symbol !== normalized) return false
+      const mode = tab.paneMode ?? DEFAULT_PANE_MODE
+      if (mode !== paneMode) return false
+      if (paneMode === 'grid') {
+        return (tab.gridLayout || DEFAULT_GRID_LAYOUT) === gridLayout
+      }
+      return true
+    }) as ChartTab | undefined
     if (existing) {
       if (options.focus !== false) setActive(existing.id)
       return existing.id
@@ -131,10 +157,12 @@ function openChartTab(
   const chartTab: ChartTab = {
     id,
     kind: 'chart',
-    title: normalized,
+    title: chartTabTitle(normalized, paneMode, gridLayout),
     symbol: normalized,
     timeframe,
-    layoutId: options.layoutId
+    layoutId: options.layoutId,
+    paneMode,
+    gridLayout
   }
 
   if (options.replaceTabId) {
@@ -181,6 +209,8 @@ function launchChartFromNewTab(
     forceNew: true,
     replaceTabId: newTabId,
     timeframe,
+    paneMode: 'grid',
+    gridLayout: '1x1',
     focus: true
   })
 }
@@ -228,7 +258,9 @@ function updateChartSymbol(tabId: string, symbol: string): void {
   const normalized = symbol.trim().toUpperCase()
   state.tabs = state.tabs.map((tab) => {
     if (tab.id !== tabId || tab.kind !== 'chart') return tab
-    return { ...tab, symbol: normalized, title: normalized }
+    const paneMode = tab.paneMode ?? DEFAULT_PANE_MODE
+    const title = chartTabTitle(normalized, paneMode, tab.gridLayout)
+    return { ...tab, symbol: normalized, title }
   })
   persist()
 }
@@ -246,6 +278,21 @@ function updateChartLayoutId(tabId: string, layoutId: string | undefined): void 
     if (tab.id !== tabId || tab.kind !== 'chart') return tab
     if (tab.layoutId === layoutId) return tab
     return { ...tab, layoutId }
+  })
+  persist()
+}
+
+function updateChartGridLayout(tabId: string, gridLayout: string): void {
+  state.tabs = state.tabs.map((tab) => {
+    if (tab.id !== tabId || tab.kind !== 'chart') return tab
+    if (tab.gridLayout === gridLayout && tab.paneMode === 'grid') return tab
+    const symbol = tab.symbol
+    return {
+      ...tab,
+      gridLayout,
+      paneMode: 'grid' as const,
+      title: chartTabTitle(symbol, 'grid', gridLayout)
+    }
   })
   persist()
 }
@@ -309,12 +356,24 @@ function normalizeTab(tab: AppTab): AppTab {
   if (tab.kind === 'newtab') return { ...tab, title: '新标签页' }
   if (tab.kind === 'settings') return { ...tab, title: '设置' }
   if (tab.kind !== 'chart') return tab
+  // Legacy single tabs without paneMode → grid 1x1 so the layout-picker button is available.
+  const paneMode: ChartPaneMode =
+    tab.paneMode === 'single' ? 'single' : tab.paneMode === 'grid' ? 'grid' : DEFAULT_PANE_MODE
+  const gridLayout =
+    paneMode === 'grid'
+      ? typeof tab.gridLayout === 'string'
+        ? tab.gridLayout
+        : DEFAULT_GRID_LAYOUT
+      : undefined
+  const symbol = tab.symbol.toUpperCase()
   return {
     ...tab,
-    symbol: tab.symbol.toUpperCase(),
-    title: tab.title || tab.symbol.toUpperCase(),
+    symbol,
+    title: tab.title || chartTabTitle(symbol, paneMode, gridLayout),
     timeframe: tab.timeframe || DEFAULT_TIMEFRAME,
-    layoutId: typeof tab.layoutId === 'string' ? tab.layoutId : undefined
+    layoutId: typeof tab.layoutId === 'string' ? tab.layoutId : undefined,
+    paneMode,
+    gridLayout
   }
 }
 
@@ -339,10 +398,13 @@ export const tabsStore = {
   updateChartSymbol,
   updateChartTimeframe,
   updateChartLayoutId,
+  updateChartGridLayout,
   isChartAlive,
   bootstrapWorkspace,
   clearWorkspaceSession,
   MAX_ALIVE_CHARTS,
   DEFAULT_SYMBOL,
-  DEFAULT_TIMEFRAME
+  DEFAULT_TIMEFRAME,
+  DEFAULT_PANE_MODE,
+  DEFAULT_GRID_LAYOUT
 }
