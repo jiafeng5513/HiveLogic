@@ -1,0 +1,53 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+.idea/
+.vscode/
+*.code-workspace
+
+# Logs & caches
+*.log
+*.log.*
+.eslintcache
+.cache/
+tmp/
+temp/
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+
+# Node (any package)
+node_modules/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Python (future server / SDK)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+.coverage
+htmlcov/
+
+# Local data / runtime
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# AI / local tool dirs
+.omo/
+.opencode/
+.codegraph/
+.cursor/

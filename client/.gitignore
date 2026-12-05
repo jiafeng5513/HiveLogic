@@ -1,0 +1,28 @@
+# Dependencies & build output
+node_modules/
+out/
+dist/
+release/
+*.tsbuildinfo
+
+# Logs & caches
+*.log
+.eslintcache
+.cache/
+
+# Local / env
+*.local
+.env
+.env.*
+!.env.example
+.vscode/.debug.env
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Packaging leftovers
+*.dmg
+*.exe
+*.AppImage
+*.blockmap
