@@ -69,21 +69,72 @@ function sum(values: number[]): number {
   return values.reduce((a, b) => a + b, 0)
 }
 
-/** Pixel offset of the boundary after track `index` (gap center). */
-function boundaryOffset(frs: number[], index: number, totalSize: number, gap: number): number {
-  const totalFr = sum(frs)
-  if (totalFr <= 0) return 0
-  const usable = Math.max(0, totalSize - gap * Math.max(0, frs.length - 1))
-  let offset = 0
-  for (let i = 0; i <= index; i++) {
-    offset += (frs[i] / totalFr) * usable
-    if (i < index) offset += gap
+function parseGridLine(value: string, fallback: number): number {
+  if (value.startsWith('span')) {
+    const span = Number.parseInt(value.slice(4).trim(), 10)
+    return fallback + (Number.isFinite(span) ? span : 1)
   }
-  return offset + gap / 2
+  const n = Number.parseInt(value, 10)
+  return Number.isFinite(n) ? n : fallback
+}
+
+function cellColumnRange(cell: HTMLElement): { start: number; end: number } {
+  const style = getComputedStyle(cell)
+  const start = parseGridLine(style.gridColumnStart, 1)
+  const end = parseGridLine(style.gridColumnEnd, start + 1)
+  return { start, end: Math.max(end, start + 1) }
+}
+
+function cellRowRange(cell: HTMLElement): { start: number; end: number } {
+  const style = getComputedStyle(cell)
+  const start = parseGridLine(style.gridRowStart, 1)
+  const end = parseGridLine(style.gridRowEnd, start + 1)
+  return { start, end: Math.max(end, start + 1) }
+}
+
+/**
+ * Measure the gap center after track `index` from real cell boxes
+ * (survives zoom / subpixel / TC layout), relative to cellsEl's border box.
+ */
+function measuredBoundary(
+  cellsEl: HTMLElement,
+  axis: 'col' | 'row',
+  index: number
+): number | null {
+  const parent = cellsEl.getBoundingClientRect()
+  const cells = cellsEl.querySelectorAll('.tcw-grid-cell')
+  // Grid lines are 1-based; boundary after track `index` is line `index + 2`.
+  const line = index + 2
+  let beforeEdge: number | null = null
+  let afterEdge: number | null = null
+
+  for (const node of cells) {
+    const cell = node as HTMLElement
+    const range = axis === 'col' ? cellColumnRange(cell) : cellRowRange(cell)
+    const rect = cell.getBoundingClientRect()
+    if (range.end === line) {
+      const edge = axis === 'col' ? rect.right : rect.bottom
+      beforeEdge = beforeEdge === null ? edge : Math.max(beforeEdge, edge)
+    }
+    if (range.start === line) {
+      const edge = axis === 'col' ? rect.left : rect.top
+      afterEdge = afterEdge === null ? edge : Math.min(afterEdge, edge)
+    }
+  }
+
+  if (beforeEdge === null && afterEdge === null) return null
+  const origin = axis === 'col' ? parent.left : parent.top
+  if (beforeEdge !== null && afterEdge !== null) {
+    return (beforeEdge + afterEdge) / 2 - origin
+  }
+  if (beforeEdge !== null) return beforeEdge + GRID_GAP_PX / 2 - origin
+  return (afterEdge as number) - GRID_GAP_PX / 2 - origin
 }
 
 export type GridTrackController = {
   sync: (layout: GridLayout) => void
+  /** Re-measure handle positions after zoom / pane resize (keeps fr). */
+  relayout: () => void
   destroy: () => void
 }
 
@@ -101,6 +152,38 @@ export function createGridTrackController(options: {
   let layer: HTMLDivElement | null = null
   let drag: DragState | null = null
   let unbindDrag: (() => void) | null = null
+  let resizeObserver: ResizeObserver | null = null
+  let observedEl: HTMLElement | null = null
+  let relayoutTimer: number | undefined
+
+  function teardownObserver(): void {
+    resizeObserver?.disconnect()
+    resizeObserver = null
+    observedEl = null
+    window.removeEventListener('resize', scheduleRelayout)
+    window.visualViewport?.removeEventListener('resize', scheduleRelayout)
+    window.visualViewport?.removeEventListener('scroll', scheduleRelayout)
+  }
+
+  function scheduleRelayout(): void {
+    if (drag) return
+    if (relayoutTimer !== undefined) window.clearTimeout(relayoutTimer)
+    relayoutTimer = window.setTimeout(() => {
+      relayoutTimer = undefined
+      repositionHandles()
+    }, 16)
+  }
+
+  function ensureObserver(cellsEl: HTMLElement): void {
+    if (observedEl === cellsEl && resizeObserver) return
+    teardownObserver()
+    observedEl = cellsEl
+    resizeObserver = new ResizeObserver(() => scheduleRelayout())
+    resizeObserver.observe(cellsEl)
+    window.addEventListener('resize', scheduleRelayout)
+    window.visualViewport?.addEventListener('resize', scheduleRelayout)
+    window.visualViewport?.addEventListener('scroll', scheduleRelayout)
+  }
 
   function clearHandles(): void {
     unbindDrag?.()
@@ -114,30 +197,62 @@ export function createGridTrackController(options: {
     saveGridTracks(options.tabId, layout, tracks)
   }
 
-  function paintHandles(): void {
+  function placeHandle(handle: HTMLElement, axis: 'col' | 'row', index: number): void {
     const cellsEl = options.getCellsEl()
     if (!cellsEl) return
-    clearHandles()
+    const offset = measuredBoundary(cellsEl, axis, index)
+    if (offset === null) return
+    if (axis === 'col') {
+      handle.style.left = `${Math.round(offset - HANDLE_HIT_PX / 2)}px`
+      handle.style.top = '0'
+    } else {
+      handle.style.top = `${Math.round(offset - HANDLE_HIT_PX / 2)}px`
+      handle.style.left = '0'
+    }
+  }
+
+  function repositionHandles(): void {
+    if (!layer || drag) return
+    const cellsEl = options.getCellsEl()
+    if (!cellsEl) return
+    for (const node of layer.querySelectorAll('.hl-grid-splitter')) {
+      const handle = node as HTMLElement
+      const axis = handle.dataset.axis === 'row' ? 'row' : 'col'
+      const index = Number(handle.dataset.index)
+      if (!Number.isInteger(index)) continue
+      placeHandle(handle, axis, index)
+    }
+  }
+
+  function paintHandles(): void {
+    if (drag) {
+      repositionHandles()
+      return
+    }
+
+    const cellsEl = options.getCellsEl()
+    if (!cellsEl) return
+
+    layer?.remove()
+    layer = null
 
     const shape = GRID_SHAPES[layout]
     if (shape.cols <= 1 && shape.rows <= 1) return
 
-    cellsEl.style.position = cellsEl.style.position || 'relative'
+    if (getComputedStyle(cellsEl).position === 'static') {
+      cellsEl.style.position = 'relative'
+    }
 
     layer = document.createElement('div')
     layer.className = 'hl-grid-splitters'
     layer.setAttribute('aria-hidden', 'true')
-
-    const width = cellsEl.clientWidth
-    const height = cellsEl.clientHeight
 
     for (let i = 0; i < shape.cols - 1; i++) {
       const handle = document.createElement('div')
       handle.className = 'hl-grid-splitter hl-grid-splitter--col'
       handle.dataset.axis = 'col'
       handle.dataset.index = String(i)
-      const left = boundaryOffset(tracks.cols, i, width, GRID_GAP_PX)
-      handle.style.left = `${Math.round(left - HANDLE_HIT_PX / 2)}px`
+      placeHandle(handle, 'col', i)
       layer.appendChild(handle)
     }
 
@@ -146,28 +261,31 @@ export function createGridTrackController(options: {
       handle.className = 'hl-grid-splitter hl-grid-splitter--row'
       handle.dataset.axis = 'row'
       handle.dataset.index = String(i)
-      const top = boundaryOffset(tracks.rows, i, height, GRID_GAP_PX)
-      handle.style.top = `${Math.round(top - HANDLE_HIT_PX / 2)}px`
+      placeHandle(handle, 'row', i)
       layer.appendChild(handle)
     }
 
     layer.addEventListener('pointerdown', onPointerDown)
     cellsEl.appendChild(layer)
+    ensureObserver(cellsEl)
   }
 
   function applyAndNotify(): void {
     const cellsEl = options.getCellsEl()
     if (!cellsEl) return
     applyGridTracks(cellsEl, tracks)
-    paintHandles()
-    options.onTracksApplied?.()
+    // Measure after the browser applies the new template.
+    requestAnimationFrame(() => {
+      paintHandles()
+      options.onTracksApplied?.()
+    })
   }
 
   function transferFr(axis: 'col' | 'row', index: number, deltaPx: number): void {
     const cellsEl = options.getCellsEl()
     if (!cellsEl || !drag) return
 
-    const frs = axis === 'col' ? [...drag.startFr] : [...drag.startFr]
+    const frs = [...drag.startFr]
     const size = axis === 'col' ? cellsEl.clientWidth : cellsEl.clientHeight
     const count = frs.length
     const usable = Math.max(1, size - GRID_GAP_PX * Math.max(0, count - 1))
@@ -192,19 +310,19 @@ export function createGridTrackController(options: {
     else tracks = { ...tracks, rows: frs }
 
     applyGridTracks(cellsEl, tracks)
-    // Keep handle under cursor during drag without full rebuild flicker.
+
     if (layer) {
       const handle = layer.querySelector(
         `[data-axis="${axis}"][data-index="${index}"]`
       ) as HTMLElement | null
       if (handle) {
-        if (axis === 'col') {
-          const leftPx = boundaryOffset(tracks.cols, index, cellsEl.clientWidth, GRID_GAP_PX)
-          handle.style.left = `${Math.round(leftPx - HANDLE_HIT_PX / 2)}px`
-        } else {
-          const topPx = boundaryOffset(tracks.rows, index, cellsEl.clientHeight, GRID_GAP_PX)
-          handle.style.top = `${Math.round(topPx - HANDLE_HIT_PX / 2)}px`
-        }
+        // Prefer live measurement; fall back to cursor-follow during the same frame.
+        requestAnimationFrame(() => {
+          const measured = measuredBoundary(cellsEl, axis, index)
+          if (measured === null) return
+          if (axis === 'col') handle.style.left = `${Math.round(measured - HANDLE_HIT_PX / 2)}px`
+          else handle.style.top = `${Math.round(measured - HANDLE_HIT_PX / 2)}px`
+        })
       }
     }
   }
@@ -264,9 +382,15 @@ export function createGridTrackController(options: {
     requestAnimationFrame(() => applyAndNotify())
   }
 
+  function relayout(): void {
+    scheduleRelayout()
+  }
+
   function destroy(): void {
+    if (relayoutTimer !== undefined) window.clearTimeout(relayoutTimer)
+    teardownObserver()
     clearHandles()
   }
 
-  return { sync, destroy }
+  return { sync, relayout, destroy }
 }

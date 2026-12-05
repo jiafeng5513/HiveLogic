@@ -73,6 +73,10 @@ function syncGridTracks(): void {
   trackController.sync(layout)
 }
 
+function relayoutGridTracks(): void {
+  trackController?.relayout()
+}
+
 const KNOWN_TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1h', '4h', '1d']
 
 function isKnownTimeframe(tf: string): tf is Timeframe {
@@ -680,6 +684,7 @@ watch(
     requestAnimationFrame(() => {
       const grid = gridRef.value
       if (grid) syncActiveChrome(grid.getActiveIndex())
+      relayoutGridTracks()
       window.dispatchEvent(new Event('resize'))
     })
   }
