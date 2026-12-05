@@ -6,16 +6,19 @@ const chrome = reactive<WindowChrome>({
   usesNativeControls: false,
   leftInset: 0,
   rightInset: 0,
-  titleBarHeight: 40
+  titleBarHeight: 44
 })
+
+const MIN_TOPBAR_H = 44
 
 let loading: Promise<void> | null = null
 
 function applyChrome(info: WindowChrome): void {
   Object.assign(chrome, info)
+  const topbarH = Math.max(MIN_TOPBAR_H, info.titleBarHeight || MIN_TOPBAR_H)
   document.documentElement.style.setProperty('--titlebar-left-inset', `${info.leftInset}px`)
   document.documentElement.style.setProperty('--titlebar-right-inset', `${info.rightInset}px`)
-  document.documentElement.style.setProperty('--topbar-h', `${info.titleBarHeight}px`)
+  document.documentElement.style.setProperty('--topbar-h', `${topbarH}px`)
   document.documentElement.dataset.platform = info.platform
 }
 

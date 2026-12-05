@@ -44,12 +44,17 @@ const props = defineProps<{
 }>()
 
 const host = ref<HTMLDivElement | null>(null)
+const sharedToolbar = ref<HTMLDivElement | null>(null)
 const gridRef = shallowRef<ChartWidgetGrid | null>(null)
 let syncingFromGrid = false
 let freshnessTimer: number | undefined
 let layoutSyncTimer: number | undefined
 let pendingOpenLayoutId: string | undefined
 const unsubs: Array<() => void> = []
+
+/** Currently lifted toolbar + its original parent inside the cell widget root. */
+let liftedToolbar: HTMLElement | null = null
+let liftedHome: HTMLElement | null = null
 
 const KNOWN_TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1h', '4h', '1d']
 
@@ -82,6 +87,61 @@ function syncLayoutIdFromSession(): void {
   const session = gridRef.value?.getLayoutSession()
   if (!session) return
   tabsStore.updateChartLayoutId(props.tabId, session.current()?.id)
+}
+
+function findWidgetRootByIndex(index: number): HTMLElement | null {
+  if (index < 0 || !host.value) return null
+  const cell = host.value.querySelectorAll('.tcw-grid-cell')[index]
+  return (cell?.querySelector('.tcw-root') as HTMLElement | null) ?? null
+}
+
+/**
+ * Size-only overrides after theme sync.
+ * Keep control shorter than the bar so touch min(40px) icons still fit without clipping.
+ */
+const SHARED_TOOLBAR_SIZE_VARS: Record<string, string> = {
+  '--tcw-toolbar-h': '52px',
+  '--tcw-control-h': '36px',
+  '--tcw-control-h-sm': '32px',
+  '--tcw-icon': '18px',
+  '--tcw-bar-pad': '12px',
+  '--tcw-control-pad': '12px',
+  '--tcw-space-1': '4px',
+  '--tcw-space-2': '6px',
+  '--tcw-space-3': '8px',
+  '--tcw-space-4': '10px'
+}
+
+function applyToolbarSizeVars(el: HTMLElement): void {
+  for (const [name, value] of Object.entries(SHARED_TOOLBAR_SIZE_VARS)) {
+    el.style.setProperty(name, value)
+  }
+}
+
+/** Toolbar is lifted out of .tcw-root; re-apply its theme tokens on the shared host. */
+function syncSharedToolbarTheme(from: HTMLElement | null, toolbar?: HTMLElement | null): void {
+  const shared = sharedToolbar.value
+  if (!shared || !from) return
+  const styles = getComputedStyle(from)
+  for (let i = 0; i < styles.length; i++) {
+    const name = styles.item(i)
+    if (name.startsWith('--tcw-') || name.startsWith('--color-')) {
+      shared.style.setProperty(name, styles.getPropertyValue(name))
+    }
+  }
+  applyToolbarSizeVars(shared)
+  if (toolbar) {
+    applyToolbarSizeVars(toolbar)
+    // Native CSS uses height:var(--tcw-toolbar-h); clear any stale inline clamp.
+    toolbar.style.removeProperty('height')
+    toolbar.style.removeProperty('max-height')
+    toolbar.style.overflow = 'visible'
+  }
+  shared.style.color = styles.color
+  shared.style.fontFamily = styles.fontFamily
+  shared.style.fontSize = styles.fontSize
+  shared.style.lineHeight = styles.lineHeight
+  shared.dataset.tcwTheme = from.dataset.tcwTheme ?? from.getAttribute('data-theme') ?? 'dark'
 }
 
 function bindActiveWidget(widget: ChartWidget): void {
@@ -138,6 +198,7 @@ async function openNamedLayout(layoutId: string): Promise<void> {
       tabsStore.updateChartLayoutId(props.tabId, layoutId)
       const layout = grid.getLayout()
       if (layout) tabsStore.updateChartGridLayout(props.tabId, layout)
+      syncActiveChrome(grid.getActiveIndex())
       layoutStore.appendLog(`[${props.tabId}] 已打开多图布局 ${layoutId}`)
       return
     }
@@ -165,29 +226,108 @@ function applyShellLayout(layout: GridLayout): void {
   if (grid.getLayout() === layout) return
   grid.setLayout(layout)
   tabsStore.updateChartGridLayout(props.tabId, layout)
-  requestAnimationFrame(() => window.dispatchEvent(new Event('resize')))
+  requestAnimationFrame(() => {
+    syncActiveChrome(grid.getActiveIndex())
+    window.dispatchEvent(new Event('resize'))
+  })
+}
+
+function restoreLiftedToolbar(): void {
+  if (liftedToolbar && liftedHome && liftedToolbar.isConnected) {
+    liftedHome.insertBefore(liftedToolbar, liftedHome.firstChild)
+  }
+  liftedToolbar = null
+  liftedHome = null
+}
+
+/** Park the active cell's native toolbar in the shared host (TV-style single bar). */
+function liftActiveToolbar(activeIndex: number): void {
+  const shared = sharedToolbar.value
+  if (!shared) return
+
+  const root = findWidgetRootByIndex(activeIndex)
+  if (!root) return
+
+  // Toolbar may already be in shared host from a previous lift of the same widget.
+  let toolbar =
+    (root.querySelector(':scope > .tcw-toolbar') as HTMLElement | null) ??
+    (liftedToolbar?.isConnected ? liftedToolbar : null)
+
+  if (!toolbar && liftedToolbar && shared.contains(liftedToolbar)) {
+    toolbar = liftedToolbar
+  }
+  if (!toolbar) {
+    toolbar = shared.querySelector('.tcw-toolbar') as HTMLElement | null
+  }
+  if (!toolbar) return
+
+  if (liftedToolbar && liftedToolbar !== toolbar) {
+    restoreLiftedToolbar()
+  }
+
+  if (toolbar.parentElement !== shared) {
+    liftedHome = root
+    liftedToolbar = toolbar
+    shared.insertBefore(toolbar, shared.firstChild)
+  } else {
+    liftedToolbar = toolbar
+    liftedHome = root
+  }
+  syncSharedToolbarTheme(root, toolbar)
 }
 
 /**
- * Keep TradeCanvas native split picker (icon legends) + layouts menu,
- * but park them on the chart toolbar (same row as symbol) and hide the grid bar.
+ * Native split picker + layouts menu buttons live on the shared bar
+ * (siblings after the lifted toolbar).
  */
-function relocateNativeChrome(widget: ChartWidget): void {
-  const slot = widget.getSlot('toolbar.right')
+function relocateNativeChrome(): void {
+  const shared = sharedToolbar.value
   const bar = host.value?.querySelector('.tcw-grid-bar') as HTMLElement | null
-  if (!slot || !bar) return
+  if (!shared) return
 
-  const layoutBtn = bar.querySelector('.tcw-grid-layout-btn') as HTMLElement | null
-  const layoutsBtn = bar.querySelector('.tcw-layouts-btn') as HTMLElement | null
-  if (!layoutBtn && !layoutsBtn) return
+  const layoutBtn =
+    (bar?.querySelector('.tcw-grid-layout-btn') as HTMLElement | null) ??
+    (shared.querySelector('.tcw-grid-layout-btn') as HTMLElement | null)
+  const layoutsBtn =
+    (bar?.querySelector('.tcw-layouts-btn') as HTMLElement | null) ??
+    (shared.querySelector('.tcw-layouts-btn') as HTMLElement | null)
 
-  // Order: split → named layouts → existing right-side controls (camera / settings…)
-  if (layoutsBtn) slot.insertBefore(layoutsBtn, slot.firstChild)
-  if (layoutBtn) slot.insertBefore(layoutBtn, slot.firstChild)
+  // Park inside the lifted toolbar so they share the same control metrics.
+  const toolbar = shared.querySelector('.tcw-toolbar') as HTMLElement | null
+  const home = toolbar ?? shared
+
+  // TV order on the right: layouts (save), then split picker last.
+  if (layoutsBtn) home.appendChild(layoutsBtn)
+  if (layoutBtn) home.appendChild(layoutBtn)
+
+  for (const btn of [layoutBtn, layoutsBtn]) {
+    if (!btn) continue
+    applyToolbarSizeVars(btn)
+    btn.style.removeProperty('width')
+    btn.style.removeProperty('max-width')
+    btn.style.removeProperty('transform')
+    btn.style.removeProperty('zoom')
+  }
+}
+
+function syncActiveSidebar(activeIndex: number): void {
+  const grid = gridRef.value
+  if (!grid) return
+  grid.getWidgets().forEach((widget, index) => {
+    widget.setFeatures({ sidebar: index === activeIndex })
+  })
+}
+
+function syncActiveChrome(activeIndex: number): void {
+  liftActiveToolbar(activeIndex)
+  relocateNativeChrome()
+  syncActiveSidebar(activeIndex)
+  requestAnimationFrame(() => window.dispatchEvent(new Event('resize')))
 }
 
 function createGrid(): void {
   if (!host.value) return
+  restoreLiftedToolbar()
   for (const stop of unsubs.splice(0)) stop()
   gridRef.value?.destroy()
   gridRef.value = null
@@ -226,8 +366,8 @@ function createGrid(): void {
       historyLimit: 500,
       toolbar: true,
       drawingTools: true,
-      statusBar: true,
-      rangeBar: true,
+      statusBar: false,
+      rangeBar: false,
       settings: true,
       objectTree: true,
       alerts: true,
@@ -247,16 +387,18 @@ function createGrid(): void {
         bracketOrders: false,
         depthLadder: false,
         tape: false,
-        'toolbar.trade': false
+        'toolbar.trade': false,
+        // Sidebars enabled per active cell in syncActiveSidebar.
+        sidebar: false
       }
     },
     cells: symbols.map((symbol, index) => ({
       symbol,
       persistLayouts: { keyPrefix: `tcw:grid:${props.tabId}:${index}:` }
     })),
-    onActiveChange: (_index, widget) => {
+    onActiveChange: (index, widget) => {
       bindActiveWidget(widget)
-      relocateNativeChrome(widget)
+      syncActiveChrome(index)
       const symbol = widget.getSymbol()
       if (symbol) {
         syncingFromGrid = true
@@ -293,7 +435,7 @@ function createGrid(): void {
   }
 
   requestAnimationFrame(() => {
-    relocateNativeChrome(grid.getActiveWidget())
+    syncActiveChrome(grid.getActiveIndex())
     window.dispatchEvent(new Event('resize'))
   })
   layoutStore.appendLog(`ChartWidgetGrid 就绪 ${initialLayout}`)
@@ -318,6 +460,8 @@ watch(
     chartStore.setFeedStatus('live')
     chartStore.setLastBarTime(Date.now())
     requestAnimationFrame(() => {
+      const grid = gridRef.value
+      if (grid) syncActiveChrome(grid.getActiveIndex())
       window.dispatchEvent(new Event('resize'))
     })
   }
@@ -337,7 +481,11 @@ watch(
     if (!layout || !isAllowedLayout(layout) || !gridRef.value) return
     if (gridRef.value.getLayout() === layout) return
     gridRef.value.setLayout(layout)
-    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')))
+    requestAnimationFrame(() => {
+      const grid = gridRef.value
+      if (grid) syncActiveChrome(grid.getActiveIndex())
+      window.dispatchEvent(new Event('resize'))
+    })
   }
 )
 
@@ -358,6 +506,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  restoreLiftedToolbar()
   chartHosts.unregister(props.tabId)
   if (freshnessTimer) window.clearInterval(freshnessTimer)
   if (layoutSyncTimer) window.clearInterval(layoutSyncTimer)
@@ -369,13 +518,15 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="grid-panel">
+    <div ref="sharedToolbar" class="shared-toolbar-host" />
     <div ref="host" class="grid-host" />
   </section>
 </template>
 
 <style scoped>
-.grid-panel,
-.grid-host {
+.grid-panel {
+  display: flex;
+  flex-direction: column;
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -383,8 +534,92 @@ onBeforeUnmount(() => {
   background: #0f0f0f;
 }
 
+/* Colors/fonts from synced --tcw-*; height must stay above control/hit targets. */
+.shared-toolbar-host {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  min-width: 0;
+  min-height: var(--tcw-toolbar-h, 52px);
+  gap: var(--tcw-space-3, 8px);
+  padding-inline: var(--tcw-space-2, 6px);
+  overflow: visible;
+  background: var(--tcw-bg-surface, var(--tcw-bg, #131416));
+  color: var(--tcw-text, #e6e3dc);
+  font-family: var(--tcw-font, inherit);
+  font-size: var(--tcw-font-size, 13px);
+  border-bottom: 1px solid var(--tcw-border, #2a2b2f);
+  box-sizing: border-box;
+}
+
+.shared-toolbar-host :deep(.tcw-toolbar) {
+  flex: 1;
+  min-width: 0;
+  display: flex !important;
+  align-items: center !important;
+  gap: var(--tcw-space-2, 6px);
+  height: var(--tcw-toolbar-h, 52px) !important;
+  min-height: var(--tcw-toolbar-h, 52px) !important;
+  max-height: none !important;
+  overflow: visible !important;
+  box-sizing: border-box;
+  /* Host already draws the bottom edge. */
+  border-bottom: none !important;
+}
+
+/* Coarse-pointer TC rules bump icons to max(40px, …); keep them inside the bar. */
+.shared-toolbar-host :deep(.tcw-btn-icon) {
+  width: var(--tcw-control-h, 36px) !important;
+  height: var(--tcw-control-h, 36px) !important;
+  max-height: calc(var(--tcw-toolbar-h, 52px) - 8px);
+}
+
+.shared-toolbar-host :deep(.tcw-btn),
+.shared-toolbar-host :deep(.tcw-toolbar-symbol),
+.shared-toolbar-host :deep(.tcw-dropdown-trigger) {
+  height: var(--tcw-control-h, 36px) !important;
+  max-height: calc(var(--tcw-toolbar-h, 52px) - 8px);
+  box-sizing: border-box;
+}
+
+/* Split / layouts were born on the grid bar — restyle as normal toolbar controls. */
+.shared-toolbar-host :deep(.tcw-grid-layout-btn),
+.shared-toolbar-host :deep(.tcw-layouts-btn) {
+  flex-shrink: 0;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: var(--tcw-space-2, 6px);
+  height: var(--tcw-control-h, 36px) !important;
+  min-height: var(--tcw-control-h, 36px) !important;
+  min-width: var(--tcw-control-h, 36px);
+  width: auto !important;
+  max-width: none;
+  padding: 0 var(--tcw-control-pad, 12px) !important;
+  margin: 0;
+  box-sizing: border-box;
+  font-size: var(--tcw-font-size, 13px) !important;
+  line-height: 1;
+  color: var(--tcw-text-dim, #a9a6a0);
+}
+
+.shared-toolbar-host :deep(.tcw-grid-layout-btn svg),
+.shared-toolbar-host :deep(.tcw-layouts-btn svg) {
+  width: var(--tcw-icon, 18px) !important;
+  height: var(--tcw-icon, 18px) !important;
+  flex-shrink: 0;
+}
+
+.shared-toolbar-host :deep(.tcw-layouts-label) {
+  font-size: var(--tcw-font-size, 13px);
+  line-height: 1;
+}
+
 .grid-host {
   position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   overflow: hidden;
 }
 
@@ -394,8 +629,13 @@ onBeforeUnmount(() => {
   min-height: 0;
 }
 
-/* Hide sync/duplicate grid chrome; native split + layouts buttons are relocated to chart toolbar. */
+/* Hide sync/duplicate grid chrome; buttons are relocated to shared toolbar. */
 .grid-host :deep(.tcw-grid-bar) {
+  display: none !important;
+}
+
+/* Hide per-cell toolbars; the active one is lifted into shared-toolbar-host. */
+.grid-host :deep(.tcw-toolbar) {
   display: none !important;
 }
 

@@ -29,6 +29,7 @@ const { chrome } = useWindowChrome()
 .chrome {
   position: relative;
   height: var(--topbar-h);
+  min-height: 44px;
   flex-shrink: 0;
   border-bottom: 1px solid var(--border);
   background: var(--bg-panel);

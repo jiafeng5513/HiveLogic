@@ -14,7 +14,7 @@ def calculate(bars):
     return []
 `
 
-const TITLE_BAR_HEIGHT = 40
+const TITLE_BAR_HEIGHT = 44
 
 function getChrome(): WindowChrome {
   if (process.platform === 'darwin') {
