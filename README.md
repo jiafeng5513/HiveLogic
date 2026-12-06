@@ -4,6 +4,8 @@
 
 此前的代码保存在 [`legacy`](https://github.com/jiafeng5513/HiveLogic/tree/legacy) 分支。
 
+文档见 [`docs/`](./docs/README.md)：[`strategy/`](./docs/strategy/)（战略规划）与 [`implementation/`](./docs/implementation/)（实施细节）。
+
 ## 客户端
 
 ```bash

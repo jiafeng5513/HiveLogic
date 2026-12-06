@@ -1,6 +1,6 @@
 # HiveLogic Client
 
-Electron + Vue 3 + TradeCanvas 桌面客户端（按 `docs/重启.md`）。
+Electron + Vue 3 + TradeCanvas 桌面客户端（按 [`docs/implementation/01-重启.md`](../docs/implementation/01-重启.md)）。
 
 ## 开发
 
