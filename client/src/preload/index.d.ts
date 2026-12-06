@@ -5,6 +5,7 @@ export type HiveLogicApi = {
   openWorkspace: () => Promise<WorkspaceResult | null>
   createWorkspace: () => Promise<WorkspaceResult | null>
   workspaceExists: (workspacePath: string) => Promise<boolean>
+  getDefaultWorkspace: () => Promise<WorkspaceResult | null>
   readTextFile: (filePath: string) => Promise<string>
   writeTextFile: (filePath: string, content: string) => Promise<void>
   listIndicators: (workspacePath: string) => Promise<IndicatorFile[]>

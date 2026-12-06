@@ -2,6 +2,7 @@ export const IPC = {
   openWorkspace: 'workspace:open',
   createWorkspace: 'workspace:create',
   workspaceExists: 'workspace:exists',
+  getDefaultWorkspace: 'workspace:getDefault',
   readTextFile: 'fs:readText',
   writeTextFile: 'fs:writeText',
   listIndicators: 'workspace:listIndicators',

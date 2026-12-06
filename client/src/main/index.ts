@@ -1,8 +1,21 @@
 import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
-import { join, basename } from 'path'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, statSync } from 'fs'
+import { join, basename, resolve } from 'path'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+  statSync,
+  cpSync
+} from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { IPC, type IndicatorFile, type WindowChrome, type WorkspaceResult } from '../shared/ipc'
+import {
+  listSeedEntries,
+  resolveDefaultWorkspacePath,
+  resolveWorkspaceTemplatePath
+} from './workspacePaths'
 
 const DEMO_INDICATOR = `"""HiveLogic demo indicator (placeholder).
 
@@ -137,6 +150,26 @@ function ensureDemoFile(workspacePath: string): string {
   return demoPath
 }
 
+/** Copy bundled template into a user-chosen folder without overwriting existing files. */
+function seedWorkspaceFromTemplate(targetDir: string): void {
+  const template = resolveWorkspaceTemplatePath()
+  if (!template || resolve(template) === resolve(targetDir)) {
+    ensureDemoFile(targetDir)
+    mkdirSync(join(targetDir, 'strategies'), { recursive: true })
+    return
+  }
+
+  for (const name of listSeedEntries(template)) {
+    const src = join(template, name)
+    const dest = join(targetDir, name)
+    if (existsSync(dest)) continue
+    cpSync(src, dest, { recursive: true })
+  }
+
+  ensureDemoFile(targetDir)
+  mkdirSync(join(targetDir, 'strategies'), { recursive: true })
+}
+
 function windowFromEvent(event: Electron.IpcMainInvokeEvent): BrowserWindow | null {
   return BrowserWindow.fromWebContents(event.sender)
 }
@@ -181,7 +214,13 @@ function registerIpc(): void {
     })
     if (result.canceled || result.filePaths.length === 0) return null
     const dir = result.filePaths[0]
-    ensureDemoFile(dir)
+    seedWorkspaceFromTemplate(dir)
+    return toWorkspaceResult(dir)
+  })
+
+  ipcMain.handle(IPC.getDefaultWorkspace, async (): Promise<WorkspaceResult | null> => {
+    const dir = resolveDefaultWorkspacePath()
+    if (!dir) return null
     return toWorkspaceResult(dir)
   })
 

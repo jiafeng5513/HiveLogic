@@ -91,7 +91,22 @@ function closeWorkspace(): void {
   localStorage.removeItem(LAST_KEY)
 }
 
+async function openDefaultIfAvailable(): Promise<boolean> {
+  const ws = await window.api.getDefaultWorkspace()
+  if (!ws) return false
+  await openWorkspace(ws)
+  return true
+}
+
 async function restoreLast(): Promise<void> {
+  // Dev / CI / HIVELOGIC_WORKSPACE: always prefer the bundled (or env) workspace so
+  // npm run dev lands on repo `workspace/` instead of a stale last-used path.
+  try {
+    if (await openDefaultIfAvailable()) return
+  } catch {
+    // fall through to last-used (release / missing template)
+  }
+
   try {
     const raw = localStorage.getItem(LAST_KEY)
     if (!raw) return

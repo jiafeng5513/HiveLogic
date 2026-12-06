@@ -7,6 +7,8 @@ const api = {
   createWorkspace: (): Promise<WorkspaceResult | null> => ipcRenderer.invoke(IPC.createWorkspace),
   workspaceExists: (workspacePath: string): Promise<boolean> =>
     ipcRenderer.invoke(IPC.workspaceExists, workspacePath),
+  getDefaultWorkspace: (): Promise<WorkspaceResult | null> =>
+    ipcRenderer.invoke(IPC.getDefaultWorkspace),
   readTextFile: (filePath: string): Promise<string> =>
     ipcRenderer.invoke(IPC.readTextFile, filePath),
   writeTextFile: (filePath: string, content: string): Promise<void> =>

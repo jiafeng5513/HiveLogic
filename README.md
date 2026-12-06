@@ -11,3 +11,5 @@ cd client
 npm install
 npm run dev
 ```
+
+开发态默认打开仓库内 [`workspace/`](./workspace)（测试指标/策略放这里，可随仓同步）。也可用环境变量 `HIVELOGIC_WORKSPACE` 指定其它目录。

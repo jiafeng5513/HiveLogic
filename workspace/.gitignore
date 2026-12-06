@@ -1,0 +1,15 @@
+# Machine-local overrides (interpreter paths, window geometry, etc.)
+.hivelogic/local.json
+.hivelogic/*.local.json
+
+# Local Python env inside the workspace
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Runtime / cache (never commit)
+.cache/
+*.db
+*.db-wal
+*.db-shm
