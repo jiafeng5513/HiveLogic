@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import WindowControls from './WindowControls.vue'
 import { useWindowChrome } from '../composables/useWindowChrome'
+import brandIcon from '../assets/brand/icon.svg'
 
 const { chrome } = useWindowChrome()
 </script>
@@ -15,7 +16,12 @@ const { chrome } = useWindowChrome()
   >
     <div class="drag-fill" aria-hidden="true" />
     <div class="inner">
-      <span class="brand">HiveLogic</span>
+      <span class="brand" aria-label="HiveLogic">
+        <img class="brand-icon" :src="brandIcon" width="18" height="18" alt="" />
+        <span class="brand-name">
+          <span class="brand-hive">Hive</span><span class="brand-logic">Logic</span>
+        </span>
+      </span>
       <span class="spacer" />
       <WindowControls v-if="!chrome.usesNativeControls" />
     </div>
@@ -48,10 +54,30 @@ const { chrome } = useWindowChrome()
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-weight: 650;
-  color: var(--text-strong);
   letter-spacing: 0.02em;
   -webkit-app-region: no-drag;
+}
+
+.brand-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+}
+
+.brand-name {
+  line-height: 1;
+}
+
+.brand-hive {
+  color: var(--accent);
+}
+
+.brand-logic {
+  color: var(--text-strong);
 }
 
 .spacer {

@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog, nativeImage } from 'electron'
 import { join, basename, resolve } from 'path'
 import {
   existsSync,
@@ -16,6 +16,7 @@ import {
   resolveDefaultWorkspacePath,
   resolveWorkspaceTemplatePath
 } from './workspacePaths'
+import appIconPath from '../../resources/icon.png?asset'
 
 const DEMO_INDICATOR = `"""HiveLogic demo indicator (placeholder).
 
@@ -49,7 +50,14 @@ function getChrome(): WindowChrome {
   }
 }
 
+function resolveAppIcon(): Electron.NativeImage | undefined {
+  if (!existsSync(appIconPath)) return undefined
+  const image = nativeImage.createFromPath(appIconPath)
+  return image.isEmpty() ? undefined : image
+}
+
 function createWindow(): void {
+  const icon = resolveAppIcon()
   const windowOptions: Electron.BrowserWindowConstructorOptions = {
     width: 1440,
     height: 900,
@@ -59,6 +67,7 @@ function createWindow(): void {
     title: 'HiveLogic',
     backgroundColor: '#1e1e1e',
     autoHideMenuBar: true,
+    ...(icon ? { icon } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -263,6 +272,11 @@ function registerIpc(): void {
 
 app.whenReady().then(() => {
   electronApp.setAppUserModelId('com.hivelogic.client')
+
+  const dockIcon = resolveAppIcon()
+  if (process.platform === 'darwin' && app.dock && dockIcon) {
+    app.dock.setIcon(dockIcon)
+  }
 
   app.on('browser-window-created', (_event, window) => {
     optimizer.watchWindowShortcuts(window)

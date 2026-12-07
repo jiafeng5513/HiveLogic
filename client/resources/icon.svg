@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="512" height="512" role="img" aria-label="HiveLogic icon">
+  <title>HiveLogic</title>
+  <defs>
+    <clipPath id="squircle">
+      <rect x="0" y="0" width="1024" height="1024" rx="223" ry="223"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#squircle)">
+    <rect width="1024" height="1024" fill="#1E1E1E"/>
+  <path d="M 643.636,588.000 L 512.000,664.000 L 380.364,588.000 L 380.364,436.000 L 512.000,360.000 L 643.636,436.000 Z" fill="#E53935" stroke="#3794FF" stroke-width="11" stroke-linejoin="round"/>
+  <path d="M 906.908,588.000 L 775.272,664.000 L 643.636,588.000 L 643.636,436.000 L 775.272,360.000 L 906.908,436.000 Z" fill="#2A2D2E" stroke="#3794FF" stroke-width="11" stroke-linejoin="round"/>
+  <path d="M 775.272,816.000 L 643.636,892.000 L 512.000,816.000 L 512.000,664.000 L 643.636,588.000 L 775.272,664.000 Z" fill="#2A2D2E" stroke="#3794FF" stroke-width="11" stroke-linejoin="round"/>
+  <path d="M 512.000,816.000 L 380.364,892.000 L 248.728,816.000 L 248.728,664.000 L 380.364,588.000 L 512.000,664.000 Z" fill="#2A2D2E" stroke="#3794FF" stroke-width="11" stroke-linejoin="round"/>
+  <path d="M 380.364,588.000 L 248.728,664.000 L 117.092,588.000 L 117.092,436.000 L 248.728,360.000 L 380.364,436.000 Z" fill="#2A2D2E" stroke="#3794FF" stroke-width="11" stroke-linejoin="round"/>
+  <path d="M 512.000,360.000 L 380.364,436.000 L 248.728,360.000 L 248.728,208.000 L 380.364,132.000 L 512.000,208.000 Z" fill="#2A2D2E" stroke="#3794FF" stroke-width="11" stroke-linejoin="round"/>
+  <path d="M 775.272,360.000 L 643.636,436.000 L 512.000,360.000 L 512.000,208.000 L 643.636,132.000 L 775.272,208.000 Z" fill="#43A047" stroke="#3794FF" stroke-width="11" stroke-linejoin="round"/>
+  </g>
+</svg>

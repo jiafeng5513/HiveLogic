@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { workspaceStore } from '../stores/workspace'
 import { tabsStore } from '../stores/tabs'
 import { chartStore } from '../stores/chart'
+import brandIcon from '../assets/brand/icon.svg'
 
 const open = ref(false)
 const root = ref<HTMLElement | null>(null)
@@ -50,9 +51,10 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
       class="trigger"
       type="button"
       :title="workspaceStore.workspacePath.value || '全局菜单'"
+      aria-label="全局菜单"
       @click="toggle"
     >
-      {{ workspaceStore.workspaceName.value.slice(0, 1).toUpperCase() || 'H' }}
+      <img class="trigger-icon" :src="brandIcon" width="22" height="22" alt="" />
     </button>
     <div v-if="open" class="dropdown" role="menu">
       <div class="workspace-label muted">{{ workspaceStore.workspaceName.value }}</div>
@@ -75,19 +77,28 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
 }
 
 .trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 28px;
   height: 28px;
-  border-radius: 50%;
-  border: 1px solid var(--border);
-  background: linear-gradient(145deg, #3a3a3a, #2a2a2a);
-  color: var(--text-strong);
-  font-weight: 700;
-  font-size: 12px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
   -webkit-app-region: no-drag;
 }
 
 .trigger:hover {
-  border-color: var(--accent);
+  border-color: var(--border);
+  background: var(--bg-hover);
+}
+
+.trigger-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  display: block;
 }
 
 .dropdown {

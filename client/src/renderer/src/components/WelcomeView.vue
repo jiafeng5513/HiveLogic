@@ -2,6 +2,7 @@
 import WelcomeTitleBar from './WelcomeTitleBar.vue'
 import { workspaceStore } from '../stores/workspace'
 import { layoutStore } from '../stores/layout'
+import brandIcon from '../assets/brand/icon.svg'
 
 async function openExisting(): Promise<void> {
   const ok = await workspaceStore.pickOpen()
@@ -24,7 +25,12 @@ async function openRecent(path: string, name: string): Promise<void> {
     <WelcomeTitleBar />
     <div class="welcome-body">
     <div class="welcome-card">
-      <div class="brand">HiveLogic</div>
+      <div class="brand">
+        <img class="brand-icon" :src="brandIcon" width="48" height="48" alt="" />
+        <span class="brand-name" aria-label="HiveLogic">
+          <span class="brand-hive">Hive</span><span class="brand-logic">Logic</span>
+        </span>
+      </div>
       <p class="tagline">本地交易工作台 · TradeCanvas 图表 · Python 指标运行时（后续）</p>
       <div class="actions">
         <button class="primary" type="button" @click="openExisting">打开工作区</button>
@@ -76,9 +82,30 @@ async function openRecent(path: string, name: string): Promise<void> {
 }
 
 .brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-icon {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border-radius: 8px;
+}
+
+.brand-name {
   font-size: 28px;
   font-weight: 650;
   letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+.brand-hive {
+  color: var(--accent);
+}
+
+.brand-logic {
   color: var(--text-strong);
 }
 

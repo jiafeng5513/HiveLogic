@@ -17,12 +17,15 @@ extraResources:
       - '!**/__pycache__/**'
       - '!**/.cache/**'
 win:
+  icon: icon.png
   target:
     - nsis
 mac:
+  icon: icon.icns
   target:
     - dmg
 linux:
+  icon: icon.png
   target:
     - AppImage
 nsis:

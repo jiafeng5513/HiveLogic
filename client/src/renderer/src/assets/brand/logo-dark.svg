@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 200" width="520" height="200" role="img" aria-label="HiveLogic">
+  <title>HiveLogic</title>
+  <rect width="520" height="200" fill="#1E1E1E"/>
+  <path d="M 137.981,115.000 L 112.000,130.000 L 86.019,115.000 L 86.019,85.000 L 112.000,70.000 L 137.981,85.000 Z" fill="#E53935" stroke="#3794FF" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M 189.942,115.000 L 163.962,130.000 L 137.981,115.000 L 137.981,85.000 L 163.962,70.000 L 189.942,85.000 Z" fill="#2A2D2E" stroke="#3794FF" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M 163.962,160.000 L 137.981,175.000 L 112.000,160.000 L 112.000,130.000 L 137.981,115.000 L 163.962,130.000 Z" fill="#2A2D2E" stroke="#3794FF" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M 112.000,160.000 L 86.019,175.000 L 60.038,160.000 L 60.038,130.000 L 86.019,115.000 L 112.000,130.000 Z" fill="#2A2D2E" stroke="#3794FF" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M 86.019,115.000 L 60.038,130.000 L 34.058,115.000 L 34.058,85.000 L 60.038,70.000 L 86.019,85.000 Z" fill="#2A2D2E" stroke="#3794FF" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M 112.000,70.000 L 86.019,85.000 L 60.038,70.000 L 60.038,40.000 L 86.019,25.000 L 112.000,40.000 Z" fill="#2A2D2E" stroke="#3794FF" stroke-width="2.6" stroke-linejoin="round"/>
+  <path d="M 163.962,70.000 L 137.981,85.000 L 112.000,70.000 L 112.000,40.000 L 137.981,25.000 L 163.962,40.000 Z" fill="#43A047" stroke="#3794FF" stroke-width="2.6" stroke-linejoin="round"/>
+  <text x="215" y="118" font-family="Arial, Helvetica, sans-serif" font-size="56" font-weight="700" letter-spacing="-0.8">
+    <tspan fill="#3794FF">Hive</tspan><tspan fill="#CCCCCC">Logic</tspan>
+  </text>
+</svg>
