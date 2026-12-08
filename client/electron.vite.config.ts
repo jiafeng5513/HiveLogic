@@ -15,6 +15,11 @@ export default defineConfig({
     plugins: [externalizeDepsPlugin()]
   },
   renderer: {
+    // Force IPv4: Vite may bind only to [::1], while Electron resolves localhost to 127.0.0.1
+    // and fails with ERR_FAILED / black window.
+    server: {
+      host: '127.0.0.1'
+    },
     resolve: {
       alias: {
         '@renderer': resolve('src/renderer/src'),

@@ -160,13 +160,22 @@ def calculate(bars, inputs):
 
 ## 9. 分期
 
-### P1 — 最小闭环（当前下一步）
+### P1 — 最小闭环（基本打通，待细节打磨）
 
-1. SDK 空包 + 进程 `ping` / health；状态栏「Python 运行中」。
-2. Electron 主进程 spawn、崩溃重启策略（简单即可）、端口约定。
-3. 编排层：从当前图抽出 `bars` → 固定样例 `workspace/indicators/demo.py`（或 SMA）全量计算 → TS 适配器上图。
-4. Monaco 保存 → 请求重算；失败写入底部日志。
-5. 断言：拖图不打到 Python（可用日志计数或测试钩子验收）。
+1. ~~SDK 空包 + 进程 `ping` / health；状态栏「Python 运行中」。~~ **已完成**
+2. ~~Electron 主进程 spawn、崩溃重启策略（简单即可）、端口约定。~~ **已完成**
+3. ~~编排层：从当前图抽出 `bars` → 固定样例 `workspace/indicators/demo.py` 全量计算 → TS 适配器上图。~~ **已完成**（见 §12）
+4. ~~Monaco 保存 → 请求重算；失败写入底部日志。~~ **已完成**（基础路径）
+5. ~~断言：拖图不打到 Python。~~ **已完成**（bars 指纹去重；补史走 `historyLoad` 才重算）
+
+**明日起可打磨的细节（仍属 P1 收尾 / 切入 P2）：**
+
+- 去掉或可选化对照用内置 EMA canary
+- 参数面板读 `META.inputs` 并驱动重算
+- 报错跳转到 Monaco 行号
+- 末棒增量 `update` + 帧内节流（少打全量 Python）
+- `replaceIndicator` 后样式 / 图例体验再压一遍
+- 第二个真样例（如 Vegas）做肉眼与数值对照
 
 ### P2 — 热更新与增量
 
@@ -217,9 +226,82 @@ def calculate(bars, inputs):
 
 ---
 
+## 12. 2026-12-08 联调关键修复（P1 画线闭环）
+
+当日把「能算」推进到「能稳定画线」，并修掉拖图闪空与历史方向不延伸。关键点如下，便于明日打磨时对照。
+
+### 12.1 环境与宿主
+
+| 问题 | 处理 |
+| --- | --- |
+| Vite 绑在 `[::1]`，Electron 加载失败 / 黑屏 | `electron.vite.config.ts` 固定 `server.host: '127.0.0.1'` |
+| `ChartWidgetGrid` 构造期 `onChartAdd` 读 `grid` 触发 TDZ，多图格卡在「图表加载中」 | 回调内不读构造中的 `grid`；host 提前注册；数据就绪后再绑 Python |
+
+### 12.2 桥接插件与上图（为何只有蓝 EMA、没有黄线）
+
+| 问题 | 处理 |
+| --- | --- |
+| 模块级 series 缓存在 HMR / 双模块副本下对不上，`calculate` 读空 | 序列挂在**插件实例**上（`setSeries`）；`livePlugins` WeakMap 按 chart+scriptId 复用同一实例 |
+| `addIndicator` 后 `getIndicatorOutput` 仍空 | 注册后 `updateIndicator` + 必要时 `indicatorEngine.recalculateAll(indicatorBars())` 强制走 `calculate` |
+| 对照验证 | 临时加内置 EMA(20) canary：蓝线证明 overlay 通路正常；黄线证明桥接通路 |
+| 输出形态 | `IndicatorBase` + `writePoint` / `IndicatorValueMap`；`plots[].key` 与 Python `series` 键一致（如 `sma`） |
+| 兜底 | 缓存对不齐时本地 SMA(20) 仍可画线，避免「完全空白」难诊断 |
+
+**教训：** TradeCanvas 自定义指标必须是活的 `IndicatorPlugin` 实例；仅 `register` 不够，实例的 `calculate` 必须被引擎用**当前 indicator bars** 跑过，且返回的 `series`/`values` 都要按 plot key 填好。
+
+### 12.3 实例生命周期与幽灵 setup
+
+| 问题 | 处理 |
+| --- | --- |
+| `getIndicatorSetup()` 含布局 `unrestoredIndicators` 幽灵，日志出现多个 `demo_sma:tc_demo_sma_N` | 只认 `indicatorEngine.getActiveIndicators()`（或 `getIndicatorConfig` 非空）为活实例；清掉本 script 的 unrestored 幽灵 |
+| 每次重算 remove+readd，拖图时黄线消失 | **原地** `setSeries` → `replaceIndicator` / `updateIndicator`，只保留一个活实例；禁止为刷新拆掉重建 |
+
+### 12.4 计算时机（拖图 vs 补史）
+
+| 触发 | 是否打 Python | 实现要点 |
+| --- | --- | --- |
+| 拖图 / 缩放 / 同 bars 的重复 `dataUpdate` | **否** | `barsFingerprint(length, first.time, last.time, last.close, volume)`；相同则直接 return |
+| 向前补更早历史 | **是** | TC `prependBars` **不发** `dataUpdate`，只发 `historyLoad`；`GridChartPanel` 监听 `historyLoad`（`state==='loaded' && count>0`）→ `schedulePythonRecalculate('history-load')` |
+| 保存脚本 / 切脚本 / 品种周期变更 | **是** | 既有 force 原因集合 |
+
+**教训：** 补史与「盘中 dataUpdate」不是同一事件；P1 验收「拖图不重算」时，必须把「向左加载历史后的重算」单独接上，否则黄线停在初始 `historyLimit`（当前 500）左端。
+
+### 12.5 对齐规则（引擎重算时）
+
+桥接 `calculate` 收到的 bars 可能是全量 series，也可能是非 time-aligned 时的 display 窗口：
+
+1. 首尾 time + 长度一致 → 按下标用缓存  
+2. 否则按 **归一化 bar time** 映射  
+3. 仍无命中 → 本地 SMA 兜底（仅诊断 / 保底可见）
+
+`update()` 走同一套全量映射（P1 安全；P2 再做真增量）。
+
+### 12.6 关键代码位置
+
+| 路径 | 职责 |
+| --- | --- |
+| `client/src/renderer/src/python/orchestrator.ts` | 抽 bars、调主进程 calculate、指纹去重、活实例维护、上图 |
+| `client/src/renderer/src/python/bridgeIndicator.ts` | `PythonBridgeIndicator`：实例序列、`calculate`/`update`、时间对齐 |
+| `client/src/renderer/src/python/seriesCache.ts` | 缓存与 time 归一化 |
+| `client/src/renderer/src/components/GridChartPanel.vue` | `dataUpdate` + `historyLoad` 钩子、host 注册、TDZ 规避 |
+| `client/electron.vite.config.ts` | Vite `127.0.0.1` |
+| `workspace/indicators/demo.py` | P1 样例 SMA |
+| `python/hivelogic/` | SDK + FastAPI server |
+
+### 12.7 当前验收快照（2026-12-08 晚）
+
+- [x] Python 进程可启动；状态栏运行中  
+- [x] `demo_sma` 黄线与内置 EMA 蓝线同时可见  
+- [x] 拖图 / 缩放黄线不消失，且不无故增加 `calculateCount`  
+- [x] 向历史方向拖动并加载更多 K 线后，黄线随 `history-load` 向左延伸  
+- [ ] 参数面板 / 去 canary / 报错跳转 / Vegas 样例 — **明日细节**
+
+---
+
 变更记录：
 
 - 2026-12-06：初稿；将架构讨论落实为 P1–P3 开发计划。
 - 2026-12-06：归入 `docs/implementation/`，并重编号为 03；与同目录重启/总体规划交叉链接。
 - 2026-12-08：补充 bars 所有权与推送契约；明确图表侧为唯一行情真相源，Python 不另拉 K 线；区分「行情中台」与指标输入路径。
 - 2026-12-08：P1 开始落地——`python/hivelogic` SDK + server、Electron spawn/IPC、编排推 bars、桥接指标上图、Monaco 保存重算。
+- 2026-12-08（晚）：联调修复写入 §12——IPv4/TDZ、实例级桥接与强制重算、活实例/幽灵 setup、指纹去重与 `historyLoad` 补史；P1 画线闭环基本打通，细节待续。

@@ -4,6 +4,7 @@ import { chartStore } from '../stores/chart'
 import { workspaceStore } from '../stores/workspace'
 import { layoutStore } from '../stores/layout'
 import { tabsStore } from '../stores/tabs'
+import { schedulePythonRecalculate } from '../python/orchestrator'
 
 const activeSymbol = computed(() => tabsStore.activeChartSymbol.value)
 
@@ -15,6 +16,7 @@ function selectSymbol(symbol: string): void {
 function selectIndicator(path: string): void {
   workspaceStore.setActiveIndicator(path)
   layoutStore.setBottomTab('editor')
+  schedulePythonRecalculate('select-indicator', 200)
 }
 </script>
 

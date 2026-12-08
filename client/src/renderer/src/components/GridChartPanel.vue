@@ -16,7 +16,10 @@ import { chartHosts } from '../stores/chartHosts'
 import { workspaceStore } from '../stores/workspace'
 import { workspaceLayoutStorage } from '../utils/workspaceLayoutStorage'
 import { createGridTrackController, type GridTrackController } from '../utils/gridTrackResize'
-import { recalculateActivePythonIndicator } from '../python/orchestrator'
+import {
+  recalculateActivePythonIndicator,
+  schedulePythonRecalculate
+} from '../python/orchestrator'
 
 registerWidgetLocales()
 
@@ -357,6 +360,60 @@ function syncSharedToolbarTheme(from: HTMLElement | null, toolbar?: HTMLElement 
   shared.dataset.tcwTheme = from.dataset.tcwTheme ?? from.getAttribute('data-theme') ?? 'dark'
 }
 
+function bindPythonDataHook(widget: ChartWidget): void {
+  let chart: ReturnType<ChartWidget['getChart']> | null = null
+  try {
+    chart = widget.getChart()
+  } catch {
+    return
+  }
+  if (!chart) return
+
+  const onDataUpdate = (): void => {
+    if (!props.active) return
+    try {
+      if ((chart?.getData()?.length ?? 0) === 0) return
+    } catch {
+      return
+    }
+    schedulePythonRecalculate('data-update', 400)
+  }
+
+  // Pan-left loads older bars via prependBars — that does NOT emit dataUpdate.
+  // historyLoad { state:'loaded', count } is the signal to extend Python series.
+  const onHistoryLoad = (ev?: { state?: string; count?: number }): void => {
+    if (!props.active) return
+    if (ev && ev.state && ev.state !== 'loaded') return
+    if (ev && typeof ev.count === 'number' && ev.count <= 0) return
+    try {
+      if ((chart?.getData()?.length ?? 0) === 0) return
+    } catch {
+      return
+    }
+    schedulePythonRecalculate('history-load', 350)
+  }
+
+  chart.on('dataUpdate', onDataUpdate)
+  chart.on('historyLoad', onHistoryLoad)
+  unsubs.push(() => {
+    try {
+      chart?.off('dataUpdate', onDataUpdate)
+    } catch {
+      // chart may already be disposed
+    }
+    try {
+      chart?.off('historyLoad', onHistoryLoad)
+    } catch {
+      // chart may already be disposed
+    }
+  })
+
+  // Bars may already be present when we bind.
+  if (props.active && (chart.getData()?.length ?? 0) > 0) {
+    schedulePythonRecalculate('chart-bind-ready', 200)
+  }
+}
+
 function bindActiveWidget(widget: ChartWidget): void {
   for (const stop of unsubs.splice(0)) stop()
 
@@ -367,6 +424,7 @@ function bindActiveWidget(widget: ChartWidget): void {
     if (props.active) {
       chartStore.setFeedStatus('live')
       chartStore.setLastBarTime(Date.now())
+      schedulePythonRecalculate('symbol-change', 800)
     }
     layoutStore.appendLog(`[${props.tabId}] 活动格品种 ${symbol}`)
     syncingFromGrid = false
@@ -378,10 +436,13 @@ function bindActiveWidget(widget: ChartWidget): void {
     if (props.active) {
       chartStore.setFeedStatus('live')
       chartStore.setLastBarTime(Date.now())
+      schedulePythonRecalculate('timeframe-change', 800)
     }
     layoutStore.appendLog(`[${props.tabId}] 活动格周期 ${tf}`)
     syncingFromGrid = false
   }
+
+  bindPythonDataHook(widget)
 
   let lastSymbol = widget.getSymbol()
   let lastTf = String(widget.getTimeframe())
@@ -718,16 +779,43 @@ function syncActiveChrome(activeIndex: number): void {
 }
 
 function createGrid(): void {
-  if (!host.value) return
+  if (!host.value) {
+    layoutStore.appendLog(`创建多图网格跳过：host DOM 未就绪 (${props.tabId})`)
+    return
+  }
   restoreLiftedStatusbar()
   restoreLiftedSidebar()
   restoreLiftedToolbar()
   trackController?.destroy()
   trackController = null
   for (const stop of unsubs.splice(0)) stop()
+  chartHosts.unregister(props.tabId)
   gridRef.value?.destroy()
   gridRef.value = null
   pendingOpenLayoutId = props.layoutId
+
+  // Register a stub host immediately so orchestrator retries can see this tab
+  // even if ChartWidgetGrid construction is slow.
+  chartHosts.register(props.tabId, {
+    kind: 'grid',
+    setLayout: applyShellLayout,
+    getLayout: () => gridRef.value?.getLayout() ?? null,
+    getActiveWidget: () => {
+      try {
+        return gridRef.value?.getActiveWidget() ?? null
+      } catch {
+        return null
+      }
+    },
+    getActiveChart: () => {
+      try {
+        return gridRef.value?.getActiveWidget()?.getChart() ?? null
+      } catch {
+        return null
+      }
+    }
+  })
+  layoutStore.appendLog(`ChartWidgetGrid host 已注册 ${props.tabId}`)
 
   const initialLayout: GridLayout = isAllowedLayout(props.gridLayout)
     ? props.gridLayout
@@ -809,34 +897,34 @@ function createGrid(): void {
         syncingFromGrid = false
       }
     },
-    onChartAdd: (_widget, index) => {
+    onChartAdd: (widget, index) => {
       layoutStore.appendLog(`[${props.tabId}] 多图格 #${index} 就绪`)
-      if (props.active && index === grid.getActiveIndex()) {
-        window.setTimeout(() => {
-          void recalculateActivePythonIndicator('chart-ready')
-        }, 1200)
+      // Do NOT read `grid` here: ChartWidgetGrid may call onChartAdd during
+      // construction, before `const grid = new ChartWidgetGrid(...)` finishes
+      // (TDZ → ReferenceError, grid never mounts).
+      const activeIndex = gridRef.value?.getActiveIndex() ?? 0
+      if (props.active && index === activeIndex) {
+        try {
+          bindActiveWidget(widget)
+        } catch (error) {
+          layoutStore.appendLog(`绑定活动图失败: ${String(error)}`)
+        }
+        schedulePythonRecalculate('chart-ready', 800)
         window.setTimeout(() => {
           void recalculateActivePythonIndicator('chart-ready-late')
-        }, 3500)
+        }, 3000)
       }
     }
   })
 
   gridRef.value = grid
-  bindActiveWidget(grid.getActiveWidget())
-  chartHosts.register(props.tabId, {
-    kind: 'grid',
-    setLayout: applyShellLayout,
-    getLayout: () => gridRef.value?.getLayout() ?? null,
-    getActiveWidget: () => gridRef.value?.getActiveWidget() ?? null,
-    getActiveChart: () => {
-      try {
-        return gridRef.value?.getActiveWidget()?.getChart() ?? null
-      } catch {
-        return null
-      }
-    }
-  })
+
+  try {
+    const active = grid.getActiveWidget()
+    if (active) bindActiveWidget(active)
+  } catch (error) {
+    layoutStore.appendLog(`绑定活动图失败: ${String(error)}`)
+  }
 
   trackController = createGridTrackController({
     tabId: props.tabId,
@@ -852,6 +940,23 @@ function createGrid(): void {
   }, 1000)
   unsubs.push(() => window.clearInterval(layoutPoll))
 
+  // Keep retrying bind + python once the widget chart exists (Binance may still be loading).
+  const readyPoll = window.setInterval(() => {
+    if (!props.active) return
+    try {
+      const widget = gridRef.value?.getActiveWidget()
+      const chart = widget?.getChart?.()
+      if (!widget || !chart) return
+      if ((chart.getData()?.length ?? 0) === 0) return
+      window.clearInterval(readyPoll)
+      bindActiveWidget(widget)
+      schedulePythonRecalculate('grid-data-ready', 100)
+    } catch {
+      // keep polling
+    }
+  }, 500)
+  unsubs.push(() => window.clearInterval(readyPoll))
+
   if (pendingOpenLayoutId) {
     const id = pendingOpenLayoutId
     pendingOpenLayoutId = undefined
@@ -859,15 +964,27 @@ function createGrid(): void {
   }
 
   requestAnimationFrame(() => {
-    syncActiveChrome(grid.getActiveIndex())
-    syncGridTracks()
+    try {
+      syncActiveChrome(grid.getActiveIndex())
+      syncGridTracks()
+    } catch (error) {
+      layoutStore.appendLog(`初始 chrome 同步失败: ${String(error)}`)
+    }
     window.dispatchEvent(new Event('resize'))
   })
   layoutStore.appendLog(`ChartWidgetGrid 就绪 ${initialLayout}`)
 }
 
 onMounted(() => {
-  createGrid()
+  // Wait a frame so the absolute stage-layer has a non-zero size.
+  requestAnimationFrame(() => {
+    try {
+      createGrid()
+    } catch (error) {
+      layoutStore.appendLog(`创建多图网格失败: ${String(error)}`)
+      console.error('[grid] createGrid failed', error)
+    }
+  })
   freshnessTimer = window.setInterval(() => {
     if (props.active && chartStore.state.feedStatus === 'live') {
       chartStore.setLastBarTime(Date.now())
@@ -884,6 +1001,7 @@ watch(
     if (!active) return
     chartStore.setFeedStatus('live')
     chartStore.setLastBarTime(Date.now())
+    schedulePythonRecalculate('tab-active', 400)
     requestAnimationFrame(() => {
       const grid = gridRef.value
       if (grid) syncActiveChrome(grid.getActiveIndex())
@@ -921,11 +1039,7 @@ watch(
   (symbol) => {
     if (syncingFromGrid || !gridRef.value) return
     void gridRef.value.getActiveWidget().setSymbol(symbol)
-    if (props.active) {
-      window.setTimeout(() => {
-        void recalculateActivePythonIndicator('symbol-change')
-      }, 1000)
-    }
+    if (props.active) schedulePythonRecalculate('symbol-prop', 1000)
   }
 )
 
@@ -934,6 +1048,7 @@ watch(
   (timeframe) => {
     if (syncingFromGrid || !gridRef.value) return
     void gridRef.value.getActiveWidget().setTimeframe(timeframe as TimeFrame)
+    if (props.active) schedulePythonRecalculate('timeframe-prop', 1000)
   }
 )
 
@@ -941,9 +1056,16 @@ watch(
   () => workspaceStore.state.pythonStatus,
   (status) => {
     if (!props.active || status !== 'running') return
-    window.setTimeout(() => {
-      void recalculateActivePythonIndicator('python-running')
-    }, 500)
+    schedulePythonRecalculate('python-running', 300)
+  },
+  { immediate: true }
+)
+
+watch(
+  () => workspaceStore.state.activeIndicatorPath,
+  (path) => {
+    if (!props.active || !path) return
+    schedulePythonRecalculate('active-indicator', 300)
   }
 )
 

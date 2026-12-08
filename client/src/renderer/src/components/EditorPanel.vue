@@ -8,6 +8,7 @@ import { recalculateActivePythonIndicator } from '../python/orchestrator'
 const host = ref<HTMLDivElement | null>(null)
 let editor: monaco.editor.IStandaloneCodeEditor | null = null
 let saveTimer: number | undefined
+let suppressSave = false
 const currentPath = ref<string | null>(null)
 
 async function loadActiveFile(): Promise<void> {
@@ -16,15 +17,18 @@ async function loadActiveFile(): Promise<void> {
   try {
     const text = await window.api.readTextFile(path)
     currentPath.value = path
+    suppressSave = true
     editor.setValue(text)
+    suppressSave = false
     layoutStore.appendLog(`加载 ${path}`)
   } catch (error) {
+    suppressSave = false
     layoutStore.appendLog(`读取失败: ${String(error)}`)
   }
 }
 
 function scheduleSave(): void {
-  if (!editor || !currentPath.value) return
+  if (suppressSave || !editor || !currentPath.value) return
   if (saveTimer) window.clearTimeout(saveTimer)
   saveTimer = window.setTimeout(async () => {
     if (!editor || !currentPath.value) return
