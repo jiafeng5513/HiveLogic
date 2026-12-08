@@ -13,8 +13,10 @@ import { tabsStore } from '../stores/tabs'
 import { layoutStore } from '../stores/layout'
 import { layoutsStore } from '../stores/layouts'
 import { chartHosts } from '../stores/chartHosts'
+import { workspaceStore } from '../stores/workspace'
 import { workspaceLayoutStorage } from '../utils/workspaceLayoutStorage'
 import { createGridTrackController, type GridTrackController } from '../utils/gridTrackResize'
+import { recalculateActivePythonIndicator } from '../python/orchestrator'
 
 registerWidgetLocales()
 
@@ -809,6 +811,14 @@ function createGrid(): void {
     },
     onChartAdd: (_widget, index) => {
       layoutStore.appendLog(`[${props.tabId}] 多图格 #${index} 就绪`)
+      if (props.active && index === grid.getActiveIndex()) {
+        window.setTimeout(() => {
+          void recalculateActivePythonIndicator('chart-ready')
+        }, 1200)
+        window.setTimeout(() => {
+          void recalculateActivePythonIndicator('chart-ready-late')
+        }, 3500)
+      }
     }
   })
 
@@ -817,7 +827,15 @@ function createGrid(): void {
   chartHosts.register(props.tabId, {
     kind: 'grid',
     setLayout: applyShellLayout,
-    getLayout: () => gridRef.value?.getLayout() ?? null
+    getLayout: () => gridRef.value?.getLayout() ?? null,
+    getActiveWidget: () => gridRef.value?.getActiveWidget() ?? null,
+    getActiveChart: () => {
+      try {
+        return gridRef.value?.getActiveWidget()?.getChart() ?? null
+      } catch {
+        return null
+      }
+    }
   })
 
   trackController = createGridTrackController({
@@ -903,6 +921,11 @@ watch(
   (symbol) => {
     if (syncingFromGrid || !gridRef.value) return
     void gridRef.value.getActiveWidget().setSymbol(symbol)
+    if (props.active) {
+      window.setTimeout(() => {
+        void recalculateActivePythonIndicator('symbol-change')
+      }, 1000)
+    }
   }
 )
 
@@ -911,6 +934,16 @@ watch(
   (timeframe) => {
     if (syncingFromGrid || !gridRef.value) return
     void gridRef.value.getActiveWidget().setTimeframe(timeframe as TimeFrame)
+  }
+)
+
+watch(
+  () => workspaceStore.state.pythonStatus,
+  (status) => {
+    if (!props.active || status !== 'running') return
+    window.setTimeout(() => {
+      void recalculateActivePythonIndicator('python-running')
+    }, 500)
   }
 )
 

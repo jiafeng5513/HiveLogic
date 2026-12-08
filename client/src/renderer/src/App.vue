@@ -9,6 +9,7 @@ const hasWorkspace = computed(() => !!workspaceStore.state.current)
 
 onMounted(() => {
   void loadWindowChrome()
+  void workspaceStore.bootstrapPythonStatus()
   void workspaceStore.restoreLast()
 })
 </script>

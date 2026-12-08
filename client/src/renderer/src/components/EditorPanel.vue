@@ -3,6 +3,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as monaco from 'monaco-editor'
 import { workspaceStore } from '../stores/workspace'
 import { layoutStore } from '../stores/layout'
+import { recalculateActivePythonIndicator } from '../python/orchestrator'
 
 const host = ref<HTMLDivElement | null>(null)
 let editor: monaco.editor.IStandaloneCodeEditor | null = null
@@ -30,6 +31,7 @@ function scheduleSave(): void {
     try {
       await window.api.writeTextFile(currentPath.value, editor.getValue())
       layoutStore.appendLog(`已保存 ${currentPath.value}`)
+      await recalculateActivePythonIndicator('editor-save')
     } catch (error) {
       layoutStore.appendLog(`保存失败: ${String(error)}`)
     }

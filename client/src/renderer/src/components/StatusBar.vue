@@ -18,9 +18,30 @@ const feedLabel = computed(() => {
 })
 
 const feedClass = computed(() => chartStore.state.feedStatus)
-const pythonLabel = computed(() =>
-  workspaceStore.state.pythonStatus === 'running' ? 'Python · 运行中' : 'Python · 未启动'
-)
+const pythonLabel = computed(() => {
+  switch (workspaceStore.state.pythonStatus) {
+    case 'running':
+      return `Python · 运行中${workspaceStore.state.pythonPort ? ` :${workspaceStore.state.pythonPort}` : ''}`
+    case 'starting':
+      return 'Python · 启动中'
+    case 'error':
+      return 'Python · 错误'
+    default:
+      return 'Python · 未启动'
+  }
+})
+const pythonClass = computed(() => {
+  switch (workspaceStore.state.pythonStatus) {
+    case 'running':
+      return 'ok'
+    case 'error':
+      return 'error'
+    case 'starting':
+      return 'connecting'
+    default:
+      return 'warn'
+  }
+})
 </script>
 
 <template>
@@ -30,7 +51,13 @@ const pythonLabel = computed(() =>
       {{ tabsStore.activeChartSymbol.value }}
     </span>
     <span class="item">数据 {{ chartStore.freshnessLabel.value }}</span>
-    <span class="item warn">{{ pythonLabel }}</span>
+    <span
+      class="item"
+      :class="pythonClass"
+      :title="workspaceStore.state.pythonLastError || undefined"
+    >
+      {{ pythonLabel }}
+    </span>
     <span class="spacer" />
     <span class="item path" :title="workspaceStore.workspacePath.value">
       {{ workspaceStore.workspacePath.value }}
@@ -64,6 +91,10 @@ const pythonLabel = computed(() =>
 
 .item.warn {
   opacity: 0.9;
+}
+
+.item.ok {
+  opacity: 1;
 }
 
 .spacer {

@@ -1,7 +1,8 @@
 import { computed, reactive, readonly } from 'vue'
-import type { IndicatorFile, WorkspaceResult } from '../../../shared/ipc'
+import type { IndicatorFile, PythonRuntimeStatus, WorkspaceResult } from '../../../shared/ipc'
 import { tabsStore } from './tabs'
 import { layoutsStore } from './layouts'
+import { layoutStore } from './layout'
 
 const RECENT_KEY = 'hivelogic.recentWorkspaces'
 const LAST_KEY = 'hivelogic.lastWorkspace'
@@ -12,7 +13,10 @@ type WorkspaceState = {
   recent: WorkspaceResult[]
   indicators: IndicatorFile[]
   activeIndicatorPath: string | null
-  pythonStatus: 'stopped' | 'running'
+  pythonStatus: PythonRuntimeStatus
+  pythonPort: number | null
+  pythonLastError: string | null
+  pythonCalculateCount: number
 }
 
 const state = reactive<WorkspaceState>({
@@ -20,8 +24,14 @@ const state = reactive<WorkspaceState>({
   recent: loadRecent(),
   indicators: [],
   activeIndicatorPath: null,
-  pythonStatus: 'stopped'
+  pythonStatus: 'stopped',
+  pythonPort: null,
+  pythonLastError: null,
+  pythonCalculateCount: 0
 })
+
+let unsubscribePython: (() => void) | null = null
+let pythonBootstrapped = false
 
 function loadRecent(): WorkspaceResult[] {
   try {
@@ -129,6 +139,45 @@ function setActiveIndicator(path: string): void {
   state.activeIndicatorPath = path
 }
 
+function applyPythonStatus(payload: {
+  status: PythonRuntimeStatus
+  port: number
+  pid: number | null
+  lastError: string | null
+  calculateCount: number
+}): void {
+  const prev = state.pythonStatus
+  state.pythonStatus = payload.status
+  state.pythonPort = payload.port
+  state.pythonLastError = payload.lastError
+  state.pythonCalculateCount = payload.calculateCount
+  if (payload.status !== prev) {
+    if (payload.status === 'running') {
+      layoutStore.appendLog(`[python] 运行中 · port ${payload.port}`)
+    } else if (payload.status === 'error') {
+      layoutStore.appendLog(`[python] 错误: ${payload.lastError || 'unknown'}`)
+    } else if (payload.status === 'stopped') {
+      layoutStore.appendLog('[python] 已停止')
+    } else if (payload.status === 'starting') {
+      layoutStore.appendLog('[python] 启动中…')
+    }
+  }
+}
+
+async function bootstrapPythonStatus(): Promise<void> {
+  if (pythonBootstrapped) return
+  pythonBootstrapped = true
+  unsubscribePython?.()
+  unsubscribePython = window.api.onPythonStatus((status) => {
+    applyPythonStatus(status)
+  })
+  try {
+    applyPythonStatus(await window.api.pythonGetStatus())
+  } catch (error) {
+    layoutStore.appendLog(`[python] 状态读取失败: ${String(error)}`)
+  }
+}
+
 const workspaceName = computed(() => state.current?.name ?? '未打开工作区')
 const workspacePath = computed(() => state.current?.path ?? '')
 
@@ -142,5 +191,6 @@ export const workspaceStore = {
   closeWorkspace,
   restoreLast,
   refreshIndicators,
-  setActiveIndicator
+  setActiveIndicator,
+  bootstrapPythonStatus
 }

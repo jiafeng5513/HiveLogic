@@ -1,5 +1,12 @@
 import type { ElectronAPI } from '@electron-toolkit/preload'
-import type { IndicatorFile, WindowChrome, WorkspaceResult } from '../shared/ipc'
+import type {
+  IndicatorFile,
+  PythonCalculateRequest,
+  PythonCalculateResponse,
+  PythonStatusPayload,
+  WindowChrome,
+  WorkspaceResult
+} from '../shared/ipc'
 
 export type HiveLogicApi = {
   openWorkspace: () => Promise<WorkspaceResult | null>
@@ -15,6 +22,12 @@ export type HiveLogicApi = {
   windowMaximize: () => Promise<void>
   windowClose: () => Promise<void>
   windowIsMaximized: () => Promise<boolean>
+  pythonGetStatus: () => Promise<PythonStatusPayload>
+  pythonStart: () => Promise<PythonStatusPayload>
+  pythonStop: () => Promise<PythonStatusPayload>
+  pythonGetStats: () => Promise<{ calculateCount: number }>
+  pythonCalculate: (body: PythonCalculateRequest) => Promise<PythonCalculateResponse>
+  onPythonStatus: (listener: (status: PythonStatusPayload) => void) => () => void
 }
 
 declare global {

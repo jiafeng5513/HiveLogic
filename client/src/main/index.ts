@@ -10,22 +10,62 @@ import {
   cpSync
 } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import { IPC, type IndicatorFile, type WindowChrome, type WorkspaceResult } from '../shared/ipc'
+import {
+  IPC,
+  type IndicatorFile,
+  type PythonCalculateRequest,
+  type WindowChrome,
+  type WorkspaceResult
+} from '../shared/ipc'
 import {
   listSeedEntries,
   resolveDefaultWorkspacePath,
   resolveWorkspaceTemplatePath
 } from './workspacePaths'
+import {
+  getStatus as getPythonStatus,
+  pythonCalculate,
+  pythonGetStats,
+  startPythonRuntime,
+  stopPythonRuntime
+} from './pythonRuntime'
 import appIconPath from '../../resources/icon.png?asset'
 
-const DEMO_INDICATOR = `"""HiveLogic demo indicator (placeholder).
+const DEMO_INDICATOR = `"""Demo SMA — P1 sample for the Python indicator runtime."""
 
-Python runtime will execute this in a later iteration.
-"""
+META = {
+    "id": "demo_sma",
+    "name": "Demo SMA",
+    "placement": "overlay",
+    "inputs": {
+        "length": {"default": 20, "kind": "int", "min": 1},
+    },
+    "plots": [
+        {"key": "sma", "title": "SMA"},
+    ],
+}
 
-def calculate(bars):
-    # bars: list of OHLC dicts
-    return []
+
+def calculate(bars, inputs):
+    """Return series aligned with bars; warm-up uses None."""
+    length = int(inputs.get("length", 20))
+    if length < 1:
+        length = 1
+
+    closes = [float(bar["close"]) for bar in bars]
+    n = len(closes)
+    sma = [None] * n
+    if n == 0:
+        return {"sma": sma}
+
+    running = 0.0
+    for i, close in enumerate(closes):
+        running += close
+        if i >= length:
+            running -= closes[i - length]
+        if i >= length - 1:
+            sma[i] = running / length
+    return {"sma": sma}
 `
 
 const TITLE_BAR_HEIGHT = 44
@@ -268,6 +308,14 @@ function registerIpc(): void {
   ipcMain.handle(IPC.workspaceExists, async (_event, workspacePath: string): Promise<boolean> => {
     return existsSync(workspacePath) && statSync(workspacePath).isDirectory()
   })
+
+  ipcMain.handle(IPC.pythonGetStatus, async () => getPythonStatus())
+  ipcMain.handle(IPC.pythonStart, async () => startPythonRuntime())
+  ipcMain.handle(IPC.pythonStop, async () => stopPythonRuntime())
+  ipcMain.handle(IPC.pythonGetStats, async () => pythonGetStats())
+  ipcMain.handle(IPC.pythonCalculate, async (_event, body: PythonCalculateRequest) =>
+    pythonCalculate(body)
+  )
 }
 
 app.whenReady().then(() => {
@@ -284,10 +332,17 @@ app.whenReady().then(() => {
 
   registerIpc()
   createWindow()
+  void startPythonRuntime().catch((error) => {
+    console.error('[main] python runtime start failed', error)
+  })
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
+})
+
+app.on('before-quit', () => {
+  void stopPythonRuntime()
 })
 
 app.on('window-all-closed', () => {

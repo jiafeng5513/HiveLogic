@@ -1,9 +1,12 @@
-import type { GridLayout } from '@tradecanvas/chart/widget'
+import type { Chart } from '@tradecanvas/chart'
+import type { ChartWidget, GridLayout } from '@tradecanvas/chart/widget'
 
 export type ChartHostApi = {
   kind: 'grid' | 'single'
   setLayout?: (layout: GridLayout) => void
   getLayout?: () => GridLayout | null
+  getActiveWidget?: () => ChartWidget | null
+  getActiveChart?: () => Chart | null
 }
 
 const hosts = new Map<string, ChartHostApi>()

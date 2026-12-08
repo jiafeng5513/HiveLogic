@@ -11,8 +11,49 @@ export const IPC = {
   windowMinimize: 'window:minimize',
   windowMaximize: 'window:maximize',
   windowClose: 'window:close',
-  windowIsMaximized: 'window:isMaximized'
+  windowIsMaximized: 'window:isMaximized',
+  pythonGetStatus: 'python:getStatus',
+  pythonStart: 'python:start',
+  pythonStop: 'python:stop',
+  pythonCalculate: 'python:calculate',
+  pythonGetStats: 'python:getStats',
+  pythonStatusEvent: 'python:status'
 } as const
+
+export type PythonRuntimeStatus = 'stopped' | 'starting' | 'running' | 'error'
+
+export type PythonStatusPayload = {
+  status: PythonRuntimeStatus
+  port: number
+  pid: number | null
+  lastError: string | null
+  calculateCount: number
+}
+
+export type PythonOhlcBar = {
+  time: number
+  open: number
+  high: number
+  low: number
+  close: number
+  volume: number
+}
+
+export type PythonCalculateRequest = {
+  requestId: string
+  scriptPath: string
+  bars: PythonOhlcBar[]
+  inputs?: Record<string, unknown>
+  forceReload?: boolean
+}
+
+export type PythonCalculateResponse = {
+  requestId: string
+  meta: Record<string, unknown>
+  series: Record<string, Array<number | null>>
+  diagnostics: { message: string; file?: string | null; line?: number | null } | null
+  calculateCount?: number
+}
 
 export type WindowChrome = {
   platform: 'darwin' | 'win32' | 'linux' | string
