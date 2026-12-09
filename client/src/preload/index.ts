@@ -9,8 +9,10 @@ import {
   type PythonReadMetaResponse,
   type IndicatorFileChangedPayload,
   type PythonStatusPayload,
+  type StrategyFile,
   type WindowChrome,
-  type WorkspaceResult
+  type WorkspaceResult,
+  type WorkspaceTreeNode
 } from '../shared/ipc'
 
 const api = {
@@ -26,6 +28,10 @@ const api = {
     ipcRenderer.invoke(IPC.writeTextFile, filePath, content),
   listIndicators: (workspacePath: string): Promise<IndicatorFile[]> =>
     ipcRenderer.invoke(IPC.listIndicators, workspacePath),
+  listStrategies: (workspacePath: string): Promise<StrategyFile[]> =>
+    ipcRenderer.invoke(IPC.listStrategies, workspacePath),
+  listWorkspaceTree: (workspacePath: string): Promise<WorkspaceTreeNode[]> =>
+    ipcRenderer.invoke(IPC.listWorkspaceTree, workspacePath),
   ensureDemoIndicator: (workspacePath: string): Promise<string> =>
     ipcRenderer.invoke(IPC.ensureDemoIndicator, workspacePath),
   getChrome: (): Promise<WindowChrome> => ipcRenderer.invoke(IPC.getChrome),

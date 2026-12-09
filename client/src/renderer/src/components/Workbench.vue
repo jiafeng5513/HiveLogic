@@ -6,10 +6,9 @@ import LeftSidebar from './LeftSidebar.vue'
 import GridChartPanel from './GridChartPanel.vue'
 import SettingsTab from './SettingsTab.vue'
 import NewTabPage from './NewTabPage.vue'
-import ParamsPanel from './ParamsPanel.vue'
-import EditorPanel from './EditorPanel.vue'
+import IdeDock from './IdeDock.vue'
 import StatusBar from './StatusBar.vue'
-import { chartStore } from '../stores/chart'
+import { layoutStore } from '../stores/layout'
 import { tabsStore } from '../stores/tabs'
 
 const activeKind = computed(() => tabsStore.activeTab.value?.kind ?? null)
@@ -17,75 +16,64 @@ const activeNewTabId = computed(() =>
   tabsStore.activeTab.value?.kind === 'newtab' ? tabsStore.activeTab.value.id : null
 )
 
-function onVerticalResize(panes: { size: number }[]): void {
+function onMidResize(panes: { size: number }[]): void {
   if (!panes?.length) return
-  chartStore.setPaneSizes({
-    leftSize: panes[0]?.size,
-    rightSize: chartStore.state.rightPanelOpen ? panes[panes.length - 1]?.size : undefined
-  })
+  const patch: { leftSize?: number; rightSize?: number } = {}
+  if (layoutStore.state.leftOpen) {
+    patch.leftSize = panes[0]?.size
+  }
+  if (layoutStore.state.rightOpen) {
+    patch.rightSize = panes[panes.length - 1]?.size
+  }
+  layoutStore.setPaneSizes(patch)
 }
 
-function onHorizontalResize(panes: { size: number }[]): void {
-  if (panes.length >= 2) {
-    chartStore.setPaneSizes({ bottomSize: panes[1]?.size })
-  }
-}
+const centerSize = computed(() => {
+  let used = 0
+  if (layoutStore.state.leftOpen) used += layoutStore.state.leftSize
+  if (layoutStore.state.rightOpen) used += layoutStore.state.rightSize
+  return Math.max(30, 100 - used)
+})
 </script>
 
 <template>
   <div class="workbench">
     <WorkbenchChrome />
     <div class="body">
-      <Splitpanes horizontal class="main-split" @resized="onHorizontalResize">
-        <Pane :size="100 - chartStore.state.bottomSize" :min-size="35">
-          <Splitpanes class="mid-split" @resized="onVerticalResize">
-            <Pane :size="chartStore.state.leftSize" :min-size="12">
-              <LeftSidebar />
-            </Pane>
-            <Pane
-              :size="
-                chartStore.state.rightPanelOpen
-                  ? 100 - chartStore.state.leftSize - chartStore.state.rightSize
-                  : 100 - chartStore.state.leftSize
-              "
-              :min-size="30"
-            >
-              <div class="tab-stage">
-                <div v-show="activeKind === 'settings'" class="stage-layer">
-                  <SettingsTab />
-                </div>
-                <div v-if="activeNewTabId" v-show="activeKind === 'newtab'" class="stage-layer">
-                  <NewTabPage :tab-id="activeNewTabId" />
-                </div>
-                <template v-for="tab in tabsStore.chartTabs.value" :key="tab.id">
-                  <div
-                    v-if="tabsStore.isChartAlive(tab.id)"
-                    v-show="activeKind === 'chart' && tab.id === tabsStore.state.activeTabId"
-                    class="stage-layer"
-                  >
-                    <GridChartPanel
-                      :tab-id="tab.id"
-                      :symbol="tab.symbol"
-                      :timeframe="tab.timeframe"
-                      :grid-layout="tab.gridLayout || '1x1'"
-                      :layout-id="tab.layoutId"
-                      :active="tab.id === tabsStore.state.activeTabId"
-                    />
-                  </div>
-                </template>
-              </div>
-            </Pane>
-            <Pane
-              v-if="chartStore.state.rightPanelOpen"
-              :size="chartStore.state.rightSize"
-              :min-size="12"
-            >
-              <ParamsPanel />
-            </Pane>
-          </Splitpanes>
+      <Splitpanes class="mid-split" @resized="onMidResize">
+        <Pane v-if="layoutStore.state.leftOpen" :size="layoutStore.state.leftSize" :min-size="10">
+          <LeftSidebar />
         </Pane>
-        <Pane :size="chartStore.state.bottomSize" :min-size="16">
-          <EditorPanel />
+
+        <Pane :size="centerSize" :min-size="30">
+          <div class="tab-stage">
+            <div v-show="activeKind === 'settings'" class="stage-layer">
+              <SettingsTab />
+            </div>
+            <div v-if="activeNewTabId" v-show="activeKind === 'newtab'" class="stage-layer">
+              <NewTabPage :tab-id="activeNewTabId" />
+            </div>
+            <template v-for="tab in tabsStore.chartTabs.value" :key="tab.id">
+              <div
+                v-if="tabsStore.isChartAlive(tab.id)"
+                v-show="activeKind === 'chart' && tab.id === tabsStore.state.activeTabId"
+                class="stage-layer"
+              >
+                <GridChartPanel
+                  :tab-id="tab.id"
+                  :symbol="tab.symbol"
+                  :timeframe="tab.timeframe"
+                  :grid-layout="tab.gridLayout || '1x1'"
+                  :layout-id="tab.layoutId"
+                  :active="tab.id === tabsStore.state.activeTabId"
+                />
+              </div>
+            </template>
+          </div>
+        </Pane>
+
+        <Pane v-if="layoutStore.state.rightOpen" :size="layoutStore.state.rightSize" :min-size="22">
+          <IdeDock />
         </Pane>
       </Splitpanes>
     </div>
@@ -107,7 +95,6 @@ function onHorizontalResize(panes: { size: number }[]): void {
   min-height: 0;
 }
 
-.main-split,
 .mid-split {
   height: 100%;
 }

@@ -17,8 +17,10 @@ import {
   type IndicatorFile,
   type PythonCalculateRequest,
   type PythonReadMetaRequest,
+  type StrategyFile,
   type WindowChrome,
-  type WorkspaceResult
+  type WorkspaceResult,
+  type WorkspaceTreeNode
 } from '../shared/ipc'
 import {
   listSeedEntries,
@@ -233,6 +235,81 @@ function ensureIndicatorsDir(workspacePath: string): string {
   return indicators
 }
 
+function ensureStrategiesDir(workspacePath: string): string {
+  const strategies = join(workspacePath, 'strategies')
+  if (!existsSync(strategies)) {
+    mkdirSync(strategies, { recursive: true })
+  }
+  return strategies
+}
+
+const TREE_SKIP = new Set([
+  '.git',
+  '.venv',
+  'venv',
+  'node_modules',
+  '__pycache__',
+  '.DS_Store',
+  '.pytest_cache',
+  '.mypy_cache'
+])
+
+function listPyFilesInDir(dir: string): IndicatorFile[] {
+  if (!existsSync(dir)) return []
+  return readdirSync(dir)
+    .filter((name) => name.endsWith('.py'))
+    .map((name) => ({
+      name,
+      path: join(dir, name)
+    }))
+    .filter((item) => {
+      try {
+        return statSync(item.path).isFile()
+      } catch {
+        return false
+      }
+    })
+    .sort((a, b) => a.name.localeCompare(b.name))
+}
+
+function buildWorkspaceTree(dir: string, depth = 0): WorkspaceTreeNode[] {
+  if (depth > 8 || !existsSync(dir)) return []
+  let names: string[] = []
+  try {
+    names = readdirSync(dir)
+  } catch {
+    return []
+  }
+  const dirs: WorkspaceTreeNode[] = []
+  const files: WorkspaceTreeNode[] = []
+  for (const name of names) {
+    if (TREE_SKIP.has(name) || name.startsWith('.')) {
+      // Keep .hivelogic and .gitignore visible in explorer (Grok-style shows project meta).
+      if (name !== '.hivelogic' && name !== '.gitignore') continue
+    }
+    const full = join(dir, name)
+    let st
+    try {
+      st = statSync(full)
+    } catch {
+      continue
+    }
+    if (st.isDirectory()) {
+      dirs.push({
+        name,
+        path: full,
+        kind: 'dir',
+        children: buildWorkspaceTree(full, depth + 1)
+      })
+    } else if (st.isFile()) {
+      files.push({ name, path: full, kind: 'file' })
+    }
+  }
+  dirs.sort((a, b) => a.name.localeCompare(b.name))
+  files.sort((a, b) => a.name.localeCompare(b.name))
+  return [...dirs, ...files]
+}
+
 function ensureDemoFile(workspacePath: string): string {
   const indicators = ensureIndicatorsDir(workspacePath)
   const demoPath = join(indicators, 'demo.py')
@@ -339,14 +416,24 @@ function registerIpc(): void {
   ipcMain.handle(
     IPC.listIndicators,
     async (_event, workspacePath: string): Promise<IndicatorFile[]> => {
-      const indicators = ensureIndicatorsDir(workspacePath)
-      return readdirSync(indicators)
-        .filter((name) => name.endsWith('.py'))
-        .map((name) => ({
-          name,
-          path: join(indicators, name)
-        }))
-        .filter((item) => statSync(item.path).isFile())
+      return listPyFilesInDir(ensureIndicatorsDir(workspacePath))
+    }
+  )
+
+  ipcMain.handle(
+    IPC.listStrategies,
+    async (_event, workspacePath: string): Promise<StrategyFile[]> => {
+      return listPyFilesInDir(ensureStrategiesDir(workspacePath))
+    }
+  )
+
+  ipcMain.handle(
+    IPC.listWorkspaceTree,
+    async (_event, workspacePath: string): Promise<WorkspaceTreeNode[]> => {
+      if (!existsSync(workspacePath) || !statSync(workspacePath).isDirectory()) {
+        return []
+      }
+      return buildWorkspaceTree(workspacePath)
     }
   )
 

@@ -7,8 +7,10 @@ import type {
   PythonReadMetaResponse,
   IndicatorFileChangedPayload,
   PythonStatusPayload,
+  StrategyFile,
   WindowChrome,
-  WorkspaceResult
+  WorkspaceResult,
+  WorkspaceTreeNode
 } from '../shared/ipc'
 
 export type HiveLogicApi = {
@@ -19,6 +21,8 @@ export type HiveLogicApi = {
   readTextFile: (filePath: string) => Promise<string>
   writeTextFile: (filePath: string, content: string) => Promise<void>
   listIndicators: (workspacePath: string) => Promise<IndicatorFile[]>
+  listStrategies: (workspacePath: string) => Promise<StrategyFile[]>
+  listWorkspaceTree: (workspacePath: string) => Promise<WorkspaceTreeNode[]>
   ensureDemoIndicator: (workspacePath: string) => Promise<string>
   getChrome: () => Promise<WindowChrome>
   windowMinimize: () => Promise<void>

@@ -5,6 +5,14 @@ import { chartHosts } from '../stores/chartHosts'
 import { layoutStore } from '../stores/layout'
 import { getLivePythonPlugins, schedulePythonRecalculate } from '../python/orchestrator'
 
+withDefaults(
+  defineProps<{
+    /** When true, omit outer chrome (hosted inside IdeDock). */
+    embedded?: boolean
+  }>(),
+  { embedded: false }
+)
+
 type ParamRow = {
   instanceId: string
   scriptId: string
@@ -139,8 +147,8 @@ function onParamChange(row: ParamRow, event: Event): void {
 </script>
 
 <template>
-  <aside class="panel right">
-    <div class="panel-header">指标参数</div>
+  <aside class="panel right" :class="{ embedded }">
+    <div v-if="!embedded" class="panel-header">指标参数</div>
     <div class="body">
       <div v-if="!groups.length" class="muted empty">
         尚未挂上 Python 指标（选中左侧脚本并等待上图）
@@ -173,10 +181,18 @@ function onParamChange(row: ParamRow, event: Event): void {
   border-left: 1px solid var(--border-soft);
 }
 
+.right.embedded {
+  border-left: none;
+}
+
 .body {
   padding: 10px;
   overflow: auto;
   height: calc(100% - 32px);
+}
+
+.embedded .body {
+  height: 100%;
 }
 
 .empty {

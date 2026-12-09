@@ -2,9 +2,16 @@
 import GlobalMenu from './GlobalMenu.vue'
 import TabBar from './TabBar.vue'
 import WindowControls from './WindowControls.vue'
+import { layoutStore, type WorkbenchMode } from '../stores/layout'
 import { useWindowChrome } from '../composables/useWindowChrome'
 
 const { chrome } = useWindowChrome()
+
+const modes: { id: WorkbenchMode; label: string }[] = [
+  { id: 'watch', label: '盯盘' },
+  { id: 'code', label: '编码' },
+  { id: 'agent', label: 'Agent' }
+]
 </script>
 
 <template>
@@ -20,6 +27,18 @@ const { chrome } = useWindowChrome()
       <GlobalMenu />
       <div class="divider" />
       <TabBar />
+      <div class="mode-group" role="group" aria-label="布局模式">
+        <button
+          v-for="m in modes"
+          :key="m.id"
+          type="button"
+          class="mode-btn"
+          :class="{ active: layoutStore.state.mode === m.id }"
+          @click="layoutStore.setMode(m.id)"
+        >
+          {{ m.label }}
+        </button>
+      </div>
       <WindowControls v-if="!chrome.usesNativeControls" />
     </div>
   </header>
@@ -60,5 +79,37 @@ const { chrome } = useWindowChrome()
   background: var(--border);
   flex-shrink: 0;
   -webkit-app-region: drag;
+}
+
+.mode-group {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-left: 4px;
+  padding: 2px;
+  gap: 2px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--bg-app);
+  -webkit-app-region: no-drag;
+}
+
+.mode-btn {
+  height: 24px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.mode-btn:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.mode-btn.active {
+  color: var(--text-strong);
+  background: var(--bg-elevated);
 }
 </style>

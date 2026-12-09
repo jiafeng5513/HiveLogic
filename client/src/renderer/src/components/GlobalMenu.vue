@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { workspaceStore } from '../stores/workspace'
 import { tabsStore } from '../stores/tabs'
 import { chartStore } from '../stores/chart'
+import { layoutStore, type WorkbenchMode } from '../stores/layout'
 import brandIcon from '../assets/brand/icon.svg'
 
 const open = ref(false)
@@ -36,6 +37,11 @@ function toggleParams(): void {
   chartStore.toggleRightPanel()
 }
 
+function setMode(mode: WorkbenchMode): void {
+  close()
+  layoutStore.setMode(mode)
+}
+
 function onDocClick(event: MouseEvent): void {
   if (!open.value || !root.value) return
   if (!root.value.contains(event.target as Node)) close()
@@ -61,9 +67,35 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
       <button type="button" role="menuitem" @click="openWorkspace">打开工作区…</button>
       <button type="button" role="menuitem" @click="createWorkspace">新建工作区…</button>
       <div class="sep" />
+      <div class="section-label muted">布局模式</div>
+      <button
+        type="button"
+        role="menuitem"
+        :class="{ checked: layoutStore.state.mode === 'watch' }"
+        @click="setMode('watch')"
+      >
+        盯盘
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        :class="{ checked: layoutStore.state.mode === 'code' }"
+        @click="setMode('code')"
+      >
+        编码（右侧 IDE）
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        :class="{ checked: layoutStore.state.mode === 'agent' }"
+        @click="setMode('agent')"
+      >
+        Agent（右侧 Agent 页）
+      </button>
+      <div class="sep" />
       <button type="button" role="menuitem" @click="openSettings">设置</button>
       <button type="button" role="menuitem" @click="toggleParams">
-        {{ chartStore.state.rightPanelOpen ? '收起参数面板' : '打开参数面板' }}
+        {{ layoutStore.state.rightOpen ? '收起右侧面板' : '打开参数面板' }}
       </button>
     </div>
   </div>
@@ -106,7 +138,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
   top: calc(100% + 6px);
   left: 0;
   z-index: 40;
-  min-width: 200px;
+  min-width: 220px;
   padding: 6px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -115,8 +147,9 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
   -webkit-app-region: no-drag;
 }
 
-.workspace-label {
-  padding: 6px 8px 8px;
+.workspace-label,
+.section-label {
+  padding: 6px 8px 4px;
   font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -133,6 +166,11 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
 }
 
 .dropdown button:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.dropdown button.checked {
+  color: var(--text-strong);
   background: var(--bg-hover);
 }
 

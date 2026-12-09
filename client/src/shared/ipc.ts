@@ -6,6 +6,8 @@ export const IPC = {
   readTextFile: 'fs:readText',
   writeTextFile: 'fs:writeText',
   listIndicators: 'workspace:listIndicators',
+  listStrategies: 'workspace:listStrategies',
+  listWorkspaceTree: 'workspace:listTree',
   ensureDemoIndicator: 'workspace:ensureDemo',
   getChrome: 'window:getChrome',
   windowMinimize: 'window:minimize',
@@ -99,4 +101,17 @@ export type WorkspaceResult = {
 export type IndicatorFile = {
   name: string
   path: string
+}
+
+/** Same shape as indicators; strategies live under workspace/strategies/. */
+export type StrategyFile = {
+  name: string
+  path: string
+}
+
+export type WorkspaceTreeNode = {
+  name: string
+  path: string
+  kind: 'file' | 'dir'
+  children?: WorkspaceTreeNode[]
 }

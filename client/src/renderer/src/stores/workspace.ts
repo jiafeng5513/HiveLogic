@@ -1,5 +1,11 @@
 import { computed, reactive, readonly } from 'vue'
-import type { IndicatorFile, PythonRuntimeStatus, WorkspaceResult } from '../../../shared/ipc'
+import type {
+  IndicatorFile,
+  PythonRuntimeStatus,
+  StrategyFile,
+  WorkspaceResult,
+  WorkspaceTreeNode
+} from '../../../shared/ipc'
 import { tabsStore } from './tabs'
 import { layoutsStore } from './layouts'
 import { layoutStore } from './layout'
@@ -13,8 +19,15 @@ type WorkspaceState = {
   current: WorkspaceResult | null
   recent: WorkspaceResult[]
   indicators: IndicatorFile[]
+  strategies: StrategyFile[]
+  workspaceTree: WorkspaceTreeNode[]
+  /** Open Monaco tab paths (MRU order preserved; active is activeEditorPath). */
+  editorTabs: string[]
+  /** Monaco buffer path (any workspace text file). */
+  activeEditorPath: string | null
+  /** Python indicator script used for chart recalculation. */
   activeIndicatorPath: string | null
-  /** Bumps when active .py changes on disk (external editor). */
+  /** Bumps when active editor file changes on disk (external editor). */
   activeFileEpoch: number
   pythonStatus: PythonRuntimeStatus
   pythonPort: number | null
@@ -26,6 +39,10 @@ const state = reactive<WorkspaceState>({
   current: null,
   recent: loadRecent(),
   indicators: [],
+  strategies: [],
+  workspaceTree: [],
+  editorTabs: [],
+  activeEditorPath: null,
   activeIndicatorPath: null,
   activeFileEpoch: 0,
   pythonStatus: 'stopped',
@@ -63,19 +80,45 @@ function remember(ws: WorkspaceResult): void {
   persistRecent()
 }
 
-async function refreshIndicators(): Promise<void> {
+function isUnderDir(filePath: string, dirName: string): boolean {
+  const n = normPath(filePath)
+  return n.includes(`/${dirName.toLowerCase()}/`) || n.endsWith(`/${dirName.toLowerCase()}`)
+}
+
+async function refreshWorkspaceLists(): Promise<void> {
   if (!state.current) {
     state.indicators = []
+    state.strategies = []
+    state.workspaceTree = []
+    state.editorTabs = []
     state.activeIndicatorPath = null
+    state.activeEditorPath = null
     return
   }
-  state.indicators = await window.api.listIndicators(state.current.path)
+  const root = state.current.path
+  const [indicators, strategies, tree] = await Promise.all([
+    window.api.listIndicators(root),
+    window.api.listStrategies(root),
+    window.api.listWorkspaceTree(root)
+  ])
+  state.indicators = indicators
+  state.strategies = strategies
+  state.workspaceTree = tree
+
   if (
     !state.activeIndicatorPath ||
     !state.indicators.some((item) => item.path === state.activeIndicatorPath)
   ) {
     state.activeIndicatorPath = state.indicators[0]?.path ?? null
   }
+  if (!state.activeEditorPath && state.activeIndicatorPath) {
+    openEditorFile(state.activeIndicatorPath)
+  }
+}
+
+/** @deprecated use refreshWorkspaceLists */
+async function refreshIndicators(): Promise<void> {
+  await refreshWorkspaceLists()
 }
 
 async function startIndicatorWatch(workspacePath: string): Promise<void> {
@@ -93,7 +136,7 @@ async function startIndicatorWatch(workspacePath: string): Promise<void> {
     layoutStore.appendLog(`[watch] 外部变更 ${payload.path}`)
     state.activeFileEpoch += 1
     schedulePythonRecalculate('fs-watch', 350)
-    void refreshIndicators()
+    void refreshWorkspaceLists()
   })
 }
 
@@ -101,7 +144,7 @@ async function openWorkspace(ws: WorkspaceResult): Promise<void> {
   state.current = ws
   remember(ws)
   await window.api.ensureDemoIndicator(ws.path)
-  await refreshIndicators()
+  await refreshWorkspaceLists()
   layoutsStore.bootstrapWorkspace(ws.path)
   tabsStore.bootstrapWorkspace(ws.path)
   await startIndicatorWatch(ws.path)
@@ -129,7 +172,11 @@ function closeWorkspace(): void {
   layoutsStore.clearWorkspace()
   state.current = null
   state.indicators = []
+  state.strategies = []
+  state.workspaceTree = []
+  state.editorTabs = []
   state.activeIndicatorPath = null
+  state.activeEditorPath = null
   localStorage.removeItem(LAST_KEY)
 }
 
@@ -167,8 +214,37 @@ async function restoreLast(): Promise<void> {
   }
 }
 
+function basename(path: string): string {
+  const n = path.replace(/\\/g, '/')
+  const i = n.lastIndexOf('/')
+  return i >= 0 ? n.slice(i + 1) : n
+}
+
 function setActiveIndicator(path: string): void {
   state.activeIndicatorPath = path
+  openEditorFile(path)
+}
+
+function openEditorFile(path: string): void {
+  state.activeEditorPath = path
+  if (!state.editorTabs.some((p) => normPath(p) === normPath(path))) {
+    state.editorTabs = [...state.editorTabs, path]
+  }
+  if (isUnderDir(path, 'indicators') && path.toLowerCase().endsWith('.py')) {
+    state.activeIndicatorPath = path
+  }
+}
+
+function closeEditorTab(path: string): void {
+  const next = state.editorTabs.filter((p) => normPath(p) !== normPath(path))
+  state.editorTabs = next
+  if (state.activeEditorPath && normPath(state.activeEditorPath) === normPath(path)) {
+    state.activeEditorPath = next[next.length - 1] ?? null
+  }
+}
+
+function editorTabLabel(path: string): string {
+  return basename(path)
 }
 
 function applyPythonStatus(payload: {
@@ -223,6 +299,10 @@ export const workspaceStore = {
   closeWorkspace,
   restoreLast,
   refreshIndicators,
+  refreshWorkspaceLists,
   setActiveIndicator,
+  openEditorFile,
+  closeEditorTab,
+  editorTabLabel,
   bootstrapPythonStatus
 }

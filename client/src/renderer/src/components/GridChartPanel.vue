@@ -917,7 +917,8 @@ function createGrid(): void {
       indicatorLegend: true,
       fullscreen: true,
       trading: false,
-      watchlist: true,
+      // L1: shell LeftSidebar owns watchlist; disable TC duplicate panel.
+      watchlist: false,
       timeframes: ['1m', '5m', '15m', '1h', '4h', '1d'],
       symbols: [...chartStore.state.watchlist],
       features: {

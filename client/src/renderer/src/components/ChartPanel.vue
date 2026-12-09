@@ -86,7 +86,8 @@ function createWidget(): void {
     indicatorLegend: true,
     fullscreen: true,
     trading: false,
-    watchlist: true,
+    // L1: shell LeftSidebar owns watchlist; disable TC duplicate panel.
+    watchlist: false,
     persistLayouts: {
       keyPrefix: `tcw:layout:${props.tabId}:`
     },

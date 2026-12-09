@@ -1,4 +1,5 @@
 import { computed, reactive, readonly } from 'vue'
+import { layoutStore } from './layout'
 
 export type Timeframe = '1m' | '5m' | '15m' | '1h' | '4h' | '1d'
 
@@ -14,59 +15,20 @@ type ChartState = {
   timeframe: Timeframe
   watchlist: string[]
   indicators: IndicatorSpec[]
-  rightPanelOpen: boolean
   feedStatus: 'connecting' | 'live' | 'idle' | 'error'
   lastBarTime: number | null
-  leftSize: number
-  rightSize: number
-  bottomSize: number
 }
-
-const LAYOUT_KEY = 'hivelogic.layout'
 
 const defaults: ChartState = {
   symbol: 'BTCUSDT',
   timeframe: '1h',
   watchlist: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT', 'BNBUSDT'],
   indicators: [{ id: 'ema', params: { period: 21 } }],
-  rightPanelOpen: false,
   feedStatus: 'connecting',
-  lastBarTime: null,
-  leftSize: 18,
-  rightSize: 18,
-  bottomSize: 28
+  lastBarTime: null
 }
 
-function loadLayout(): Partial<ChartState> {
-  try {
-    const raw = localStorage.getItem(LAYOUT_KEY)
-    if (!raw) return {}
-    return JSON.parse(raw) as Partial<ChartState>
-  } catch {
-    return {}
-  }
-}
-
-const saved = loadLayout()
-const state = reactive<ChartState>({
-  ...defaults,
-  leftSize: saved.leftSize ?? defaults.leftSize,
-  rightSize: saved.rightSize ?? defaults.rightSize,
-  bottomSize: saved.bottomSize ?? defaults.bottomSize,
-  rightPanelOpen: saved.rightPanelOpen ?? defaults.rightPanelOpen
-})
-
-function persistLayout(): void {
-  localStorage.setItem(
-    LAYOUT_KEY,
-    JSON.stringify({
-      leftSize: state.leftSize,
-      rightSize: state.rightSize,
-      bottomSize: state.bottomSize,
-      rightPanelOpen: state.rightPanelOpen
-    })
-  )
-}
+const state = reactive<ChartState>({ ...defaults })
 
 function setSymbol(symbol: string): void {
   state.symbol = symbol.toUpperCase()
@@ -98,9 +60,11 @@ function updateIndicatorParam(index: number, key: string, value: number): void {
   state.indicators = next
 }
 
+/** Opens/closes the right IdeDock; focuses params when opening. */
 function toggleRightPanel(): void {
-  state.rightPanelOpen = !state.rightPanelOpen
-  persistLayout()
+  const willOpen = !layoutStore.state.rightOpen
+  layoutStore.toggleRight()
+  if (willOpen) layoutStore.openParamsPanel()
 }
 
 function setFeedStatus(status: ChartState['feedStatus']): void {
@@ -111,15 +75,13 @@ function setLastBarTime(time: number | null): void {
   state.lastBarTime = time
 }
 
+/** @deprecated pane sizes live in layoutStore; kept for call-site compat. */
 function setPaneSizes(partial: {
   leftSize?: number
   rightSize?: number
   bottomSize?: number
 }): void {
-  if (partial.leftSize != null) state.leftSize = partial.leftSize
-  if (partial.rightSize != null) state.rightSize = partial.rightSize
-  if (partial.bottomSize != null) state.bottomSize = partial.bottomSize
-  persistLayout()
+  layoutStore.setPaneSizes(partial)
 }
 
 const freshnessLabel = computed(() => {

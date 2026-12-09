@@ -12,7 +12,7 @@ let suppressSave = false
 const currentPath = ref<string | null>(null)
 
 async function loadActiveFile(opts?: { quiet?: boolean }): Promise<void> {
-  const path = workspaceStore.state.activeIndicatorPath
+  const path = workspaceStore.state.activeEditorPath || workspaceStore.state.activeIndicatorPath
   if (!path || !editor) return
   try {
     const text = await window.api.readTextFile(path)
@@ -50,10 +50,15 @@ function sameScriptPath(a: string | null | undefined, b: string | null | undefin
 
 async function revealLocation(file: string | null, line: number | null): Promise<void> {
   if (!editor) return
-  if (file && !sameScriptPath(file, workspaceStore.state.activeIndicatorPath)) {
-    const match = workspaceStore.state.indicators.find((item) => sameScriptPath(item.path, file))
+  if (file && !sameScriptPath(file, workspaceStore.state.activeEditorPath)) {
+    const match =
+      workspaceStore.state.indicators.find((item) => sameScriptPath(item.path, file)) ||
+      workspaceStore.state.strategies.find((item) => sameScriptPath(item.path, file))
     if (match) {
-      workspaceStore.setActiveIndicator(match.path)
+      workspaceStore.openEditorFile(match.path)
+      await loadActiveFile()
+    } else {
+      workspaceStore.openEditorFile(file)
       await loadActiveFile()
     }
   }
@@ -93,7 +98,7 @@ onMounted(async () => {
 })
 
 watch(
-  () => workspaceStore.state.activeIndicatorPath,
+  () => workspaceStore.state.activeEditorPath,
   () => {
     void loadActiveFile()
   }
