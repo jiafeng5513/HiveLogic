@@ -66,7 +66,9 @@ function createWidget(): void {
     theme: 'dark',
     locale: 'zh',
     adapter: new BinanceAdapter(),
-    historyLimit: 500,
+    // H1: page size only (Binance ≤1000/request). Long lookback pages via loadMoreHistory.
+    historyLimit: 1000,
+    historyPageSize: 1000,
     toolbar: true,
     drawingTools: true,
     statusBar: true,
@@ -97,7 +99,9 @@ function createWidget(): void {
       bracketOrders: false,
       depthLadder: false,
       tape: false,
-      'toolbar.trade': false
+      'toolbar.trade': false,
+      // Show indicator params in the chip label; hide live plot prices.
+      'indicatorLegend.values': false
     },
     onSymbolChange: (symbol) => {
       syncingFromWidget = true

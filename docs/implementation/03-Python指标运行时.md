@@ -1,22 +1,24 @@
 # Python 指标运行时开发计划
 
-日期：2026-12-08（Asia/Shanghai）  
+日期：2026-12-09（Asia/Shanghai）  
 依据：[01-重启.md](./01-重启.md) §2–§3、§6、§9；进度汇总见 [02-总体规划.md](./02-总体规划.md)。
 
 本文把「图表只负责画、Python 只负责算」落实为可执行的架构、契约、分期与验收标准。产品边界变更仍以重启文档为准。
+
+**进度：** P1 / H1 / P2 已于 2026-12-09 **完成并肉眼验收**；P3（embedded）与 H2（本地 OHLC）后置。
 
 ---
 
 ## 1. 目标与验收
 
-**验收句：** 在工作区里改 Python 指标脚本，图上立刻看到对齐的线。
+**验收句：** 在工作区里改 Python 指标脚本，图上立刻看到对齐的线。 — **已达成**。
 
-P1 最小成功标准：
+P1 最小成功标准（均已勾）：
 
-- Electron 能启动并看护独立 Python 进程；状态栏显示运行中 / 已停止。
-- `workspace/indicators/` 下至少一个样例（如 SMA / Vegas）经进程计算后画上 TradeCanvas。
-- 拖图、缩放、回看 **不** 触发 Python 重算。
-- Monaco 保存后触发重算；脚本异常能回到日志（最好带文件与行号）。
+- [x] Electron 能启动并看护独立 Python 进程；状态栏显示运行中 / 已停止。
+- [x] `workspace/indicators/` 下样例（demo / Vegas）经进程计算后画上 TradeCanvas。
+- [x] 拖图、缩放、回看 **不** 触发 Python 重算。
+- [x] Monaco 保存后触发重算；脚本异常回日志并可跳到行号。
 
 ---
 
@@ -89,6 +91,7 @@ META = {
     "id": "demo_sma",
     "name": "Demo SMA",
     "placement": "overlay",  # overlay | panel
+    "lookback": 20,  # H1 可选地板；effective = max(lookback, max(int inputs))
     "inputs": {
         "length": {"default": 20, "kind": "int", "min": 1}
     },
@@ -104,11 +107,14 @@ def calculate(bars, inputs):
     return {"sma": [...]}
 ```
 
+**lookback（H1）：** `effective = max(META.lookback?, max(合并后 int 型 inputs))`。编排层在 `calculate` 前 `POST /v1/meta` 取 lookback，再 `loadMoreHistory` 分页凑齐；仍不足则日志 + 图例「历史不足 have/needed」。`historyLimit` / `historyPageSize` 只表示分页窗口。
+
 进程侧职责：
 
 - 加载 / reload 模块，校验 `META` 与 `calculate`
+- 暴露 `/v1/meta`（只读 META + lookback，不计入 calculateCount）
 - 调用计算，将异常映射为「文件 + 行号 + 消息」
-- （可选，P2）支持 `update(bars, inputs, prev, from_index)` 做末段增量
+- （P2 已落地）支持可选 `update(bars, inputs, prev, from_index)` 做末段增量；无则回退全量 `calculate`
 
 **对齐规则：** 序列按下标与传入的 `bars` 对齐，并以 **bar time** 作为缓存失效与补史后的对齐键；禁止只靠「假定下标永不变」。
 
@@ -121,7 +127,7 @@ def calculate(bars, inputs):
 | 首次挂上指标 | 从图表抽出当前 `bars` → 全量 `calculate` → 写缓存 → 适配器上图 |
 | 改参数 / 保存脚本 / 外部改文件 | reload → 用**当前图上** bars 全量重算 → `replaceIndicator`（同 id，尽量保留窗格与样式） |
 | 向前补更早历史 | 图表侧 bars 变长后，缓存作废或按新 time 范围全量重算（递归类指标通常必须整段） |
-| 新 tick / 当前 K 更新 | 编排层带上更新后的 bars（或末段）；P1 可全量或只重算末段；P2 优先 `update` + 帧内节流 |
+| 新 tick / 当前 K 更新 | 编排层带更新后的 bars；优先脚本 `update` + data-update 帧内节流；否则全量 `calculate` |
 | 拖图、缩放、切 Tab 回看 | **禁止** 调 Python；也 **禁止** 为此再拉行情 |
 
 缓存键建议：
@@ -154,42 +160,66 @@ def calculate(bars, inputs):
 - 编排层负责：从 ChartWidget / DataSeries 取出 bars → 请求 Python → 写入缓存 → 触发 `replaceIndicator`（或等价刷新）。
 - 新结果到达时用 `chart.replaceIndicator`（或等价 API）替换同 id 实例。
 - 主图 / 副图、线颜色等优先来自脚本 `META`；不足时用适配器默认值。
-- 右侧参数面板（P1 后半或 P2）：读 `META.inputs`，变更后触发重算。
+- 图例齿轮设置对话框：`META.inputs` → TC `descriptor.inputs`；确认后 `indicatorChange(params)` → 编排层带新 inputs 调 Python 重算（已接通并验收）。
+- 右侧参数面板：`ParamsPanel` 读活实例同一套 `META.inputs`；入口在左上角品牌菜单「打开参数面板」（已接通并验收）。
 
 ---
 
 ## 9. 分期
 
-### P1 — 最小闭环（基本打通，待细节打磨）
+### P1 — 最小闭环 — **完成并验收（2026-12-09）**
 
-1. ~~SDK 空包 + 进程 `ping` / health；状态栏「Python 运行中」。~~ **已完成**
-2. ~~Electron 主进程 spawn、崩溃重启策略（简单即可）、端口约定。~~ **已完成**
-3. ~~编排层：从当前图抽出 `bars` → 固定样例 `workspace/indicators/demo.py` 全量计算 → TS 适配器上图。~~ **已完成**（见 §12）
-4. ~~Monaco 保存 → 请求重算；失败写入底部日志。~~ **已完成**（基础路径）
-5. ~~断言：拖图不打到 Python。~~ **已完成**（bars 指纹去重；补史走 `historyLoad` 才重算）
+1. ~~SDK 空包 + 进程 `ping` / health；状态栏「Python 运行中」。~~  
+2. ~~Electron 主进程 spawn、崩溃重启策略、端口约定。~~  
+3. ~~编排层：抽 `bars` → demo/Vegas 计算 → TS 桥接上图。~~（见 §12）  
+4. ~~Monaco 保存 → 重算；失败写日志并可跳行。~~  
+5. ~~拖图不打到 Python。~~（指纹去重；补史走 `historyLoad`）  
+6. ~~收尾：去 canary；图例/replaceIndicator 体验；Vegas 样例。~~
 
-**明日起可打磨的细节（仍属 P1 收尾 / 切入 P2）：**
+### H1 — lookback 驱动补史 — **完成并验收（2026-12-09）**
 
-- 去掉或可选化对照用内置 EMA canary
-- 参数面板读 `META.inputs` 并驱动重算
-- 报错跳转到 Monaco 行号
-- 末棒增量 `update` + 帧内节流（少打全量 Python）
-- `replaceIndicator` 后样式 / 图例体验再压一遍
-- 第二个真样例（如 Vegas）做肉眼与数值对照
+对齐 TradingView：按**可见区 + 指标暖机**向 datafeed 要够多的 bars（`countBack` 思路），再计算；用户左拖只是补史的一种触发，不是唯一触发。
 
-### P2 — 热更新与增量
+**目标模型：**
 
-1. `fs.watch` 外部改文件与编辑器保存走同一重算路径。
-2. 末棒 `update` + 帧内节流；补史失效策略打磨。
-3. 参数面板绑定 `META.inputs`。
-4. 报错定位到 Monaco 行号；`replaceIndicator` 保留窗格体验。
-5. 再补一个「真」样例（如 Vegas），用于肉眼与数值验收。
+```text
+META / inputs → lookback N
+      ↓
+图表数据层（TC + Adapter；将来可插 H2 本地库）
+      ↓  bars.length ≥ N + 缓冲  或  明确 noData
+编排层 → Python calculate → 序列缓存 → 桥接上图
+缺史时：图例/状态提示，禁止整段 None 却无反馈
+```
+
+**交付与验收：**
+
+1. ~~契约：`META.lookback` + `max(合并 int inputs)`；`resolve_lookback` / `/v1/meta`。~~  
+2. ~~编排：`pythonReadMeta` → `ensureLookbackBars` → `calculate`。~~  
+3. ~~`historyLimit` / `historyPageSize` 仅作分页窗口（1000）。~~  
+4. ~~UX：日志 + 图例「历史不足 have/needed」。~~  
+5. ~~冷启动 Vegas 576/676；周期 >1000 多页补史或到顶提示；拖图不无故打 Python。~~ **均已肉眼确认**
+
+**明确不在 H1：** Python 直连交易所；本地 OHLC 落库（→ H2）。
+
+### P2 — 热更新与增量 — **完成并验收（2026-12-09）**
+
+1. ~~`fs.watch` 外部改文件与编辑器保存同一重算路径。~~（主进程 watch + 自写忽略）  
+2. ~~末棒 `update` + data-update 帧内节流；桥接局部 `update`。~~  
+3. ~~参数：齿轮 + 右侧面板均绑 `META.inputs` 并触发重绘。~~  
+4. ~~报错定位 Monaco；`replaceIndicator` 保留窗格。~~  
+5. ~~样例 demo / Vegas（含可选 `update`）。~~
 
 ### P3 — 打包运行时
 
 1. 随安装包提供 embedded 解释器与锁死依赖。
 2. 看护、升级与（macOS）签名公证。
 3. 外置解释器选择器仍可更后。
+
+### H2 — 本地 OHLC 缓存 / 行情中台（后置）
+
+- Adapter（或薄中台）按 `symbol × timeframe` 先读本地再打交易所；多图格共用同一份历史。  
+- 加速、少限流、研究/回放预备；**输入契约不变**：编排层仍从「图表侧已加载 bars」推给 Python。  
+- **不**替代 H1：本地不够时仍走同一套 lookback → 补史。
 
 ### 明确不做（本计划范围内）
 
@@ -198,7 +228,7 @@ def calculate(bars, inputs):
 - 在适配器热路径里同步调用 Python
 - 用 Python 重写 TC 已有内置指标
 - 指标进程为画线直连交易所或维护第二套 K 线缓存（与图表分叉）
-- 把「本地行情中台 / 落库」绑进 P1 指标闭环的输入路径
+- 把「本地行情中台 / 落库」绑进 P1/H1 指标闭环的唯一输入路径
 
 ---
 
@@ -210,7 +240,8 @@ def calculate(bars, inputs):
 | 只用数组下标对齐 | 以 bar time 为键；补史后校验 |
 | Python 再订一份行情 | 禁止；bars 只来自图表编排层推送 |
 | Python / TC 各算一套均线 | 共用逻辑用 Python；展示用 TC 内置时不要混比 |
-| 第一版范围膨胀到策略/AI / 行情中台 | 慢通道与落库后置；P1 只画线 |
+| 第一版范围膨胀到策略/AI / 行情中台 | 慢通道与落库后置；画线先 H1，落库归 H2 |
+| 用更大 `historyLimit` 冒充 lookback | 禁止当作终态；H1 必须把需求与分页窗口解耦 |
 | 进程挂掉用户无感 | 状态栏 + 日志；图表降级为无该脚本线 |
 
 ---
@@ -228,7 +259,7 @@ def calculate(bars, inputs):
 
 ## 12. 2026-12-08 联调关键修复（P1 画线闭环）
 
-当日把「能算」推进到「能稳定画线」，并修掉拖图闪空与历史方向不延伸。关键点如下，便于明日打磨时对照。
+当日把「能算」推进到「能稳定画线」，并修掉拖图闪空与历史方向不延伸。关键点如下（历史记录；P1/H1/P2 已于 2026-12-09 验收关闭）。
 
 ### 12.1 环境与宿主
 
@@ -261,10 +292,11 @@ def calculate(bars, inputs):
 | 触发 | 是否打 Python | 实现要点 |
 | --- | --- | --- |
 | 拖图 / 缩放 / 同 bars 的重复 `dataUpdate` | **否** | `barsFingerprint(length, first.time, last.time, last.close, volume)`；相同则直接 return |
-| 向前补更早历史 | **是** | TC `prependBars` **不发** `dataUpdate`，只发 `historyLoad`；`GridChartPanel` 监听 `historyLoad`（`state==='loaded' && count>0`）→ `schedulePythonRecalculate('history-load')` |
+| 向前补更早历史 | **是** | TC `prependBars` **不发** `dataUpdate`，只发 `historyLoad`；`GridChartPanel` 监听 `historyLoad`（读 `ev.payload`，`state==='loaded' && count>0`）→ `schedulePythonRecalculate('history-load')` |
 | 保存脚本 / 切脚本 / 品种周期变更 | **是** | 既有 force 原因集合 |
+| 冷启动 / 参数 lookback 大于已有 K 线 | **是** | **H1：** `/v1/meta` → effective lookback → `loadMoreHistory` 分页；不足则图例「历史不足」 |
 
-**教训：** 补史与「盘中 dataUpdate」不是同一事件；P1 验收「拖图不重算」时，必须把「向左加载历史后的重算」单独接上，否则黄线停在初始 `historyLimit`（当前 500）左端。
+**教训：** 补史与「盘中 dataUpdate」不是同一事件。Vegas 长周期曾因默认窗口 < lookback 静默空白；H1 把需求与分页窗口解耦（见 §9 · H1）。
 
 ### 12.5 对齐规则（引擎重算时）
 
@@ -274,7 +306,7 @@ def calculate(bars, inputs):
 2. 否则按 **归一化 bar time** 映射  
 3. 仍无命中 → 本地 SMA 兜底（仅诊断 / 保底可见）
 
-`update()` 走同一套全量映射（P1 安全；P2 再做真增量）。
+桥接 `update()`：对齐时从 `from` 局部重写；不对齐则全量 `calculate`。Python 侧可选脚本 `update`（P2 已通）。
 
 ### 12.6 关键代码位置
 
@@ -288,13 +320,17 @@ def calculate(bars, inputs):
 | `workspace/indicators/demo.py` | P1 样例 SMA |
 | `python/hivelogic/` | SDK + FastAPI server |
 
-### 12.7 当前验收快照（2026-12-08 晚）
+### 12.7 验收快照（2026-12-09 用户确认）
 
 - [x] Python 进程可启动；状态栏运行中  
-- [x] `demo_sma` 黄线与内置 EMA 蓝线同时可见  
-- [x] 拖图 / 缩放黄线不消失，且不无故增加 `calculateCount`  
-- [x] 向历史方向拖动并加载更多 K 线后，黄线随 `history-load` 向左延伸  
-- [ ] 参数面板 / 去 canary / 报错跳转 / Vegas 样例 — **明日细节**
+- [x] demo / Vegas 上图；冷启动 576/676 可用（H1）  
+- [x] 拖图 / 缩放不无故打 Python；补史走 `historyLoad`  
+- [x] 报错跳 Monaco；日志行可点  
+- [x] `fs.watch` 外部改文件自动重算  
+- [x] 周期调到 >1000：多页补史或「历史不足」提示  
+- [x] 齿轮 / 右侧参数面板改参触发重绘  
+- [x] 脚本 `update` + data-update 帧节流  
+- [ ] P3 embedded / H2 本地 OHLC — **后置**
 
 ---
 
@@ -305,3 +341,7 @@ def calculate(bars, inputs):
 - 2026-12-08：补充 bars 所有权与推送契约；明确图表侧为唯一行情真相源，Python 不另拉 K 线；区分「行情中台」与指标输入路径。
 - 2026-12-08：P1 开始落地——`python/hivelogic` SDK + server、Electron spawn/IPC、编排推 bars、桥接指标上图、Monaco 保存重算。
 - 2026-12-08（晚）：联调修复写入 §12——IPv4/TDZ、实例级桥接与强制重算、活实例/幽灵 setup、指纹去重与 `historyLoad` 补史；P1 画线闭环基本打通，细节待续。
+- 2026-12-09：Vegas 长周期暴露「默认窗口 < lookback」；权宜抬高 `historyLimit` 并粗补史。新增分期 **H1**（lookback 驱动补史，对齐 TV）与后置 **H2**（本地 OHLC）；见 §9 · H1，总体规划里程碑同步。
+- 2026-12-09（H1 骨架）：`META.lookback`、`resolve_lookback`、`POST /v1/meta`、IPC `pythonReadMeta`、编排 ensure 分页、图例「历史不足」；Vegas/demo 声明 lookback。
+- 2026-12-09（P1 收尾 + P2）：移除 canary；诊断 reveal Monaco + 可点日志；`fs.watch` 指标目录；脚本 `update` + data-update 帧节流；右侧 ParamsPanel 绑活实例 META.inputs。
+- 2026-12-09（验收关闭）：用户确认 Monaco 跳行、fs.watch、>1000 补史、拖图不重算、参数面板均通过；P1/H1/P2 标为完成并验收。

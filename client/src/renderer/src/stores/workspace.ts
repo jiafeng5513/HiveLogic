@@ -3,6 +3,7 @@ import type { IndicatorFile, PythonRuntimeStatus, WorkspaceResult } from '../../
 import { tabsStore } from './tabs'
 import { layoutsStore } from './layouts'
 import { layoutStore } from './layout'
+import { schedulePythonRecalculate } from '../python/orchestrator'
 
 const RECENT_KEY = 'hivelogic.recentWorkspaces'
 const LAST_KEY = 'hivelogic.lastWorkspace'
@@ -13,6 +14,8 @@ type WorkspaceState = {
   recent: WorkspaceResult[]
   indicators: IndicatorFile[]
   activeIndicatorPath: string | null
+  /** Bumps when active .py changes on disk (external editor). */
+  activeFileEpoch: number
   pythonStatus: PythonRuntimeStatus
   pythonPort: number | null
   pythonLastError: string | null
@@ -24,6 +27,7 @@ const state = reactive<WorkspaceState>({
   recent: loadRecent(),
   indicators: [],
   activeIndicatorPath: null,
+  activeFileEpoch: 0,
   pythonStatus: 'stopped',
   pythonPort: null,
   pythonLastError: null,
@@ -31,7 +35,12 @@ const state = reactive<WorkspaceState>({
 })
 
 let unsubscribePython: (() => void) | null = null
+let unsubscribeIndicatorWatch: (() => void) | null = null
 let pythonBootstrapped = false
+
+function normPath(p: string): string {
+  return p.replace(/\\/g, '/').toLowerCase()
+}
 
 function loadRecent(): WorkspaceResult[] {
   try {
@@ -69,6 +78,25 @@ async function refreshIndicators(): Promise<void> {
   }
 }
 
+async function startIndicatorWatch(workspacePath: string): Promise<void> {
+  unsubscribeIndicatorWatch?.()
+  unsubscribeIndicatorWatch = null
+  try {
+    await window.api.watchIndicators(workspacePath)
+  } catch (error) {
+    layoutStore.appendLog(`[watch] 启动失败: ${String(error)}`)
+    return
+  }
+  unsubscribeIndicatorWatch = window.api.onIndicatorFileChanged((payload) => {
+    const active = state.activeIndicatorPath
+    if (!active || normPath(active) !== normPath(payload.path)) return
+    layoutStore.appendLog(`[watch] 外部变更 ${payload.path}`)
+    state.activeFileEpoch += 1
+    schedulePythonRecalculate('fs-watch', 350)
+    void refreshIndicators()
+  })
+}
+
 async function openWorkspace(ws: WorkspaceResult): Promise<void> {
   state.current = ws
   remember(ws)
@@ -76,6 +104,7 @@ async function openWorkspace(ws: WorkspaceResult): Promise<void> {
   await refreshIndicators()
   layoutsStore.bootstrapWorkspace(ws.path)
   tabsStore.bootstrapWorkspace(ws.path)
+  await startIndicatorWatch(ws.path)
 }
 
 async function pickOpen(): Promise<boolean> {
@@ -93,6 +122,9 @@ async function pickCreate(): Promise<boolean> {
 }
 
 function closeWorkspace(): void {
+  unsubscribeIndicatorWatch?.()
+  unsubscribeIndicatorWatch = null
+  void window.api.unwatchIndicators().catch(() => undefined)
   tabsStore.clearWorkspaceSession()
   layoutsStore.clearWorkspace()
   state.current = null

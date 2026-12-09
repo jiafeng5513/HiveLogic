@@ -11,7 +11,12 @@ from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
 from hivelogic import __version__
-from hivelogic.runtime import get_calculate_count, reset_calculate_count, run_calculate
+from hivelogic.runtime import (
+    get_calculate_count,
+    reset_calculate_count,
+    run_calculate,
+    run_read_meta,
+)
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = int(os.environ.get("HIVELOGIC_PYTHON_PORT", "18765"))
@@ -23,6 +28,14 @@ class CalculateRequest(BaseModel):
     requestId: str
     scriptPath: str
     bars: list[dict[str, Any]] = Field(default_factory=list)
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    forceReload: bool = True
+    fromIndex: int | None = None
+    prevSeries: dict[str, list[Any]] | None = None
+
+
+class MetaRequest(BaseModel):
+    scriptPath: str
     inputs: dict[str, Any] = Field(default_factory=dict)
     forceReload: bool = True
 
@@ -53,6 +66,16 @@ def stats_reset() -> dict[str, int]:
     return {"calculateCount": get_calculate_count()}
 
 
+@app.post("/v1/meta")
+def meta(body: MetaRequest) -> dict[str, Any]:
+    """Load META + effective lookback without running calculate (H1)."""
+    return run_read_meta(
+        script_path=body.scriptPath,
+        inputs=body.inputs,
+        force_reload=body.forceReload,
+    )
+
+
 @app.post("/v1/calculate")
 def calculate(body: CalculateRequest) -> dict[str, Any]:
     result = run_calculate(
@@ -61,6 +84,8 @@ def calculate(body: CalculateRequest) -> dict[str, Any]:
         bars=body.bars,
         inputs=body.inputs,
         force_reload=body.forceReload,
+        from_index=body.fromIndex,
+        prev_series=body.prevSeries,
     )
     payload = result.to_dict()
     payload["calculateCount"] = get_calculate_count()

@@ -16,8 +16,12 @@ export const IPC = {
   pythonStart: 'python:start',
   pythonStop: 'python:stop',
   pythonCalculate: 'python:calculate',
+  pythonReadMeta: 'python:readMeta',
   pythonGetStats: 'python:getStats',
-  pythonStatusEvent: 'python:status'
+  pythonStatusEvent: 'python:status',
+  watchIndicators: 'workspace:watchIndicators',
+  unwatchIndicators: 'workspace:unwatchIndicators',
+  indicatorFileChanged: 'workspace:indicatorFileChanged'
 } as const
 
 export type PythonRuntimeStatus = 'stopped' | 'starting' | 'running' | 'error'
@@ -45,6 +49,9 @@ export type PythonCalculateRequest = {
   bars: PythonOhlcBar[]
   inputs?: Record<string, unknown>
   forceReload?: boolean
+  /** When set with prevSeries, runtime prefers script `update(...)` if present. */
+  fromIndex?: number
+  prevSeries?: Record<string, Array<number | null>>
 }
 
 export type PythonCalculateResponse = {
@@ -53,6 +60,24 @@ export type PythonCalculateResponse = {
   series: Record<string, Array<number | null>>
   diagnostics: { message: string; file?: string | null; line?: number | null } | null
   calculateCount?: number
+}
+
+export type PythonReadMetaRequest = {
+  scriptPath: string
+  inputs?: Record<string, unknown>
+  forceReload?: boolean
+}
+
+export type PythonReadMetaResponse = {
+  meta: Record<string, unknown>
+  inputs: Record<string, unknown>
+  lookback: number
+  diagnostics: { message: string; file?: string | null; line?: number | null } | null
+}
+
+export type IndicatorFileChangedPayload = {
+  path: string
+  event: string
 }
 
 export type WindowChrome = {

@@ -4,7 +4,13 @@ import { tabsStore } from '../stores/tabs'
 import { workspaceStore } from '../stores/workspace'
 import { chartHosts } from '../stores/chartHosts'
 import { bridgeFromCache, type PythonBridgeIndicator } from './bridgeIndicator'
-import { setSeriesCache, type CachedSeries } from './seriesCache'
+import { patchPythonLegendLabels } from './legendLabel'
+import {
+  getSeriesCache,
+  normalizeBarTime,
+  setSeriesCache,
+  type CachedSeries
+} from './seriesCache'
 
 let requestSeq = 0
 let runGeneration = 0
@@ -12,10 +18,14 @@ let inFlight: Promise<void> | null = null
 let emptyBarsRetries = 0
 let softRetries = 0
 let scheduleTimer: number | undefined
+let scheduleRaf: number | undefined
+let pendingScheduleReason: string | null = null
 /** One live bridge plugin per chart+scriptId so setSeries mutates the active instance. */
 const livePlugins = new WeakMap<Chart, Map<string, PythonBridgeIndicator>>()
-/** Last bar fingerprint we sent to Python per chart — skip recalc on pan/zoom / duplicate dataUpdate. */
+/** Last bar+inputs fingerprint we sent to Python per chart — skip recalc on pan/zoom / duplicate dataUpdate. */
 const barFingerprints = new WeakMap<Chart, string>()
+/** scriptPath → META.id after a successful calculate. */
+const scriptIdByPath = new Map<string, string>()
 
 function nextRequestId(): string {
   requestSeq += 1
@@ -56,11 +66,80 @@ function firstPlotKey(meta: Record<string, unknown>, series: Record<string, unkn
   return keys[0] || 'sma'
 }
 
+function styleFromMeta(meta: Record<string, unknown>): {
+  colors: string[]
+  lineWidths: number[]
+  opacity: number
+} {
+  const style =
+    meta.style && typeof meta.style === 'object' && !Array.isArray(meta.style)
+      ? (meta.style as Record<string, unknown>)
+      : {}
+  const colors = Array.isArray(style.colors)
+    ? style.colors.filter((c): c is string => typeof c === 'string')
+    : ['#f0c14a', '#4fc3f7', '#ab47bc']
+  const lineWidths = Array.isArray(style.lineWidths)
+    ? style.lineWidths.filter((w): w is number => typeof w === 'number' && Number.isFinite(w))
+    : [1.5, 1, 1, 1, 1]
+  const opacity =
+    typeof style.opacity === 'number' && Number.isFinite(style.opacity) ? style.opacity : 1
+  return { colors, lineWidths, opacity }
+}
+
 function barsFingerprint(data: OHLCBar[]): string {
   if (!data.length) return '0'
   const first = data[0]
   const last = data[data.length - 1]
   return `${data.length}:${first.time}:${last.time}:${last.close}:${last.volume ?? 0}`
+}
+
+function stemScriptId(scriptPath: string): string {
+  const base = scriptPath.split(/[/\\]/).pop() || 'indicator'
+  return base.replace(/\.py$/i, '')
+}
+
+function sanitizeInputs(params: Record<string, unknown> | undefined | null): Record<string, unknown> {
+  if (!params) return {}
+  const out: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(params)) {
+    if (key === '_rev') continue
+    if (typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean') {
+      out[key] = value
+    }
+  }
+  return out
+}
+
+/** Read current gear-dialog params for a Python indicator instance on this chart. */
+function collectInputs(chart: Chart, scriptPath: string): Record<string, unknown> {
+  const candidates = [
+    scriptIdByPath.get(scriptPath),
+    stemScriptId(scriptPath),
+    ...Array.from(livePlugins.get(chart)?.keys() ?? [])
+  ].filter((id): id is string => Boolean(id))
+
+  const seen = new Set<string>()
+  for (const scriptId of candidates) {
+    if (seen.has(scriptId)) continue
+    seen.add(scriptId)
+    const instanceId = listLiveInstances(chart, scriptId)[0]
+    if (!instanceId) continue
+    try {
+      const cfg = chart.getIndicatorConfig(instanceId)
+      if (cfg?.id === scriptId || cfg?.id) {
+        const inputs = sanitizeInputs(cfg?.params as Record<string, unknown>)
+        if (Object.keys(inputs).length) return inputs
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return {}
+}
+
+function inputsFingerprint(inputs: Record<string, unknown>): string {
+  const keys = Object.keys(inputs).sort()
+  return keys.map((k) => `${k}=${String(inputs[k])}`).join('&')
 }
 
 /**
@@ -109,12 +188,16 @@ function dropUnrestoredGhosts(chart: Chart, pluginId: string): void {
   anyChart.unrestoredIndicators = list.filter((item) => item?.id !== pluginId)
 }
 
-function paintInstance(chart: Chart, instanceId: string): void {
+function paintInstance(
+  chart: Chart,
+  instanceId: string,
+  style: { colors: string[]; lineWidths: number[]; opacity: number }
+): void {
   try {
     chart.updateIndicatorStyle(instanceId, {
-      colors: ['#f0c14a'],
-      lineWidths: [2],
-      opacity: 1
+      colors: style.colors,
+      lineWidths: style.lineWidths,
+      opacity: style.opacity
     })
   } catch {
     // ignore
@@ -123,22 +206,6 @@ function paintInstance(chart: Chart, instanceId: string): void {
     chart.setIndicatorVisible(instanceId, true)
   } catch {
     // ignore
-  }
-}
-
-function ensureCanaryEma(chart: Chart): void {
-  try {
-    const live = listLiveInstances(chart, 'ema')
-    if (live.length > 0) return
-    const id = chart.addIndicator('ema' as never, { period: 20 } as never)
-    if (id) {
-      chart.updateIndicatorStyle(id, { colors: ['#3794ff'], lineWidths: [1] })
-      layoutStore.appendLog(`[python] 对照线: 已添加内置 EMA(20) #${id}`)
-    } else {
-      layoutStore.appendLog('[python] 对照线: addIndicator(ema) 返回 null')
-    }
-  } catch (error) {
-    layoutStore.appendLog(`[python] 对照线失败: ${String(error)}`)
   }
 }
 
@@ -154,6 +221,64 @@ function engineBars(chart: Chart): OHLCBar[] {
     // fall through
   }
   return chart.getData()
+}
+
+/** Extra bars past lookback so long EMAs have a short visible segment after warm-up. */
+const LOOKBACK_VISIBLE_BUFFER = 80
+/** Cap pages per ensure (Binance ≤1000/page). */
+const LOOKBACK_MAX_PAGES = 20
+
+type HistoryShortfall = { needed: number; have: number }
+
+/**
+ * Page older history until bars ≥ lookback + buffer, or the feed reports no more.
+ * H1: demand comes from META.lookback / inputs — not from user zoom.
+ */
+async function ensureLookbackBars(
+  chart: Chart,
+  needed: number
+): Promise<{ length: number; shortfall: HistoryShortfall | null; pages: number }> {
+  const have0 = chart.getData().length
+  if (needed <= 0) return { length: have0, shortfall: null, pages: 0 }
+
+  const target = needed + LOOKBACK_VISIBLE_BUFFER
+  const anyChart = chart as Chart & {
+    loadMoreHistory?: () => Promise<number>
+    hasMoreHistory?: () => boolean
+    isLoadingHistory?: () => boolean
+  }
+  if (typeof anyChart.loadMoreHistory !== 'function') {
+    const have = chart.getData().length
+    return {
+      length: have,
+      shortfall: have < needed ? { needed, have } : null,
+      pages: 0
+    }
+  }
+
+  let pages = 0
+  while (chart.getData().length < target && pages < LOOKBACK_MAX_PAGES) {
+    try {
+      if (typeof anyChart.hasMoreHistory === 'function' && !anyChart.hasMoreHistory()) break
+      if (typeof anyChart.isLoadingHistory === 'function' && anyChart.isLoadingHistory()) {
+        await new Promise((r) => window.setTimeout(r, 120))
+        continue
+      }
+      const added = await anyChart.loadMoreHistory()
+      pages += 1
+      if (!added || added <= 0) break
+    } catch (error) {
+      layoutStore.appendLog(`[python] 补史失败: ${String(error)}`)
+      break
+    }
+  }
+
+  const have = chart.getData().length
+  return {
+    length: have,
+    shortfall: have < needed ? { needed, have } : null,
+    pages
+  }
 }
 
 /** Ask the engine to recompute with the bars it uses for indicators (not a one-off getData snapshot). */
@@ -194,21 +319,24 @@ function countPlotHits(
   return { nonNull, sample, seriesLen: series.length, keys: keys || '(empty-rows)' }
 }
 
-function applyToChart(chart: Chart, cached: CachedSeries, plotKey: string): string | null {
+function applyToChart(
+  chart: Chart,
+  cached: CachedSeries,
+  plotKey: string,
+  historyShortfall: HistoryShortfall | null = null
+): string | null {
   const pluginId = cached.scriptId
+  const style = styleFromMeta(cached.meta)
   let byScript = livePlugins.get(chart)
   if (!byScript) {
     byScript = new Map()
     livePlugins.set(chart, byScript)
   }
 
-  let plugin = byScript.get(pluginId)
-  if (!plugin) {
-    plugin = bridgeFromCache(cached, plotKey)
-    byScript.set(pluginId, plugin)
-  } else {
-    plugin.setSeries(cached.barTimes, cached.series[plotKey] ?? [])
-  }
+  // Always rebuild from META so shortName / plots / fills stay in sync with the script.
+  const plugin = bridgeFromCache(cached)
+  plugin.historyShortfall = historyShortfall
+  byScript.set(pluginId, plugin)
 
   try {
     chart.registerIndicator(plugin)
@@ -218,7 +346,6 @@ function applyToChart(chart: Chart, cached: CachedSeries, plotKey: string): stri
   }
 
   dropUnrestoredGhosts(chart, pluginId)
-  ensureCanaryEma(chart)
 
   // Keep a single live instance: update in place (no remove+readd — that races with layout ghosts / pan).
   const existing = listLiveInstances(chart, pluginId)
@@ -239,9 +366,20 @@ function applyToChart(chart: Chart, cached: CachedSeries, plotKey: string): stri
       } catch {
         // first generations may not need replace
       }
-      chart.updateIndicator(instanceId, { _rev: plugin.getRevision() })
+      // Preserve gear-dialog params; only bump _rev to force a redraw with new series.
+      const prev = sanitizeInputs(
+        chart.getIndicatorConfig(instanceId)?.params as Record<string, unknown>
+      )
+      chart.updateIndicator(instanceId, {
+        ...plugin.descriptor.defaultConfig,
+        ...prev,
+        _rev: plugin.getRevision()
+      } as never)
     } else {
-      instanceId = chart.addIndicator(pluginId as never, { _rev: plugin.getRevision() } as never)
+      instanceId = chart.addIndicator(pluginId as never, {
+        ...plugin.descriptor.defaultConfig,
+        _rev: plugin.getRevision()
+      } as never)
     }
   } catch (error) {
     layoutStore.appendLog(`上图失败: ${String(error)}`)
@@ -256,13 +394,26 @@ function applyToChart(chart: Chart, cached: CachedSeries, plotKey: string): stri
   }
 
   forceRecalculate(chart)
-  paintInstance(chart, instanceId)
+  paintInstance(chart, instanceId, style)
+  // TC caps chip numbers at 3 — rewrite legend name with the full input list.
+  try {
+    const root = (chart as unknown as { container?: HTMLElement }).container
+    const host =
+      root ??
+      (typeof document !== 'undefined'
+        ? document.querySelector('.tcw-ind-legend')?.parentElement
+        : null)
+    if (host) patchPythonLegendLabels(host, chart, byScript)
+  } catch {
+    // ignore
+  }
 
   try {
     const bars = engineBars(chart)
     const out = chart.getIndicatorOutput(instanceId)
     const got = countPlotHits(out, plotKey)
     const cachedLen = cached.series[plotKey]?.filter((v) => typeof v === 'number').length ?? 0
+    const plotCount = Object.keys(cached.series).length
     const liveIds = listLiveInstances(chart, pluginId).join(',')
     const setupIds = (chart.getIndicatorSetup?.() ?? []).map((s) => `${s.id}:${s.instanceId}`).join(',')
     const diag = plugin.lastDiag
@@ -278,8 +429,8 @@ function applyToChart(chart: Chart, cached: CachedSeries, plotKey: string): stri
       )
     } else {
       layoutStore.appendLog(
-        `[python] 输出确认 ${pluginId}.${plotKey} · pts≥${got.nonNull} · last=${got.sample}` +
-          ` · path=${diag.path} · #${instanceId} · live=[${liveIds}]`
+        `[python] 输出确认 ${pluginId} · plots=${plotCount} · ${plotKey} pts≥${got.nonNull}` +
+          ` · last=${got.sample} · path=${diag.path} · #${instanceId} · live=[${liveIds}]`
       )
     }
   } catch (error) {
@@ -298,13 +449,58 @@ function scheduleSoftRetry(reason: string, generation: number, delayMs = 1000): 
   }, delayMs)
 }
 
-/** Debounced entry used by chart data / UI events. */
+/**
+ * Debounced entry used by chart data / UI events.
+ * `data-update` coalesces to the next animation frame then a short delay (frame throttle).
+ */
 export function schedulePythonRecalculate(reason: string, delayMs = 250): void {
+  if (reason === 'data-update' || reason.startsWith('data-update')) {
+    pendingScheduleReason = reason
+    if (scheduleRaf) return
+    scheduleRaf = window.requestAnimationFrame(() => {
+      scheduleRaf = undefined
+      const r = pendingScheduleReason || reason
+      pendingScheduleReason = null
+      if (scheduleTimer) window.clearTimeout(scheduleTimer)
+      scheduleTimer = window.setTimeout(() => {
+        scheduleTimer = undefined
+        void recalculateActivePythonIndicator(r)
+      }, Math.min(delayMs, 120))
+    })
+    return
+  }
   if (scheduleTimer) window.clearTimeout(scheduleTimer)
   scheduleTimer = window.setTimeout(() => {
     scheduleTimer = undefined
     void recalculateActivePythonIndicator(reason)
   }, delayMs)
+}
+
+/** Detect tip / new-bar incremental window against last cached series. */
+function resolveUpdateWindow(
+  data: { time: number }[],
+  cached: CachedSeries | undefined
+): { fromIndex: number; prevSeries: Record<string, Array<number | null>> } | null {
+  if (!cached?.barTimes?.length || !cached.series) return null
+  const times = cached.barTimes
+  if (data.length === 0 || times.length === 0) return null
+  if (normalizeBarTime(data[0].time) !== normalizeBarTime(times[0])) return null
+
+  // Same length, same last time → tip rewrite of last bar.
+  if (
+    data.length === times.length &&
+    normalizeBarTime(data[data.length - 1].time) === normalizeBarTime(times[times.length - 1])
+  ) {
+    return { fromIndex: Math.max(0, data.length - 1), prevSeries: cached.series }
+  }
+  // One new bar appended.
+  if (
+    data.length === times.length + 1 &&
+    normalizeBarTime(data[data.length - 2].time) === normalizeBarTime(times[times.length - 1])
+  ) {
+    return { fromIndex: data.length - 1, prevSeries: cached.series }
+  }
+  return null
 }
 
 export async function recalculateActivePythonIndicator(reason: string): Promise<void> {
@@ -339,7 +535,7 @@ export async function recalculateActivePythonIndicator(reason: string): Promise<
       return
     }
 
-    const data = chart.getData()
+    let data = chart.getData()
     if (!data.length) {
       emptyBarsRetries += 1
       if (emptyBarsRetries <= 3 || emptyBarsRetries % 5 === 0) {
@@ -360,7 +556,54 @@ export async function recalculateActivePythonIndicator(reason: string): Promise<
 
     // Pan/zoom must not hit Python. Duplicate dataUpdate with identical bars → no-op.
     // history-load prepends older bars (no dataUpdate) — fingerprint must change and re-run.
-    const fp = barsFingerprint(data)
+    const gearInputs = collectInputs(chart, scriptPath)
+
+    // H1: resolve lookback from META (+ merged defaults) before calculate — TV countBack style.
+    let inputs = gearInputs
+    let lookback = 0
+    let historyShortfall: HistoryShortfall | null = null
+    try {
+      const metaRes = await window.api.pythonReadMeta({
+        scriptPath,
+        inputs: gearInputs,
+        forceReload: true
+      })
+      if (metaRes.diagnostics) {
+        layoutStore.appendLog(`[python] 读 META 失败: ${metaRes.diagnostics.message}`)
+      } else {
+        inputs = { ...metaRes.inputs, ...gearInputs }
+        lookback =
+          typeof metaRes.lookback === 'number' && Number.isFinite(metaRes.lookback)
+            ? Math.max(0, Math.floor(metaRes.lookback))
+            : 0
+      }
+    } catch (error) {
+      layoutStore.appendLog(`[python] 读 META 失败: ${String(error)}`)
+    }
+    if (generation !== runGeneration) return
+
+    if (lookback > 0 && data.length < lookback) {
+      const beforeLen = data.length
+      const ensured = await ensureLookbackBars(chart, lookback)
+      data = chart.getData()
+      historyShortfall = ensured.shortfall
+      if (ensured.length > beforeLen) {
+        layoutStore.appendLog(
+          `[python] H1 补史 lookback=${lookback} · ${beforeLen}→${ensured.length}` +
+            ` · pages=${ensured.pages} · ${reason}`
+        )
+      }
+      if (historyShortfall) {
+        layoutStore.appendLog(
+          `[python] 历史不足 lookback=${historyShortfall.needed}` +
+            ` 现有=${historyShortfall.have}（长周期可能不出）· ${reason}`
+        )
+        layoutStore.setBottomTab('logs')
+      }
+    }
+    if (generation !== runGeneration) return
+
+    const fp = `${barsFingerprint(data)}|${inputsFingerprint(inputs)}|lb=${lookback}`
     const prevFp = barFingerprints.get(chart)
     const forceReasons = new Set([
       'symbol-change',
@@ -370,8 +613,12 @@ export async function recalculateActivePythonIndicator(reason: string): Promise<
       'select-indicator',
       'active-indicator',
       'python-running',
-      'history-load'
+      'history-load',
+      'editor-save',
+      'fs-watch'
     ])
+    // params-change is NOT forced: inputs are part of `fp`, so a real gear edit
+    // changes the fingerprint; our own updateIndicator(_rev) re-entry is skipped.
     const mustRun = forceReasons.has(reason) || reason.startsWith('retry:')
     if (!mustRun && prevFp === fp) {
       return
@@ -390,25 +637,34 @@ export async function recalculateActivePythonIndicator(reason: string): Promise<
     const requestId = nextRequestId()
     const beforeStats = await window.api.pythonGetStats().catch(() => ({ calculateCount: -1 }))
 
+    const scriptIdHint =
+      scriptIdByPath.get(scriptPath) || stemScriptId(scriptPath)
+    const prevCached = getSeriesCache(scriptIdHint, symbol, timeframe)
+    const tip =
+      reason === 'data-update' || reason.startsWith('data-update')
+        ? resolveUpdateWindow(data, prevCached)
+        : null
+
     try {
       const result = await window.api.pythonCalculate({
         requestId,
         scriptPath,
         bars: toBars(data),
-        inputs: {},
-        forceReload: true
+        inputs,
+        forceReload: tip ? false : true,
+        fromIndex: tip?.fromIndex,
+        prevSeries: tip?.prevSeries
       })
 
       if (result.diagnostics) {
-        const loc =
-          result.diagnostics.line != null
-            ? `:${result.diagnostics.line}`
-            : result.diagnostics.file
-              ? ''
-              : ''
         const file = result.diagnostics.file || scriptPath
-        layoutStore.appendLog(`[python] 计算失败 ${file}${loc}: ${result.diagnostics.message}`)
-        layoutStore.setBottomTab('logs')
+        const line = result.diagnostics.line ?? null
+        const loc = line != null ? `:${line}` : ''
+        layoutStore.appendLog(`[python] 计算失败 ${file}${loc}: ${result.diagnostics.message}`, {
+          file,
+          line
+        })
+        layoutStore.revealInEditor(file, line)
         return
       }
 
@@ -419,7 +675,19 @@ export async function recalculateActivePythonIndicator(reason: string): Promise<
         return
       }
 
+      // Prefer lookback echoed by calculate; re-check shortfall against final bars.
+      const effectiveLb =
+        typeof result.meta.lookback === 'number' && Number.isFinite(result.meta.lookback)
+          ? Math.max(0, Math.floor(result.meta.lookback as number))
+          : lookback
+      if (effectiveLb > 0 && data.length < effectiveLb) {
+        historyShortfall = { needed: effectiveLb, have: data.length }
+      } else if (effectiveLb > 0 && data.length >= effectiveLb) {
+        historyShortfall = null
+      }
+
       const scriptId = resolveScriptId(result.meta, scriptPath)
+      scriptIdByPath.set(scriptPath, scriptId)
       const plotKey = firstPlotKey(result.meta, result.series)
       const values = result.series[plotKey] || []
       const sample = values.filter((v) => typeof v === 'number').slice(-3)
@@ -435,15 +703,22 @@ export async function recalculateActivePythonIndicator(reason: string): Promise<
       }
       setSeriesCache(cached)
       barFingerprints.set(chart, fp)
-      const instanceId = applyToChart(chart, cached, plotKey)
+      const instanceId = applyToChart(chart, cached, plotKey, historyShortfall)
 
       const after = result.calculateCount ?? (await window.api.pythonGetStats()).calculateCount
+      const inputSummary = Object.keys(inputs).length
+        ? Object.entries(inputs)
+            .map(([k, v]) => `${k}=${String(v)}`)
+            .join(',')
+        : 'defaults'
       layoutStore.appendLog(
         `[python] 已上图 ${scriptId}.${plotKey}` +
           (instanceId ? ` #${instanceId}` : ' (无实例)') +
-          ` · bars=${data.length} · pts=${sample.length ? sample.join(',') : 'none'} · calc#${after}` +
+          ` · bars=${data.length} · lookback=${effectiveLb}` +
+          (historyShortfall ? ` · 历史不足` : '') +
+          ` · pts=${sample.length ? sample.join(',') : 'none'} · calc#${after}` +
           (beforeStats.calculateCount >= 0 ? ` (was ${beforeStats.calculateCount})` : '') +
-          ` · ${reason}`
+          ` · inputs{${inputSummary}} · ${reason}`
       )
     } catch (error) {
       layoutStore.appendLog(`[python] 请求失败: ${String(error)}`)
@@ -462,4 +737,9 @@ export async function recalculateActivePythonIndicator(reason: string): Promise<
 export async function readPythonCalculateCount(): Promise<number> {
   const stats = await window.api.pythonGetStats()
   return stats.calculateCount
+}
+
+/** Live Python bridge plugins for a chart (legend label patching). */
+export function getLivePythonPlugins(chart: Chart): Map<string, PythonBridgeIndicator> | undefined {
+  return livePlugins.get(chart)
 }

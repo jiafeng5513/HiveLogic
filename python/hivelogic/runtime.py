@@ -111,6 +111,95 @@ def read_meta(module: ModuleType, script_path: str) -> dict[str, Any]:
     return _default_meta(script_path)
 
 
+def merge_inputs(meta: dict[str, Any], inputs: dict[str, Any] | None = None) -> dict[str, Any]:
+    """META.inputs defaults, then caller overrides (gear dialog)."""
+    merged: dict[str, Any] = {}
+    raw_inputs = meta.get("inputs") or {}
+    if isinstance(raw_inputs, dict):
+        for key, spec in raw_inputs.items():
+            if isinstance(spec, dict) and "default" in spec:
+                merged[key] = spec["default"]
+    if inputs:
+        merged.update(inputs)
+    return merged
+
+
+def resolve_lookback(meta: dict[str, Any], inputs: dict[str, Any] | None = None) -> int:
+    """
+    Bars needed before long-period series leave warm-up (TradingView-style countBack hint).
+
+    effective = max(META.lookback?, max(int values in merged inputs))
+    """
+    merged = merge_inputs(meta, inputs)
+    from_inputs = 0
+    for value in merged.values():
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            continue
+        if number > from_inputs:
+            from_inputs = number
+
+    declared = 0
+    raw = meta.get("lookback")
+    if isinstance(raw, bool):
+        declared = 0
+    elif isinstance(raw, (int, float)) and raw >= 1:
+        declared = int(raw)
+
+    return max(declared, from_inputs)
+
+
+def run_read_meta(
+    *,
+    script_path: str,
+    inputs: dict[str, Any] | None = None,
+    force_reload: bool = True,
+) -> dict[str, Any]:
+    """Load META without calculating; include merged inputs + effective lookback."""
+    try:
+        module = load_script(script_path, force_reload=force_reload)
+    except Exception as exc:  # noqa: BLE001 — surface to client
+        return {
+            "meta": _default_meta(script_path),
+            "inputs": inputs or {},
+            "lookback": 0,
+            "diagnostics": _diagnostics_from_exc(exc, script_path).to_dict(),
+        }
+
+    meta = read_meta(module, script_path)
+    merged = merge_inputs(meta, inputs)
+    return {
+        "meta": meta,
+        "inputs": merged,
+        "lookback": resolve_lookback(meta, merged),
+        "diagnostics": None,
+    }
+
+
+def _normalize_series(result: Any, script_path: str) -> tuple[dict[str, list[Any]] | None, Diagnostics | None]:
+    if not isinstance(result, dict):
+        return None, Diagnostics(
+            message="calculate/update must return a dict of series",
+            file=script_path,
+        )
+    series: dict[str, list[Any]] = {}
+    for key, values in result.items():
+        if values is None:
+            series[str(key)] = []
+        elif isinstance(values, list):
+            series[str(key)] = values
+        else:
+            try:
+                series[str(key)] = list(values)
+            except TypeError:
+                return None, Diagnostics(
+                    message=f"series '{key}' is not a sequence",
+                    file=script_path,
+                )
+    return series, None
+
+
 def run_calculate(
     *,
     request_id: str,
@@ -118,6 +207,8 @@ def run_calculate(
     bars: list[dict[str, Any]],
     inputs: dict[str, Any] | None = None,
     force_reload: bool = True,
+    from_index: int | None = None,
+    prev_series: dict[str, list[Any]] | None = None,
 ) -> CalculateResult:
     global _calculate_count
     _calculate_count += 1
@@ -145,28 +236,28 @@ def run_calculate(
             ),
         )
 
-    merged_inputs: dict[str, Any] = {}
-    raw_inputs = meta.get("inputs") or {}
-    if isinstance(raw_inputs, dict):
-        for key, spec in raw_inputs.items():
-            if isinstance(spec, dict) and "default" in spec:
-                merged_inputs[key] = spec["default"]
-    if inputs:
-        merged_inputs.update(inputs)
+    merged_inputs = merge_inputs(meta, inputs)
+    # Surface effective lookback so clients can warn when bars are short.
+    meta = {**meta, "lookback": resolve_lookback(meta, merged_inputs)}
+
+    update_fn = getattr(module, "update", None)
+    use_update = (
+        callable(update_fn)
+        and from_index is not None
+        and from_index >= 0
+        and isinstance(prev_series, dict)
+        and len(bars) > 0
+    )
 
     try:
-        result = calculate(bars, merged_inputs)
-    except TypeError:
-        # Allow calculate(bars) for older placeholders.
-        try:
-            result = calculate(bars)
-        except Exception as exc:  # noqa: BLE001
-            return CalculateResult(
-                request_id=request_id,
-                meta=meta,
-                series={},
-                diagnostics=_diagnostics_from_exc(exc, script_path),
-            )
+        if use_update:
+            result = update_fn(bars, merged_inputs, prev_series, int(from_index))
+        else:
+            try:
+                result = calculate(bars, merged_inputs)
+            except TypeError:
+                # Allow calculate(bars) for older placeholders.
+                result = calculate(bars)
     except Exception as exc:  # noqa: BLE001
         return CalculateResult(
             request_id=request_id,
@@ -175,35 +266,13 @@ def run_calculate(
             diagnostics=_diagnostics_from_exc(exc, script_path),
         )
 
-    if not isinstance(result, dict):
+    series, diag = _normalize_series(result, script_path)
+    if diag is not None or series is None:
         return CalculateResult(
             request_id=request_id,
             meta=meta,
             series={},
-            diagnostics=Diagnostics(
-                message="calculate must return a dict of series",
-                file=script_path,
-            ),
+            diagnostics=diag,
         )
-
-    series: dict[str, list[Any]] = {}
-    for key, values in result.items():
-        if values is None:
-            series[str(key)] = []
-        elif isinstance(values, list):
-            series[str(key)] = values
-        else:
-            try:
-                series[str(key)] = list(values)
-            except TypeError:
-                return CalculateResult(
-                    request_id=request_id,
-                    meta=meta,
-                    series={},
-                    diagnostics=Diagnostics(
-                        message=f"series '{key}' is not a sequence",
-                        file=script_path,
-                    ),
-                )
 
     return CalculateResult(request_id=request_id, meta=meta, series=series)

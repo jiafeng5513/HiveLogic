@@ -11,7 +11,7 @@ let saveTimer: number | undefined
 let suppressSave = false
 const currentPath = ref<string | null>(null)
 
-async function loadActiveFile(): Promise<void> {
+async function loadActiveFile(opts?: { quiet?: boolean }): Promise<void> {
   const path = workspaceStore.state.activeIndicatorPath
   if (!path || !editor) return
   try {
@@ -20,7 +20,7 @@ async function loadActiveFile(): Promise<void> {
     suppressSave = true
     editor.setValue(text)
     suppressSave = false
-    layoutStore.appendLog(`加载 ${path}`)
+    if (!opts?.quiet) layoutStore.appendLog(`加载 ${path}`)
   } catch (error) {
     suppressSave = false
     layoutStore.appendLog(`读取失败: ${String(error)}`)
@@ -40,6 +40,38 @@ function scheduleSave(): void {
       layoutStore.appendLog(`保存失败: ${String(error)}`)
     }
   }, 500)
+}
+
+function sameScriptPath(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false
+  const norm = (p: string) => p.replace(/\\/g, '/').toLowerCase()
+  return norm(a) === norm(b) || norm(a).endsWith('/' + norm(b).split('/').pop()!)
+}
+
+async function revealLocation(file: string | null, line: number | null): Promise<void> {
+  if (!editor) return
+  if (file && !sameScriptPath(file, workspaceStore.state.activeIndicatorPath)) {
+    const match = workspaceStore.state.indicators.find((item) => sameScriptPath(item.path, file))
+    if (match) {
+      workspaceStore.setActiveIndicator(match.path)
+      await loadActiveFile()
+    }
+  }
+  layoutStore.setBottomTab('editor')
+  await nextTick()
+  if (line != null && line >= 1) {
+    editor.revealLineInCenter(line)
+    editor.setPosition({ lineNumber: line, column: 1 })
+    editor.focus()
+  } else {
+    editor.focus()
+  }
+}
+
+function onLogClick(entry: { file?: string | null; line?: number | null }): void {
+  if (entry.file || entry.line) {
+    void revealLocation(entry.file ?? null, entry.line ?? null)
+  }
 }
 
 onMounted(async () => {
@@ -64,6 +96,24 @@ watch(
   () => workspaceStore.state.activeIndicatorPath,
   () => {
     void loadActiveFile()
+  }
+)
+
+watch(
+  () => workspaceStore.state.activeFileEpoch,
+  () => {
+    // External disk change for the active script — reload editor buffer.
+    void loadActiveFile({ quiet: true })
+  }
+)
+
+watch(
+  () => layoutStore.state.editorReveal,
+  (reveal) => {
+    if (!reveal) return
+    void revealLocation(reveal.file, reveal.line).finally(() => {
+      layoutStore.clearEditorReveal()
+    })
   }
 )
 
@@ -98,9 +148,18 @@ onBeforeUnmount(() => {
       <span class="muted file">{{ currentPath || '未选择文件' }}</span>
     </div>
     <div v-show="layoutStore.state.bottomTab === 'editor'" ref="host" class="monaco-host" />
-    <pre v-show="layoutStore.state.bottomTab === 'logs'" class="logs">{{
-      layoutStore.state.logs.join('\n')
-    }}</pre>
+    <div v-show="layoutStore.state.bottomTab === 'logs'" class="logs">
+      <button
+        v-for="entry in layoutStore.state.logs"
+        :key="entry.id"
+        type="button"
+        class="log-line"
+        :class="{ clickable: entry.file || entry.line }"
+        @click="onLogClick(entry)"
+      >
+        {{ entry.text }}
+      </button>
+    </div>
   </section>
 </template>
 
@@ -136,13 +195,36 @@ onBeforeUnmount(() => {
 
 .logs {
   margin: 0;
-  padding: 10px 12px;
+  padding: 8px 0;
   overflow: auto;
   background: #1a1a1a;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.log-line {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 2px 12px;
+  border: 0;
+  background: transparent;
   color: #c8c8c8;
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.45;
+  text-align: left;
   white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.log-line.clickable {
+  color: #9cdcfe;
+  cursor: pointer;
+}
+
+.log-line.clickable:hover {
+  background: rgba(255, 255, 255, 0.04);
 }
 </style>

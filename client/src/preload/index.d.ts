@@ -3,6 +3,9 @@ import type {
   IndicatorFile,
   PythonCalculateRequest,
   PythonCalculateResponse,
+  PythonReadMetaRequest,
+  PythonReadMetaResponse,
+  IndicatorFileChangedPayload,
   PythonStatusPayload,
   WindowChrome,
   WorkspaceResult
@@ -27,7 +30,11 @@ export type HiveLogicApi = {
   pythonStop: () => Promise<PythonStatusPayload>
   pythonGetStats: () => Promise<{ calculateCount: number }>
   pythonCalculate: (body: PythonCalculateRequest) => Promise<PythonCalculateResponse>
+  pythonReadMeta: (body: PythonReadMetaRequest) => Promise<PythonReadMetaResponse>
+  watchIndicators: (workspacePath: string) => Promise<void>
+  unwatchIndicators: () => Promise<void>
   onPythonStatus: (listener: (status: PythonStatusPayload) => void) => () => void
+  onIndicatorFileChanged: (listener: (payload: IndicatorFileChangedPayload) => void) => () => void
 }
 
 declare global {

@@ -7,13 +7,16 @@ import {
   readFileSync,
   writeFileSync,
   statSync,
-  cpSync
+  cpSync,
+  watch,
+  type FSWatcher
 } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import {
   IPC,
   type IndicatorFile,
   type PythonCalculateRequest,
+  type PythonReadMetaRequest,
   type WindowChrome,
   type WorkspaceResult
 } from '../shared/ipc'
@@ -26,6 +29,7 @@ import {
   getStatus as getPythonStatus,
   pythonCalculate,
   pythonGetStats,
+  pythonReadMeta,
   startPythonRuntime,
   stopPythonRuntime
 } from './pythonRuntime'
@@ -36,19 +40,24 @@ const DEMO_INDICATOR = `"""Demo SMA — P1 sample for the Python indicator runti
 META = {
     "id": "demo_sma",
     "name": "Demo SMA",
+    "shortName": "SMA",
     "placement": "overlay",
+    "lookback": 20,
     "inputs": {
-        "length": {"default": 20, "kind": "int", "min": 1},
+        "length": {"default": 20, "kind": "int", "min": 1, "label": "Length"},
     },
     "plots": [
-        {"key": "sma", "title": "SMA"},
+        {"key": "sma", "title": "SMA", "color": 0},
     ],
 }
 
 
 def calculate(bars, inputs):
     """Return series aligned with bars; warm-up uses None."""
-    length = int(inputs.get("length", 20))
+    try:
+        length = int(inputs.get("length", 20))
+    except (TypeError, ValueError):
+        length = 20
     if length < 1:
         length = 1
 
@@ -182,6 +191,40 @@ function toWorkspaceResult(dir: string): WorkspaceResult {
   return { path: dir, name: basename(dir) }
 }
 
+let indicatorWatcher: FSWatcher | null = null
+let watchedIndicatorsDir: string | null = null
+/** Paths we wrote ourselves — ignore fs.watch echo briefly. */
+const selfWriteIgnoreUntil = new Map<string, number>()
+
+function stopWatchingIndicators(): void {
+  indicatorWatcher?.close()
+  indicatorWatcher = null
+  watchedIndicatorsDir = null
+}
+
+function startWatchingIndicators(workspacePath: string, win: BrowserWindow | null): void {
+  const dir = ensureIndicatorsDir(workspacePath)
+  if (watchedIndicatorsDir === dir && indicatorWatcher) return
+  stopWatchingIndicators()
+  watchedIndicatorsDir = dir
+  try {
+    indicatorWatcher = watch(dir, { persistent: true }, (_event, filename) => {
+      if (!filename) return
+      const name = String(filename)
+      if (!name.endsWith('.py')) return
+      const full = join(dir, name)
+      const until = selfWriteIgnoreUntil.get(full) ?? 0
+      if (Date.now() < until) return
+      const target = win && !win.isDestroyed() ? win : BrowserWindow.getAllWindows()[0]
+      if (!target || target.isDestroyed()) return
+      target.webContents.send(IPC.indicatorFileChanged, { path: full, event: String(_event) })
+    })
+  } catch (error) {
+    console.error('[main] watch indicators failed', error)
+    stopWatchingIndicators()
+  }
+}
+
 function ensureIndicatorsDir(workspacePath: string): string {
   const indicators = join(workspacePath, 'indicators')
   if (!existsSync(indicators)) {
@@ -280,9 +323,18 @@ function registerIpc(): void {
   ipcMain.handle(
     IPC.writeTextFile,
     async (_event, filePath: string, content: string): Promise<void> => {
+      selfWriteIgnoreUntil.set(filePath, Date.now() + 1000)
       writeFileSync(filePath, content, 'utf-8')
     }
   )
+
+  ipcMain.handle(IPC.watchIndicators, async (event, workspacePath: string): Promise<void> => {
+    startWatchingIndicators(workspacePath, windowFromEvent(event))
+  })
+
+  ipcMain.handle(IPC.unwatchIndicators, async (): Promise<void> => {
+    stopWatchingIndicators()
+  })
 
   ipcMain.handle(
     IPC.listIndicators,
@@ -316,6 +368,9 @@ function registerIpc(): void {
   ipcMain.handle(IPC.pythonCalculate, async (_event, body: PythonCalculateRequest) =>
     pythonCalculate(body)
   )
+  ipcMain.handle(IPC.pythonReadMeta, async (_event, body: PythonReadMetaRequest) =>
+    pythonReadMeta(body)
+  )
 }
 
 app.whenReady().then(() => {
@@ -342,6 +397,7 @@ app.whenReady().then(() => {
 })
 
 app.on('before-quit', () => {
+  stopWatchingIndicators()
   void stopPythonRuntime()
 })
 

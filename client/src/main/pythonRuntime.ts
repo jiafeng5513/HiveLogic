@@ -3,7 +3,12 @@ import { spawn, type ChildProcess, execFileSync } from 'child_process'
 import { existsSync, statSync } from 'fs'
 import { dirname, join, resolve } from 'path'
 import { is } from '@electron-toolkit/utils'
-import { IPC, type PythonRuntimeStatus } from '../shared/ipc'
+import {
+  IPC,
+  type PythonReadMetaRequest,
+  type PythonReadMetaResponse,
+  type PythonRuntimeStatus
+} from '../shared/ipc'
 
 const DEFAULT_PORT = 18765
 const HOST = '127.0.0.1'
@@ -17,6 +22,8 @@ export type PythonCalculateRequest = {
   bars: Array<Record<string, unknown>>
   inputs?: Record<string, unknown>
   forceReload?: boolean
+  fromIndex?: number
+  prevSeries?: Record<string, Array<number | null>>
 }
 
 export type PythonCalculateResponse = {
@@ -310,7 +317,9 @@ export async function pythonCalculate(
       scriptPath: body.scriptPath,
       bars: body.bars,
       inputs: body.inputs ?? {},
-      forceReload: body.forceReload ?? true
+      forceReload: body.forceReload ?? true,
+      fromIndex: body.fromIndex,
+      prevSeries: body.prevSeries
     }),
     signal: AbortSignal.timeout(60_000)
   })
@@ -325,6 +334,35 @@ export async function pythonCalculate(
     state.calculateCount = payload.calculateCount
   }
   return payload
+}
+
+export async function pythonReadMeta(
+  body: PythonReadMetaRequest
+): Promise<PythonReadMetaResponse> {
+  if (state.status !== 'running') {
+    await startPythonRuntime()
+  }
+  if (state.status !== 'running') {
+    throw new Error(state.lastError || 'Python runtime is not running')
+  }
+
+  const res = await fetch(`http://${HOST}:${state.port}/v1/meta`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      scriptPath: body.scriptPath,
+      inputs: body.inputs ?? {},
+      forceReload: body.forceReload ?? true
+    }),
+    signal: AbortSignal.timeout(30_000)
+  })
+
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(`readMeta failed: HTTP ${res.status} ${text}`)
+  }
+
+  return (await res.json()) as PythonReadMetaResponse
 }
 
 export async function pythonGetStats(): Promise<{ calculateCount: number }> {

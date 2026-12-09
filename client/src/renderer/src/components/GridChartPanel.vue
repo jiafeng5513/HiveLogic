@@ -17,9 +17,11 @@ import { workspaceStore } from '../stores/workspace'
 import { workspaceLayoutStorage } from '../utils/workspaceLayoutStorage'
 import { createGridTrackController, type GridTrackController } from '../utils/gridTrackResize'
 import {
+  getLivePythonPlugins,
   recalculateActivePythonIndicator,
   schedulePythonRecalculate
 } from '../python/orchestrator'
+import { watchPythonLegendLabels } from '../python/legendLabel'
 
 registerWidgetLocales()
 
@@ -381,10 +383,17 @@ function bindPythonDataHook(widget: ChartWidget): void {
 
   // Pan-left loads older bars via prependBars — that does NOT emit dataUpdate.
   // historyLoad { state:'loaded', count } is the signal to extend Python series.
-  const onHistoryLoad = (ev?: { state?: string; count?: number }): void => {
+  // Chart.on delivers ChartEvent<T> → fields live on `.payload` (same as indicatorChange).
+  const onHistoryLoad = (ev?: {
+    payload?: { state?: string; count?: number }
+    state?: string
+    count?: number
+  }): void => {
     if (!props.active) return
-    if (ev && ev.state && ev.state !== 'loaded') return
-    if (ev && typeof ev.count === 'number' && ev.count <= 0) return
+    const state = ev?.payload?.state ?? ev?.state
+    const count = ev?.payload?.count ?? ev?.count
+    if (state && state !== 'loaded') return
+    if (typeof count === 'number' && count <= 0) return
     try {
       if ((chart?.getData()?.length ?? 0) === 0) return
     } catch {
@@ -393,9 +402,47 @@ function bindPythonDataHook(widget: ChartWidget): void {
     schedulePythonRecalculate('history-load', 350)
   }
 
+  // Gear dialog → Inputs confirm: re-run Python with the new params.
+  // Chart.on delivers ChartEvent<T> → read fields from `.payload`.
+  const onIndicatorChange = (ev: {
+    payload?: { change?: string; instanceId?: string }
+    change?: string
+    instanceId?: string
+  }): void => {
+    if (!props.active) return
+    const change = ev?.payload?.change ?? ev?.change
+    const instanceId = ev?.payload?.instanceId ?? ev?.instanceId
+    if (change !== 'params') return
+    layoutStore.appendLog(`[python] 参数变更${instanceId ? ` #${instanceId}` : ''} → 重算`)
+    schedulePythonRecalculate('params-change', 120)
+  }
+
   chart.on('dataUpdate', onDataUpdate)
   chart.on('historyLoad', onHistoryLoad)
+  chart.on('indicatorChange', onIndicatorChange)
+
+  // TC chip labels only append 3 numbers; keep rewriting with the full META.inputs list.
+  const legendRoot = (host.value as HTMLElement | null) ?? document.body
+  const stopLegendWatch = watchPythonLegendLabels(
+    legendRoot,
+    () => {
+      try {
+        return widget.getChart()
+      } catch {
+        return null
+      }
+    },
+    () => {
+      try {
+        return getLivePythonPlugins(widget.getChart())
+      } catch {
+        return undefined
+      }
+    }
+  )
+
   unsubs.push(() => {
+    stopLegendWatch()
     try {
       chart?.off('dataUpdate', onDataUpdate)
     } catch {
@@ -403,6 +450,11 @@ function bindPythonDataHook(widget: ChartWidget): void {
     }
     try {
       chart?.off('historyLoad', onHistoryLoad)
+    } catch {
+      // chart may already be disposed
+    }
+    try {
+      chart?.off('indicatorChange', onIndicatorChange)
     } catch {
       // chart may already be disposed
     }
@@ -848,7 +900,9 @@ function createGrid(): void {
       theme: 'dark',
       locale: 'zh',
       timeframe: (props.timeframe || '1h') as TimeFrame,
-      historyLimit: 500,
+      // H1: page size only (Binance ≤1000/request). Long lookback pages via loadMoreHistory.
+      historyLimit: 1000,
+      historyPageSize: 1000,
       toolbar: true,
       drawingTools: true,
       // Built per active cell in syncActiveStatusbar, then lifted to shared host.
@@ -874,6 +928,8 @@ function createGrid(): void {
         depthLadder: false,
         tape: false,
         'toolbar.trade': false,
+        // Show indicator params in the chip label; hide live plot prices.
+        'indicatorLegend.values': false,
         // Sidebars / range bar enabled per active cell, then DOM-lifted.
         sidebar: false,
         statusBar: false,

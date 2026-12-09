@@ -5,6 +5,9 @@ import {
   type IndicatorFile,
   type PythonCalculateRequest,
   type PythonCalculateResponse,
+  type PythonReadMetaRequest,
+  type PythonReadMetaResponse,
+  type IndicatorFileChangedPayload,
   type PythonStatusPayload,
   type WindowChrome,
   type WorkspaceResult
@@ -37,12 +40,29 @@ const api = {
     ipcRenderer.invoke(IPC.pythonGetStats),
   pythonCalculate: (body: PythonCalculateRequest): Promise<PythonCalculateResponse> =>
     ipcRenderer.invoke(IPC.pythonCalculate, body),
+  pythonReadMeta: (body: PythonReadMetaRequest): Promise<PythonReadMetaResponse> =>
+    ipcRenderer.invoke(IPC.pythonReadMeta, body),
+  watchIndicators: (workspacePath: string): Promise<void> =>
+    ipcRenderer.invoke(IPC.watchIndicators, workspacePath),
+  unwatchIndicators: (): Promise<void> => ipcRenderer.invoke(IPC.unwatchIndicators),
   onPythonStatus: (listener: (status: PythonStatusPayload) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, status: PythonStatusPayload): void => {
       listener(status)
     }
     ipcRenderer.on(IPC.pythonStatusEvent, handler)
     return () => ipcRenderer.removeListener(IPC.pythonStatusEvent, handler)
+  },
+  onIndicatorFileChanged: (
+    listener: (payload: IndicatorFileChangedPayload) => void
+  ): (() => void) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: IndicatorFileChangedPayload
+    ): void => {
+      listener(payload)
+    }
+    ipcRenderer.on(IPC.indicatorFileChanged, handler)
+    return () => ipcRenderer.removeListener(IPC.indicatorFileChanged, handler)
   }
 }
 
