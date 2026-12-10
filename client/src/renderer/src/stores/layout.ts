@@ -41,6 +41,10 @@ type LayoutState = {
   rightSize: number
   /** Percent of IdeDock height for the upper (editor/params/agent) pane. */
   ideUpperSize: number
+  /** Show workspace file tree beside IdeDock upper content (Grok-style open file). */
+  ideFileTreeOpen: boolean
+  /** Percent of IdeDock upper width given to the file tree when open. */
+  ideFileTreeSize: number
 }
 
 const WORKBENCH_KEY = 'hivelogic.workbenchLayout'
@@ -57,6 +61,8 @@ type PersistedWorkbench = Partial<{
   leftSize: number
   rightSize: number
   ideUpperSize: number
+  ideFileTreeOpen: boolean
+  ideFileTreeSize: number
   /** Legacy sizes ignored for layout but tolerated in JSON. */
   bottomSize: number
   editorSideSize: number
@@ -136,7 +142,9 @@ const state = reactive<LayoutState>({
   rightOpen: saved.rightOpen ?? base.rightOpen,
   leftSize: saved.leftSize ?? base.leftSize,
   rightSize: saved.rightSize ?? base.rightSize,
-  ideUpperSize: saved.ideUpperSize ?? base.ideUpperSize
+  ideUpperSize: saved.ideUpperSize ?? base.ideUpperSize,
+  ideFileTreeOpen: saved.ideFileTreeOpen ?? false,
+  ideFileTreeSize: saved.ideFileTreeSize ?? 28
 })
 
 function persistWorkbench(): void {
@@ -149,6 +157,8 @@ function persistWorkbench(): void {
     leftSize: state.leftSize,
     rightSize: state.rightSize,
     ideUpperSize: state.ideUpperSize,
+    ideFileTreeOpen: state.ideFileTreeOpen,
+    ideFileTreeSize: state.ideFileTreeSize,
     leftTab: state.leftTab
   }
   localStorage.setItem(WORKBENCH_KEY, JSON.stringify(payload))
@@ -203,6 +213,24 @@ function focusIdeEditor(): void {
 function focusIdeLogs(): void {
   state.rightOpen = true
   persistWorkbench()
+}
+
+/** Open IdeDock editor + workspace file tree (new File tab picker). */
+function openIdeFileTree(): void {
+  state.rightOpen = true
+  state.ideUpperTab = 'editor'
+  state.ideFileTreeOpen = true
+  persistWorkbench()
+}
+
+function closeIdeFileTree(): void {
+  state.ideFileTreeOpen = false
+  persistWorkbench()
+}
+
+function toggleIdeFileTree(): void {
+  if (state.ideFileTreeOpen) closeIdeFileTree()
+  else openIdeFileTree()
 }
 
 /** Switch to editor and reveal a 1-based line (Python diagnostics). */
@@ -269,6 +297,7 @@ function setPaneSizes(partial: {
   leftSize?: number
   rightSize?: number
   ideUpperSize?: number
+  ideFileTreeSize?: number
   /** @deprecated ignored */
   bottomSize?: number
   /** @deprecated ignored */
@@ -277,6 +306,7 @@ function setPaneSizes(partial: {
   if (partial.leftSize != null) state.leftSize = partial.leftSize
   if (partial.rightSize != null) state.rightSize = partial.rightSize
   if (partial.ideUpperSize != null) state.ideUpperSize = partial.ideUpperSize
+  if (partial.ideFileTreeSize != null) state.ideFileTreeSize = partial.ideFileTreeSize
   persistWorkbench()
 }
 
@@ -291,6 +321,9 @@ export const layoutStore = {
   clearEditorReveal,
   focusIdeEditor,
   focusIdeLogs,
+  openIdeFileTree,
+  closeIdeFileTree,
+  toggleIdeFileTree,
   setMode,
   setEditorPlacement,
   toggleLeft,

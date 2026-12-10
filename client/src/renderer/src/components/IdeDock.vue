@@ -5,10 +5,12 @@ import CodeEditor from './CodeEditor.vue'
 import LogsPane from './LogsPane.vue'
 import ParamsPanel from './ParamsPanel.vue'
 import AgentPanel from './AgentPanel.vue'
+import WorkspaceTree from './WorkspaceTree.vue'
 import WindowControls from './WindowControls.vue'
 import PanelToggle from './PanelToggle.vue'
 import { layoutStore, type IdeUpperTab } from '../stores/layout'
 import { workspaceStore } from '../stores/workspace'
+import { schedulePythonRecalculate } from '../python/orchestrator'
 import { useWindowChrome } from '../composables/useWindowChrome'
 
 const { chrome } = useWindowChrome()
@@ -17,7 +19,13 @@ const plusRoot = ref<HTMLElement | null>(null)
 
 const upperSize = computed(() => layoutStore.state.ideUpperSize)
 const lowerSize = computed(() => 100 - layoutStore.state.ideUpperSize)
+const fileTreeOpen = computed(() => layoutStore.state.ideFileTreeOpen)
+const fileTreeSize = computed(() => layoutStore.state.ideFileTreeSize)
+const editorPaneSize = computed(() =>
+  fileTreeOpen.value ? Math.max(40, 100 - layoutStore.state.ideFileTreeSize) : 100
+)
 const showWindowControls = computed(() => !chrome.usesNativeControls)
+const workspaceName = computed(() => workspaceStore.state.current?.name || '工作区')
 
 type PlusItem = {
   id: IdeUpperTab | 'logs' | 'browser' | 'canvas'
@@ -37,6 +45,13 @@ const plusItems: PlusItem[] = [
 function onSplit(panes: { size: number }[]): void {
   if (panes[0]?.size != null) {
     layoutStore.setPaneSizes({ ideUpperSize: panes[0].size })
+  }
+}
+
+function onUpperSplit(panes: { size: number }[]): void {
+  if (!fileTreeOpen.value || panes.length < 2) return
+  if (panes[1]?.size != null) {
+    layoutStore.setPaneSizes({ ideFileTreeSize: panes[1].size })
   }
 }
 
@@ -69,13 +84,20 @@ function onPlusPick(item: PlusItem): void {
     return
   }
   if (item.id === 'editor') {
-    if (!workspaceStore.state.activeEditorPath && workspaceStore.state.indicators[0]) {
-      workspaceStore.openEditorFile(workspaceStore.state.indicators[0].path)
-    }
-    layoutStore.focusIdeEditor()
+    layoutStore.openIdeFileTree()
+    void workspaceStore.refreshWorkspaceLists()
     return
   }
   layoutStore.setIdeUpperTab(item.id)
+}
+
+function onTreeOpenFile(path: string): void {
+  const n = path.replace(/\\/g, '/').toLowerCase()
+  workspaceStore.openEditorFile(path)
+  layoutStore.setIdeUpperTab('editor')
+  if (n.endsWith('.py') && n.includes('/indicators/')) {
+    schedulePythonRecalculate('select-indicator', 200)
+  }
 }
 
 function onDocClick(event: MouseEvent): void {
@@ -163,11 +185,39 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
     <div class="ide-body">
       <Splitpanes horizontal class="ide-split" @resized="onSplit">
         <Pane :size="upperSize" :min-size="28">
-          <div class="upper-body">
-            <CodeEditor v-show="layoutStore.state.ideUpperTab === 'editor'" />
-            <ParamsPanel v-show="layoutStore.state.ideUpperTab === 'params'" embedded />
-            <AgentPanel v-show="layoutStore.state.ideUpperTab === 'agent'" />
-          </div>
+          <Splitpanes class="upper-split" @resized="onUpperSplit">
+            <Pane :size="editorPaneSize" :min-size="35">
+              <div class="upper-body">
+                <CodeEditor v-show="layoutStore.state.ideUpperTab === 'editor'" />
+                <ParamsPanel v-show="layoutStore.state.ideUpperTab === 'params'" embedded />
+                <AgentPanel v-show="layoutStore.state.ideUpperTab === 'agent'" />
+              </div>
+            </Pane>
+            <Pane v-if="fileTreeOpen" :size="fileTreeSize" :min-size="16">
+              <div class="file-tree-pane">
+                <div class="file-tree-header">
+                  <span class="file-tree-title">{{ workspaceName }}</span>
+                  <button
+                    type="button"
+                    class="file-tree-close"
+                    title="关闭文件树"
+                    @click="layoutStore.closeIdeFileTree()"
+                  >
+                    ×
+                  </button>
+                </div>
+                <div class="file-tree-body">
+                  <div v-if="!workspaceStore.state.current" class="muted empty">未打开工作区</div>
+                  <WorkspaceTree
+                    v-else
+                    :nodes="workspaceStore.state.workspaceTree"
+                    :active-path="workspaceStore.state.activeEditorPath"
+                    @open-file="onTreeOpenFile"
+                  />
+                </div>
+              </div>
+            </Pane>
+          </Splitpanes>
         </Pane>
         <Pane :size="lowerSize" :min-size="16">
           <div class="lower">
@@ -353,7 +403,8 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
   min-height: 0;
 }
 
-.ide-split {
+.ide-split,
+.upper-split {
   height: 100%;
 }
 
@@ -362,6 +413,61 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
   height: 100%;
   min-height: 0;
   overflow: hidden;
+}
+
+.file-tree-pane {
+  height: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border-soft);
+  background: var(--bg-panel);
+}
+
+.file-tree-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 28px;
+  padding: 0 6px 0 10px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.file-tree-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.file-tree-close {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 4px;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.file-tree-close:hover {
+  color: var(--text-strong);
+  background: var(--bg-hover);
+}
+
+.file-tree-body {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.file-tree-body .empty {
+  padding: 12px 10px;
 }
 
 .lower {
