@@ -10,10 +10,12 @@ export type MdViewMode = 'preview' | 'source'
 
 const props = withDefaults(
   defineProps<{
+    /** Explicit file path for this editor instance (dock leaf). */
+    path?: string | null
     /** Markdown Preview / Source; ignored for non-.md files. */
     mdViewMode?: MdViewMode
   }>(),
-  { mdViewMode: 'source' }
+  { path: null, mdViewMode: 'source' }
 )
 
 const host = ref<HTMLDivElement | null>(null)
@@ -60,9 +62,8 @@ function clearEditor(): void {
 
 async function loadActiveFile(opts?: { quiet?: boolean }): Promise<void> {
   if (!editor) return
-  // Only follow open editor tabs — do not fall back to activeIndicatorPath,
-  // or closing the last tab would keep showing chart-indicator source.
-  const path = workspaceStore.state.activeEditorPath
+  // Prefer per-instance path (dock leaf); fall back to global active editor.
+  const path = props.path ?? workspaceStore.state.activeEditorPath
   if (!path) {
     clearEditor()
     return
@@ -160,7 +161,7 @@ onMounted(async () => {
 })
 
 watch(
-  () => workspaceStore.state.activeEditorPath,
+  () => props.path ?? workspaceStore.state.activeEditorPath,
   () => {
     void loadActiveFile()
   }

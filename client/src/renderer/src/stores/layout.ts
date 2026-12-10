@@ -1,4 +1,5 @@
 import { reactive, readonly } from 'vue'
+import { ideDockStore } from './ideDock'
 
 export type EditorReveal = {
   /** Absolute script path when known. */
@@ -169,9 +170,27 @@ function setLeftTab(tab: LeftUpperTab): void {
   persistWorkbench()
 }
 
+function ensureRightOpen(): void {
+  if (!state.rightOpen) {
+    state.rightOpen = true
+    if (ideDockStore.isEmpty()) ideDockStore.resetToDefault()
+    persistWorkbench()
+  }
+}
+
+function closeRightToEmpty(): void {
+  state.rightOpen = false
+  persistWorkbench()
+}
+
 function setIdeUpperTab(tab: IdeUpperTab): void {
   state.ideUpperTab = tab
   state.rightOpen = true
+  if (tab === 'params') ideDockStore.openBuiltin('params')
+  else if (tab === 'agent') ideDockStore.openBuiltin('agent')
+  else if (tab === 'editor') {
+    /* editor focus is path-driven via workspace / ideDock.openFileTab */
+  }
   persistWorkbench()
 }
 
@@ -207,11 +226,13 @@ function appendLog(
 function focusIdeEditor(): void {
   state.rightOpen = true
   state.ideUpperTab = 'editor'
+  if (ideDockStore.isEmpty()) ideDockStore.resetToDefault()
   persistWorkbench()
 }
 
 function focusIdeLogs(): void {
   state.rightOpen = true
+  ideDockStore.openBuiltin('logs')
   persistWorkbench()
 }
 
@@ -220,6 +241,11 @@ function openIdeFileTree(): void {
   state.rightOpen = true
   state.ideUpperTab = 'editor'
   state.ideFileTreeOpen = true
+  if (ideDockStore.isEmpty()) ideDockStore.resetToDefault()
+  const leaves = ideDockStore.collectLeaves()
+  const editorLeaf =
+    leaves.find((l) => l.tabs.some((t) => t.kind === 'editor')) ?? leaves[0]
+  if (editorLeaf) ideDockStore.openFileView(editorLeaf.id, { fileTree: true })
   persistWorkbench()
 }
 
@@ -261,6 +287,10 @@ function applyModeDefaults(mode: WorkbenchMode, soft = false): void {
   if (mode === 'code') {
     state.leftTab = 'indicators'
   }
+  if (state.rightOpen) {
+    if (mode === 'agent') ideDockStore.openBuiltin('agent')
+    else if (mode === 'code' && ideDockStore.isEmpty()) ideDockStore.resetToDefault()
+  }
   persistWorkbench()
 }
 
@@ -279,7 +309,13 @@ function toggleLeft(): void {
 }
 
 function toggleRight(): void {
-  state.rightOpen = !state.rightOpen
+  if (state.rightOpen) {
+    state.rightOpen = false
+  } else {
+    state.rightOpen = true
+    // Re-open with default Agent / Logs layout when dock was emptied.
+    if (ideDockStore.isEmpty()) ideDockStore.resetToDefault()
+  }
   persistWorkbench()
 }
 
@@ -330,5 +366,7 @@ export const layoutStore = {
   toggleRight,
   toggleBottom,
   openParamsPanel,
-  setPaneSizes
+  setPaneSizes,
+  ensureRightOpen,
+  closeRightToEmpty
 }

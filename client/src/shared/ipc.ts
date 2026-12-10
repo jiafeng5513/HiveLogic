@@ -113,5 +113,5 @@ export type WorkspaceTreeNode = {
   name: string
   path: string
   kind: 'file' | 'dir'
-  children?: WorkspaceTreeNode[]
+  children?: readonly WorkspaceTreeNode[]
 }

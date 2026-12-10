@@ -9,6 +9,7 @@ import type {
 import { tabsStore } from './tabs'
 import { layoutsStore } from './layouts'
 import { layoutStore } from './layout'
+import { ideDockStore } from './ideDock'
 import { schedulePythonRecalculate } from '../python/orchestrator'
 
 const RECENT_KEY = 'hivelogic.recentWorkspaces'
@@ -144,9 +145,9 @@ async function openWorkspace(ws: WorkspaceResult): Promise<void> {
   remember(ws)
   await window.api.ensureDemoIndicator(ws.path)
   await refreshWorkspaceLists()
-  // First open of a workspace: seed one editor tab from the active indicator.
-  if (!state.editorTabs.length && state.activeIndicatorPath) {
-    openEditorFile(state.activeIndicatorPath)
+  // Chart indicator can be active without forcing an IdeDock editor tab.
+  if (!state.activeEditorPath && state.activeIndicatorPath) {
+    syncActiveEditor(state.activeIndicatorPath)
   }
   layoutsStore.bootstrapWorkspace(ws.path)
   tabsStore.bootstrapWorkspace(ws.path)
@@ -228,7 +229,8 @@ function setActiveIndicator(path: string): void {
   openEditorFile(path)
 }
 
-function openEditorFile(path: string): void {
+/** Sync workspace active path/tabs without touching the IdeDock tree. */
+function syncActiveEditor(path: string): void {
   state.activeEditorPath = path
   if (!state.editorTabs.some((p) => normPath(p) === normPath(path))) {
     state.editorTabs = [...state.editorTabs, path]
@@ -238,12 +240,32 @@ function openEditorFile(path: string): void {
   }
 }
 
-function closeEditorTab(path: string): void {
+function openEditorFile(path: string): void {
+  syncActiveEditor(path)
+  ideDockStore.openFileTab(path)
+  layoutStore.ensureRightOpen()
+}
+
+/** Drop a file from workspace tab list only (IdeDock already removed its tab). */
+function forgetEditorTab(path: string): void {
   const next = state.editorTabs.filter((p) => normPath(p) !== normPath(path))
   state.editorTabs = next
   if (state.activeEditorPath && normPath(state.activeEditorPath) === normPath(path)) {
-    state.activeEditorPath = next[next.length - 1] ?? null
+    const dockActive = ideDockStore.getActiveEditorPath()
+    state.activeEditorPath = dockActive ?? next[next.length - 1] ?? null
   }
+}
+
+function closeEditorTab(path: string): void {
+  forgetEditorTab(path)
+  const tabId = ideDockStore.fileTabId(path)
+  for (const leaf of ideDockStore.collectLeaves()) {
+    if (leaf.tabs.some((t) => t.id === tabId)) {
+      ideDockStore.closeTab(leaf.id, tabId)
+      break
+    }
+  }
+  if (ideDockStore.isEmpty()) layoutStore.closeRightToEmpty()
 }
 
 function editorTabLabel(path: string): string {
@@ -304,6 +326,8 @@ export const workspaceStore = {
   refreshIndicators,
   refreshWorkspaceLists,
   setActiveIndicator,
+  syncActiveEditor,
+  forgetEditorTab,
   openEditorFile,
   closeEditorTab,
   editorTabLabel,
