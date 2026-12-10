@@ -74,7 +74,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
         :class="{ checked: layoutStore.state.mode === 'watch' }"
         @click="setMode('watch')"
       >
-        盯盘
+        盯盘 · 收起 IDE
       </button>
       <button
         type="button"
@@ -82,7 +82,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
         :class="{ checked: layoutStore.state.mode === 'code' }"
         @click="setMode('code')"
       >
-        编码（右侧 IDE）
+        编码 · 右侧 IDE
       </button>
       <button
         type="button"
@@ -90,7 +90,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
         :class="{ checked: layoutStore.state.mode === 'agent' }"
         @click="setMode('agent')"
       >
-        Agent（右侧 Agent 页）
+        Agent · 右侧对话
       </button>
       <div class="sep" />
       <button type="button" role="menuitem" @click="openSettings">设置</button>

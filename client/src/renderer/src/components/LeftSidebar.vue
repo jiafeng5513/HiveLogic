@@ -142,7 +142,6 @@ watch(
 .left {
   height: 100%;
   border: none;
-  border-right: 1px solid var(--border-soft);
   display: flex;
   flex-direction: column;
   min-height: 0;

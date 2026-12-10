@@ -1,19 +1,29 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Splitpanes, Pane } from 'splitpanes'
-import WorkbenchChrome from './WorkbenchChrome.vue'
+import GlobalMenu from './GlobalMenu.vue'
+import TabBar from './TabBar.vue'
+import PanelToggle from './PanelToggle.vue'
 import LeftSidebar from './LeftSidebar.vue'
 import GridChartPanel from './GridChartPanel.vue'
 import SettingsTab from './SettingsTab.vue'
 import NewTabPage from './NewTabPage.vue'
 import IdeDock from './IdeDock.vue'
 import StatusBar from './StatusBar.vue'
+import WindowControls from './WindowControls.vue'
 import { layoutStore } from '../stores/layout'
 import { tabsStore } from '../stores/tabs'
+import { useWindowChrome } from '../composables/useWindowChrome'
+
+const { chrome } = useWindowChrome()
 
 const activeKind = computed(() => tabsStore.activeTab.value?.kind ?? null)
 const activeNewTabId = computed(() =>
   tabsStore.activeTab.value?.kind === 'newtab' ? tabsStore.activeTab.value.id : null
+)
+
+const showCenterControls = computed(
+  () => !chrome.usesNativeControls && !layoutStore.state.rightOpen
 )
 
 function onMidResize(panes: { size: number }[]): void {
@@ -38,37 +48,82 @@ const centerSize = computed(() => {
 
 <template>
   <div class="workbench">
-    <WorkbenchChrome />
     <div class="body">
       <Splitpanes class="mid-split" @resized="onMidResize">
         <Pane v-if="layoutStore.state.leftOpen" :size="layoutStore.state.leftSize" :min-size="10">
-          <LeftSidebar />
+          <div class="col left-col">
+            <div
+              class="col-chrome left-chrome"
+              :style="{ paddingLeft: `max(8px, ${chrome.leftInset}px)` }"
+            >
+              <div class="drag-fill" aria-hidden="true" />
+              <div class="chrome-inner">
+                <GlobalMenu />
+                <PanelToggle
+                  side="left"
+                  :open="true"
+                  @click="layoutStore.toggleLeft()"
+                />
+                <div class="drag-rest" aria-hidden="true" />
+              </div>
+            </div>
+            <div class="col-body">
+              <LeftSidebar />
+            </div>
+          </div>
         </Pane>
 
         <Pane :size="centerSize" :min-size="30">
-          <div class="tab-stage">
-            <div v-show="activeKind === 'settings'" class="stage-layer">
-              <SettingsTab />
-            </div>
-            <div v-if="activeNewTabId" v-show="activeKind === 'newtab'" class="stage-layer">
-              <NewTabPage :tab-id="activeNewTabId" />
-            </div>
-            <template v-for="tab in tabsStore.chartTabs.value" :key="tab.id">
-              <div
-                v-if="tabsStore.isChartAlive(tab.id)"
-                v-show="activeKind === 'chart' && tab.id === tabsStore.state.activeTabId"
-                class="stage-layer"
-              >
-                <GridChartPanel
-                  :tab-id="tab.id"
-                  :symbol="tab.symbol"
-                  :timeframe="tab.timeframe"
-                  :grid-layout="tab.gridLayout || '1x1'"
-                  :layout-id="tab.layoutId"
-                  :active="tab.id === tabsStore.state.activeTabId"
+          <div class="col center-col">
+            <div
+              class="col-chrome center-chrome"
+              :style="{
+                paddingLeft: layoutStore.state.leftOpen ? '0' : `max(8px, ${chrome.leftInset}px)`,
+                paddingRight: showCenterControls ? '0' : undefined
+              }"
+            >
+              <div class="drag-fill" aria-hidden="true" />
+              <div class="chrome-inner">
+                <PanelToggle
+                  v-if="!layoutStore.state.leftOpen"
+                  side="left"
+                  :open="false"
+                  @click="layoutStore.toggleLeft()"
                 />
+                <TabBar />
+                <PanelToggle
+                  v-if="!layoutStore.state.rightOpen"
+                  side="right"
+                  :open="false"
+                  @click="layoutStore.toggleRight()"
+                />
+                <WindowControls v-if="showCenterControls" />
               </div>
-            </template>
+            </div>
+            <div class="col-body tab-stage">
+              <div v-show="activeKind === 'settings'" class="stage-layer">
+                <SettingsTab />
+              </div>
+              <div v-if="activeNewTabId" v-show="activeKind === 'newtab'" class="stage-layer">
+                <NewTabPage :tab-id="activeNewTabId" />
+              </div>
+              <template v-for="tab in tabsStore.chartTabs.value" :key="tab.id">
+                <div
+                  v-if="tabsStore.isChartAlive(tab.id)"
+                  v-show="activeKind === 'chart' && tab.id === tabsStore.state.activeTabId"
+                  class="stage-layer"
+                >
+                  <GridChartPanel
+                    :tab-id="tab.id"
+                    :symbol="tab.symbol"
+                    :timeframe="tab.timeframe"
+                    :grid-layout="tab.gridLayout || '1x1'"
+                    :layout-id="tab.layoutId"
+                    :active="tab.id === tabsStore.state.activeTabId"
+                  />
+                </div>
+              </template>
+            </div>
           </div>
         </Pane>
 
@@ -99,12 +154,65 @@ const centerSize = computed(() => {
   height: 100%;
 }
 
-.tab-stage {
-  position: relative;
-  width: 100%;
+.col {
+  display: flex;
+  flex-direction: column;
   height: 100%;
   min-width: 0;
   min-height: 0;
+  background: var(--bg-panel);
+}
+
+.col-chrome {
+  position: relative;
+  height: var(--topbar-h);
+  min-height: var(--topbar-h);
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--bg-panel);
+  user-select: none;
+}
+
+.drag-fill {
+  position: absolute;
+  inset: 0;
+  -webkit-app-region: drag;
+}
+
+.chrome-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  min-width: 0;
+  padding-right: 4px;
+}
+
+.drag-rest {
+  flex: 1 1 auto;
+  min-width: 8px;
+  height: 100%;
+  -webkit-app-region: drag;
+}
+
+.left-col {
+  border-right: none;
+}
+
+.center-col {
+  background: var(--bg-app);
+}
+
+.col-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.tab-stage {
+  position: relative;
 }
 
 .stage-layer {

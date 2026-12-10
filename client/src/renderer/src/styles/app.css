@@ -159,8 +159,16 @@ button.ghost {
 }
 
 .splitpanes--vertical > .splitpanes__splitter {
-  width: 4px;
-  min-width: 4px;
+  width: 1px;
+  min-width: 1px;
+}
+
+/* Widen hit target without thickening the visible divider. */
+.splitpanes--vertical > .splitpanes__splitter::before {
+  content: '';
+  position: absolute;
+  inset: 0 -3px;
+  z-index: 1;
 }
 
 .splitpanes--horizontal > .splitpanes__splitter {

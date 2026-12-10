@@ -5,14 +5,19 @@ import CodeEditor from './CodeEditor.vue'
 import LogsPane from './LogsPane.vue'
 import ParamsPanel from './ParamsPanel.vue'
 import AgentPanel from './AgentPanel.vue'
+import WindowControls from './WindowControls.vue'
+import PanelToggle from './PanelToggle.vue'
 import { layoutStore, type IdeUpperTab } from '../stores/layout'
 import { workspaceStore } from '../stores/workspace'
+import { useWindowChrome } from '../composables/useWindowChrome'
 
+const { chrome } = useWindowChrome()
 const plusOpen = ref(false)
 const plusRoot = ref<HTMLElement | null>(null)
 
 const upperSize = computed(() => layoutStore.state.ideUpperSize)
 const lowerSize = computed(() => 100 - layoutStore.state.ideUpperSize)
+const showWindowControls = computed(() => !chrome.usesNativeControls)
 
 type PlusItem = {
   id: IdeUpperTab | 'logs' | 'browser' | 'canvas'
@@ -84,86 +89,98 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
 
 <template>
   <aside class="ide-dock">
-    <Splitpanes horizontal class="ide-split" @resized="onSplit">
-      <Pane :size="upperSize" :min-size="28">
-        <div class="upper">
-          <div class="tab-row">
-            <div class="tabs">
-              <button
-                v-for="path in workspaceStore.state.editorTabs"
-                :key="path"
-                type="button"
-                class="tab file-tab"
-                :class="{
-                  active:
-                    layoutStore.state.ideUpperTab === 'editor' &&
-                    path === workspaceStore.state.activeEditorPath
-                }"
-                :title="path"
-                @click="selectFileTab(path)"
-              >
-                <span class="tab-label">{{ workspaceStore.editorTabLabel(path) }}</span>
-                <span class="tab-close" title="关闭" @click.stop="closeFileTab(path)">×</span>
-              </button>
-              <button
-                type="button"
-                class="tab"
-                :class="{ active: layoutStore.state.ideUpperTab === 'params' }"
-                @click="selectUpper('params')"
-              >
-                参数
-              </button>
-              <button
-                type="button"
-                class="tab"
-                :class="{ active: layoutStore.state.ideUpperTab === 'agent' }"
-                @click="selectUpper('agent')"
-              >
-                Agent
-              </button>
-            </div>
-            <div ref="plusRoot" class="plus-wrap">
-              <button
-                type="button"
-                class="plus-btn"
-                title="新建面板"
-                aria-label="新建面板"
-                @click="togglePlus"
-              >
-                +
-              </button>
-              <div v-if="plusOpen" class="plus-menu" role="menu">
-                <button
-                  v-for="item in plusItems"
-                  :key="item.id"
-                  type="button"
-                  role="menuitem"
-                  :disabled="item.disabled"
-                  @click="onPlusPick(item)"
-                >
-                  {{ item.label }}
-                </button>
-              </div>
-            </div>
+    <div
+      class="col-chrome"
+      :style="{
+        paddingRight: showWindowControls ? '0' : `${chrome.rightInset}px`
+      }"
+    >
+      <div class="drag-fill" aria-hidden="true" />
+      <div class="chrome-inner">
+        <div class="tabs">
+          <button
+            v-for="path in workspaceStore.state.editorTabs"
+            :key="path"
+            type="button"
+            class="tab file-tab"
+            :class="{
+              active:
+                layoutStore.state.ideUpperTab === 'editor' &&
+                path === workspaceStore.state.activeEditorPath
+            }"
+            :title="path"
+            @click="selectFileTab(path)"
+          >
+            <span class="tab-label">{{ workspaceStore.editorTabLabel(path) }}</span>
+            <span class="tab-close" title="关闭" @click.stop="closeFileTab(path)">×</span>
+          </button>
+          <button
+            type="button"
+            class="tab"
+            :class="{ active: layoutStore.state.ideUpperTab === 'params' }"
+            @click="selectUpper('params')"
+          >
+            参数
+          </button>
+          <button
+            type="button"
+            class="tab"
+            :class="{ active: layoutStore.state.ideUpperTab === 'agent' }"
+            @click="selectUpper('agent')"
+          >
+            Agent
+          </button>
+        </div>
+        <div ref="plusRoot" class="plus-wrap">
+          <button
+            type="button"
+            class="plus-btn"
+            title="新建面板"
+            aria-label="新建面板"
+            @click="togglePlus"
+          >
+            +
+          </button>
+          <div v-if="plusOpen" class="plus-menu" role="menu">
+            <button
+              v-for="item in plusItems"
+              :key="item.id"
+              type="button"
+              role="menuitem"
+              :disabled="item.disabled"
+              @click="onPlusPick(item)"
+            >
+              {{ item.label }}
+            </button>
           </div>
+        </div>
+        <div class="drag-rest" aria-hidden="true" />
+        <PanelToggle side="right" :open="true" @click="layoutStore.toggleRight()" />
+        <WindowControls v-if="showWindowControls" />
+      </div>
+    </div>
+
+    <div class="ide-body">
+      <Splitpanes horizontal class="ide-split" @resized="onSplit">
+        <Pane :size="upperSize" :min-size="28">
           <div class="upper-body">
             <CodeEditor v-show="layoutStore.state.ideUpperTab === 'editor'" />
             <ParamsPanel v-show="layoutStore.state.ideUpperTab === 'params'" embedded />
             <AgentPanel v-show="layoutStore.state.ideUpperTab === 'agent'" />
           </div>
-        </div>
-      </Pane>
-      <Pane :size="lowerSize" :min-size="16">
-        <div class="lower">
-          <div class="lower-header">
-            <span class="lower-tab active">日志</span>
+        </Pane>
+        <Pane :size="lowerSize" :min-size="16">
+          <div class="lower">
+            <div class="lower-header">
+              <span class="lower-tab active">日志</span>
+            </div>
+            <div class="lower-body">
+              <LogsPane />
+            </div>
           </div>
-          <div class="lower-body">
-            <LogsPane />
-          </div>
-        </div>
-      </Pane>
-    </Splitpanes>
+        </Pane>
+      </Splitpanes>
+    </div>
   </aside>
 </template>
 
@@ -173,51 +190,53 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
   min-width: 0;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--border-soft);
   background: var(--bg-panel);
 }
 
-.ide-split {
-  height: 100%;
-}
-
-.upper,
-.lower {
-  height: 100%;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.lower {
-  border-top: 1px solid var(--border-soft);
-  background: #161616;
-}
-
-.tab-row {
-  display: flex;
-  align-items: stretch;
-  gap: 4px;
-  padding: 4px 6px 0;
-  border-bottom: 1px solid var(--border-soft);
+.col-chrome {
+  position: relative;
+  height: var(--topbar-h);
+  min-height: var(--topbar-h);
   flex-shrink: 0;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--bg-panel);
+  user-select: none;
+}
+
+.drag-fill {
+  position: absolute;
+  inset: 0;
+  -webkit-app-region: drag;
+}
+
+.chrome-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
   min-width: 0;
+  padding: 0 4px 0 6px;
 }
 
 .tabs {
   display: flex;
   align-items: stretch;
+  align-self: stretch;
   gap: 2px;
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   overflow-x: auto;
+  -webkit-app-region: no-drag;
 }
 
 .tab {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
+  height: calc(100% - 4px);
+  margin-top: 4px;
   padding: 0 10px;
   border: none;
   border-radius: 6px 6px 0 0;
@@ -268,7 +287,9 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
 .plus-wrap {
   position: relative;
   flex-shrink: 0;
-  padding-bottom: 2px;
+  display: flex;
+  align-items: center;
+  -webkit-app-region: no-drag;
 }
 
 .plus-btn {
@@ -321,11 +342,35 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
   cursor: default;
 }
 
-.upper-body,
-.lower-body {
+.drag-rest {
+  flex: 1 1 auto;
+  min-width: 12px;
+  -webkit-app-region: drag;
+}
+
+.ide-body {
   flex: 1;
   min-height: 0;
+}
+
+.ide-split {
+  height: 100%;
+}
+
+.upper-body,
+.lower-body {
+  height: 100%;
+  min-height: 0;
   overflow: hidden;
+}
+
+.lower {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border-soft);
+  background: #161616;
 }
 
 .lower-header {
@@ -347,5 +392,9 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
 .lower-tab.active {
   color: var(--text-strong);
   background: #1a1a1a;
+}
+
+.lower-body {
+  flex: 1;
 }
 </style>
