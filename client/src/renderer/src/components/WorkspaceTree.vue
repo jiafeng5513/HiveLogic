@@ -5,8 +5,10 @@ import { workspaceStore } from '../stores/workspace'
 import WorkspaceTreeNodeRow from './WorkspaceTreeNode.vue'
 
 const props = defineProps<{
-  nodes: WorkspaceTreeNode[]
+  nodes: readonly WorkspaceTreeNode[]
   activePath?: string | null
+  /** Case-insensitive name filter; ancestors of matches stay visible. */
+  filterQuery?: string
 }>()
 
 const emit = defineEmits<{
@@ -15,6 +17,33 @@ const emit = defineEmits<{
 
 const expanded = reactive<Record<string, boolean>>({})
 const rootName = computed(() => workspaceStore.state.current?.name || 'workspace')
+const filter = computed(() => (props.filterQuery || '').trim().toLowerCase())
+
+function walkDirs(
+  nodes: readonly WorkspaceTreeNode[],
+  visit: (n: WorkspaceTreeNode) => void
+): void {
+  for (const n of nodes) {
+    if (n.kind === 'dir') {
+      visit(n)
+      if (n.children?.length) walkDirs(n.children, visit)
+    }
+  }
+}
+
+function nodeMatches(node: WorkspaceTreeNode, q: string): boolean {
+  if (node.name.toLowerCase().includes(q)) return true
+  if (node.kind === 'dir' && node.children?.length) {
+    return node.children.some((c) => nodeMatches(c, q))
+  }
+  return false
+}
+
+const visibleNodes = computed(() => {
+  const q = filter.value
+  if (!q) return props.nodes
+  return props.nodes.filter((n) => nodeMatches(n, q))
+})
 
 watch(
   () => props.nodes,
@@ -29,10 +58,31 @@ watch(
   { immediate: true, deep: true }
 )
 
+watch(filter, (q) => {
+  if (!q) return
+  walkDirs(props.nodes, (n) => {
+    if (nodeMatches(n, q)) expanded[n.path] = true
+  })
+})
+
 function toggle(node: WorkspaceTreeNode): void {
   if (node.kind !== 'dir') return
   expanded[node.path] = !expanded[node.path]
 }
+
+function expandAll(): void {
+  walkDirs(props.nodes, (n) => {
+    expanded[n.path] = true
+  })
+}
+
+function collapseAll(): void {
+  walkDirs(props.nodes, (n) => {
+    expanded[n.path] = false
+  })
+}
+
+defineExpose({ expandAll, collapseAll })
 </script>
 
 <template>
@@ -44,16 +94,18 @@ function toggle(node: WorkspaceTreeNode): void {
     </div>
     <ul class="tree-list" role="tree">
       <WorkspaceTreeNodeRow
-        v-for="node in nodes"
+        v-for="node in visibleNodes"
         :key="node.path"
         :node="node"
         :depth="0"
         :expanded="expanded"
         :active-path="activePath"
+        :filter-query="filter"
         @toggle="toggle"
         @open-file="emit('openFile', $event)"
       />
     </ul>
+    <div v-if="filter && !visibleNodes.length" class="empty muted">无匹配文件</div>
   </div>
 </template>
 
@@ -143,6 +195,11 @@ function toggle(node: WorkspaceTreeNode): void {
 
 .root-row .label.root {
   font-weight: 600;
+}
+
+.empty {
+  padding: 10px 12px;
+  font-size: 12px;
 }
 
 :deep(.tree-row) {

@@ -111,9 +111,8 @@ async function refreshWorkspaceLists(): Promise<void> {
   ) {
     state.activeIndicatorPath = state.indicators[0]?.path ?? null
   }
-  if (!state.activeEditorPath && state.activeIndicatorPath) {
-    openEditorFile(state.activeIndicatorPath)
-  }
+  // Do not auto-open an editor tab here — closing the last tab must stay closed
+  // even if refresh runs (file-tree toggle, fs-watch, etc.).
 }
 
 /** @deprecated use refreshWorkspaceLists */
@@ -145,6 +144,10 @@ async function openWorkspace(ws: WorkspaceResult): Promise<void> {
   remember(ws)
   await window.api.ensureDemoIndicator(ws.path)
   await refreshWorkspaceLists()
+  // First open of a workspace: seed one editor tab from the active indicator.
+  if (!state.editorTabs.length && state.activeIndicatorPath) {
+    openEditorFile(state.activeIndicatorPath)
+  }
   layoutsStore.bootstrapWorkspace(ws.path)
   tabsStore.bootstrapWorkspace(ws.path)
   await startIndicatorWatch(ws.path)

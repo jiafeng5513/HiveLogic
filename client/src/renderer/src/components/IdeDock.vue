@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Splitpanes, Pane } from 'splitpanes'
-import CodeEditor from './CodeEditor.vue'
+import CodeEditor, { type MdViewMode } from './CodeEditor.vue'
 import LogsPane from './LogsPane.vue'
 import ParamsPanel from './ParamsPanel.vue'
 import AgentPanel from './AgentPanel.vue'
@@ -16,6 +16,8 @@ import { useWindowChrome } from '../composables/useWindowChrome'
 const { chrome } = useWindowChrome()
 const plusOpen = ref(false)
 const plusRoot = ref<HTMLElement | null>(null)
+const codeEditorRef = ref<InstanceType<typeof CodeEditor> | null>(null)
+const mdViewMode = ref<MdViewMode>('preview')
 
 const upperSize = computed(() => layoutStore.state.ideUpperSize)
 const lowerSize = computed(() => 100 - layoutStore.state.ideUpperSize)
@@ -25,7 +27,26 @@ const editorPaneSize = computed(() =>
   fileTreeOpen.value ? Math.max(40, 100 - layoutStore.state.ideFileTreeSize) : 100
 )
 const showWindowControls = computed(() => !chrome.usesNativeControls)
-const workspaceName = computed(() => workspaceStore.state.current?.name || '工作区')
+const isMarkdownActive = computed(() => {
+  const path = workspaceStore.state.activeEditorPath
+  return !!path && /\.md$/i.test(path)
+})
+const showEditorTitlebar = computed(() => layoutStore.state.ideUpperTab === 'editor')
+const breadcrumbParts = computed(() => {
+  const path = workspaceStore.state.activeEditorPath
+  if (!path) return [] as string[]
+  const root = workspaceStore.state.current?.path
+  const norm = (p: string) => p.replace(/\\/g, '/')
+  const full = norm(path)
+  let rel = full
+  if (root) {
+    const r = norm(root).replace(/\/$/, '')
+    if (full.toLowerCase().startsWith(r.toLowerCase() + '/')) {
+      rel = full.slice(r.length + 1)
+    }
+  }
+  return rel.split('/').filter(Boolean)
+})
 
 type PlusItem = {
   id: IdeUpperTab | 'logs' | 'browser' | 'canvas'
@@ -41,6 +62,14 @@ const plusItems: PlusItem[] = [
   { id: 'browser', label: '浏览器', disabled: true },
   { id: 'canvas', label: '画布', disabled: true }
 ]
+
+watch(
+  () => workspaceStore.state.activeEditorPath,
+  (path) => {
+    if (path && /\.md$/i.test(path)) mdViewMode.value = 'preview'
+    else mdViewMode.value = 'source'
+  }
+)
 
 function onSplit(panes: { size: number }[]): void {
   if (panes[0]?.size != null) {
@@ -62,6 +91,11 @@ function selectFileTab(path: string): void {
 
 function closeFileTab(path: string): void {
   workspaceStore.closeEditorTab(path)
+  // Still have other file tabs → store already activated the next one.
+  if (workspaceStore.state.activeEditorPath) return
+  // Last file tab closed → leave empty editor shell; show the next dock tab.
+  layoutStore.closeIdeFileTree()
+  layoutStore.setIdeUpperTab('params')
 }
 
 function selectUpper(tab: IdeUpperTab): void {
@@ -89,6 +123,32 @@ function onPlusPick(item: PlusItem): void {
     return
   }
   layoutStore.setIdeUpperTab(item.id)
+}
+
+function setMdViewMode(mode: MdViewMode): void {
+  mdViewMode.value = mode
+  if (mode === 'source') {
+    void nextTick(() => codeEditorRef.value?.focus())
+  }
+}
+
+function onToggleFileTree(): void {
+  if (fileTreeOpen.value) {
+    layoutStore.closeIdeFileTree()
+    return
+  }
+  layoutStore.openIdeFileTree()
+  // Refresh tree data only — must not reopen a closed editor tab.
+  void workspaceStore.refreshWorkspaceLists()
+}
+
+async function onSearchClick(): Promise<void> {
+  layoutStore.setIdeUpperTab('editor')
+  if (isMarkdownActive.value && mdViewMode.value === 'preview') {
+    mdViewMode.value = 'source'
+    await nextTick()
+  }
+  codeEditorRef.value?.triggerFind()
 }
 
 function onTreeOpenFile(path: string): void {
@@ -185,39 +245,139 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
     <div class="ide-body">
       <Splitpanes horizontal class="ide-split" @resized="onSplit">
         <Pane :size="upperSize" :min-size="28">
-          <Splitpanes class="upper-split" @resized="onUpperSplit">
-            <Pane :size="editorPaneSize" :min-size="35">
-              <div class="upper-body">
-                <CodeEditor v-show="layoutStore.state.ideUpperTab === 'editor'" />
-                <ParamsPanel v-show="layoutStore.state.ideUpperTab === 'params'" embedded />
-                <AgentPanel v-show="layoutStore.state.ideUpperTab === 'agent'" />
-              </div>
-            </Pane>
-            <Pane v-if="fileTreeOpen" :size="fileTreeSize" :min-size="16">
-              <div class="file-tree-pane">
-                <div class="file-tree-header">
-                  <span class="file-tree-title">{{ workspaceName }}</span>
+          <div class="ide-upper">
+            <div
+              v-if="showEditorTitlebar"
+              class="editor-titlebar"
+              role="toolbar"
+              aria-label="编辑器标题栏"
+            >
+              <nav class="crumbs" aria-label="文件路径">
+                <template v-if="breadcrumbParts.length">
+                  <template v-for="(part, i) in breadcrumbParts" :key="`${i}-${part}`">
+                    <span v-if="i > 0" class="crumb-sep" aria-hidden="true">›</span>
+                    <span
+                      class="crumb"
+                      :class="{ current: i === breadcrumbParts.length - 1 }"
+                      :title="part"
+                    >{{ part }}</span>
+                  </template>
+                </template>
+                <span v-else class="crumb muted">未打开文件</span>
+              </nav>
+              <div class="editor-tools">
+                <div v-if="isMarkdownActive" class="md-mode" role="group" aria-label="Markdown 视图">
                   <button
                     type="button"
-                    class="file-tree-close"
-                    title="关闭文件树"
-                    @click="layoutStore.closeIdeFileTree()"
+                    class="md-mode-btn"
+                    :class="{ active: mdViewMode === 'preview' }"
+                    title="预览 Markdown"
+                    @click="setMdViewMode('preview')"
                   >
-                    ×
+                    Preview
+                  </button>
+                  <button
+                    type="button"
+                    class="md-mode-btn"
+                    :class="{ active: mdViewMode === 'source' }"
+                    title="编辑源码"
+                    @click="setMdViewMode('source')"
+                  >
+                    Source
                   </button>
                 </div>
-                <div class="file-tree-body">
-                  <div v-if="!workspaceStore.state.current" class="muted empty">未打开工作区</div>
-                  <WorkspaceTree
-                    v-else
-                    :nodes="workspaceStore.state.workspaceTree"
-                    :active-path="workspaceStore.state.activeEditorPath"
-                    @open-file="onTreeOpenFile"
-                  />
-                </div>
+                <button
+                  type="button"
+                  class="tool-btn"
+                  title="搜索"
+                  aria-label="搜索"
+                  @click="onSearchClick"
+                >
+                  <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                    <circle
+                      cx="7"
+                      cy="7"
+                      r="4.25"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.25"
+                    />
+                    <path
+                      d="M10.2 10.2L13.5 13.5"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.25"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="tool-btn"
+                  :class="{ active: fileTreeOpen }"
+                  :title="fileTreeOpen ? '收起文件树' : '展开文件树'"
+                  :aria-label="fileTreeOpen ? '收起文件树' : '展开文件树'"
+                  :aria-pressed="fileTreeOpen"
+                  @click="onToggleFileTree"
+                >
+                  <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                    <rect
+                      x="1.5"
+                      y="2.5"
+                      width="13"
+                      height="11"
+                      rx="1.5"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.25"
+                    />
+                    <path
+                      d="M10.75 2.5v11"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.25"
+                    />
+                    <path
+                      d="M7.6 8H4.4M6 6.4L4.4 8L6 9.6"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.15"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </button>
               </div>
-            </Pane>
-          </Splitpanes>
+            </div>
+            <div class="ide-upper-body">
+              <Splitpanes class="upper-split" @resized="onUpperSplit">
+                <Pane :size="editorPaneSize" :min-size="35">
+                  <div class="upper-body">
+                    <CodeEditor
+                      v-show="layoutStore.state.ideUpperTab === 'editor'"
+                      ref="codeEditorRef"
+                      :md-view-mode="mdViewMode"
+                    />
+                    <ParamsPanel v-show="layoutStore.state.ideUpperTab === 'params'" embedded />
+                    <AgentPanel v-show="layoutStore.state.ideUpperTab === 'agent'" />
+                  </div>
+                </Pane>
+                <Pane v-if="fileTreeOpen" :size="fileTreeSize" :min-size="16">
+                  <div class="file-tree-pane">
+                    <div class="file-tree-body">
+                      <div v-if="!workspaceStore.state.current" class="muted empty">未打开工作区</div>
+                      <WorkspaceTree
+                        v-else
+                        :nodes="workspaceStore.state.workspaceTree"
+                        :active-path="workspaceStore.state.activeEditorPath"
+                        @open-file="onTreeOpenFile"
+                      />
+                    </div>
+                  </div>
+                </Pane>
+              </Splitpanes>
+            </div>
+          </div>
         </Pane>
         <Pane :size="lowerSize" :min-size="16">
           <div class="lower">
@@ -408,6 +568,129 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
   height: 100%;
 }
 
+.ide-upper {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.editor-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px 0 12px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border-soft);
+  background: var(--bg-panel);
+}
+
+.crumbs {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.crumb {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 140px;
+}
+
+.crumb.current {
+  color: var(--text);
+  max-width: 220px;
+}
+
+.crumb-sep {
+  flex-shrink: 0;
+  opacity: 0.55;
+  font-size: 11px;
+}
+
+.editor-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.md-mode {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 4px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-soft);
+}
+
+.md-mode-btn {
+  height: 22px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.md-mode-btn:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.md-mode-btn.active {
+  color: var(--text-strong);
+  background: var(--bg-active);
+}
+
+.tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  color: var(--text-muted);
+  background: transparent;
+}
+
+.tool-btn:hover:not(:disabled) {
+  color: var(--text-strong);
+  background: var(--bg-hover);
+}
+
+.tool-btn.active {
+  color: var(--text);
+  background: var(--bg-active);
+}
+
+.tool-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.tool-btn svg {
+  display: block;
+}
+
+.ide-upper-body {
+  flex: 1;
+  min-height: 0;
+}
+
 .upper-body,
 .lower-body {
   height: 100%;
@@ -422,42 +705,6 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
   flex-direction: column;
   border-left: 1px solid var(--border-soft);
   background: var(--bg-panel);
-}
-
-.file-tree-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  height: 28px;
-  padding: 0 6px 0 10px;
-  flex-shrink: 0;
-  border-bottom: 1px solid var(--border-soft);
-}
-
-.file-tree-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.file-tree-close {
-  width: 22px;
-  height: 22px;
-  border: none;
-  border-radius: 4px;
-  color: var(--text-muted);
-  font-size: 14px;
-  line-height: 1;
-}
-
-.file-tree-close:hover {
-  color: var(--text-strong);
-  background: var(--bg-hover);
 }
 
 .file-tree-body {

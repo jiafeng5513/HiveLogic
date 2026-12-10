@@ -9,6 +9,7 @@ const props = defineProps<{
   depth: number
   expanded: Record<string, boolean>
   activePath?: string | null
+  filterQuery?: string
 }>()
 
 const emit = defineEmits<{
@@ -31,6 +32,21 @@ const iconClass = computed(() => {
   const i = props.node.name.lastIndexOf('.')
   if (i < 0) return 'file'
   return `file ext-${props.node.name.slice(i + 1).toLowerCase()}`
+})
+
+function matchesQuery(node: WorkspaceTreeNode, q: string): boolean {
+  if (node.name.toLowerCase().includes(q)) return true
+  if (node.kind === 'dir' && node.children?.length) {
+    return node.children.some((c) => matchesQuery(c, q))
+  }
+  return false
+}
+
+const visibleChildren = computed(() => {
+  const children = props.node.children || []
+  const q = (props.filterQuery || '').trim().toLowerCase()
+  if (!q) return children
+  return children.filter((c) => matchesQuery(c, q))
 })
 
 function onClick(): void {
@@ -56,14 +72,15 @@ function onClick(): void {
     <span class="icon" :class="iconClass" aria-hidden="true" />
     <span class="label">{{ node.name }}</span>
   </li>
-  <template v-if="node.kind === 'dir' && open && node.children?.length">
+  <template v-if="node.kind === 'dir' && open && visibleChildren.length">
     <WorkspaceTreeNode
-      v-for="child in node.children"
+      v-for="child in visibleChildren"
       :key="child.path"
       :node="child"
       :depth="depth + 1"
       :expanded="expanded"
       :active-path="activePath"
+      :filter-query="filterQuery"
       @toggle="emit('toggle', $event)"
       @open-file="emit('openFile', $event)"
     />

@@ -1,0 +1,131 @@
+/** Minimal Markdown → HTML for local preview (no external deps). */
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function inlineFormat(text: string): string {
+  let s = escapeHtml(text)
+  s = s.replace(/`([^`]+)`/g, '<code>$1</code>')
+  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+  s = s.replace(/__([^_]+)__/g, '<strong>$1</strong>')
+  s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>')
+  s = s.replace(/_([^_]+)_/g, '<em>$1</em>')
+  s = s.replace(
+    /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
+    '<a href="$2" target="_blank" rel="noreferrer">$1</a>'
+  )
+  return s
+}
+
+export function renderMarkdown(src: string): string {
+  const lines = src.replace(/\r\n/g, '\n').split('\n')
+  const out: string[] = []
+  let i = 0
+  let inCode = false
+  let codeLang = ''
+  let codeBuf: string[] = []
+  let listType: 'ul' | 'ol' | null = null
+
+  const closeList = (): void => {
+    if (listType) {
+      out.push(`</${listType}>`)
+      listType = null
+    }
+  }
+
+  while (i < lines.length) {
+    const line = lines[i]
+
+    const fence = line.match(/^```(\w*)\s*$/)
+    if (fence) {
+      if (inCode) {
+        out.push(
+          `<pre><code class="lang-${codeLang}">${escapeHtml(codeBuf.join('\n'))}</code></pre>`
+        )
+        codeBuf = []
+        inCode = false
+        codeLang = ''
+      } else {
+        closeList()
+        inCode = true
+        codeLang = fence[1] || ''
+      }
+      i += 1
+      continue
+    }
+
+    if (inCode) {
+      codeBuf.push(line)
+      i += 1
+      continue
+    }
+
+    if (/^\s*$/.test(line)) {
+      closeList()
+      i += 1
+      continue
+    }
+
+    if (/^---+\s*$/.test(line) || /^\*\*\*+\s*$/.test(line)) {
+      closeList()
+      out.push('<hr />')
+      i += 1
+      continue
+    }
+
+    const heading = line.match(/^(#{1,6})\s+(.+)$/)
+    if (heading) {
+      closeList()
+      const level = heading[1].length
+      out.push(`<h${level}>${inlineFormat(heading[2].trim())}</h${level}>`)
+      i += 1
+      continue
+    }
+
+    const ul = line.match(/^[-*+]\s+(.+)$/)
+    if (ul) {
+      if (listType !== 'ul') {
+        closeList()
+        listType = 'ul'
+        out.push('<ul>')
+      }
+      out.push(`<li>${inlineFormat(ul[1])}</li>`)
+      i += 1
+      continue
+    }
+
+    const ol = line.match(/^\d+\.\s+(.+)$/)
+    if (ol) {
+      if (listType !== 'ol') {
+        closeList()
+        listType = 'ol'
+        out.push('<ol>')
+      }
+      out.push(`<li>${inlineFormat(ol[1])}</li>`)
+      i += 1
+      continue
+    }
+
+    const bq = line.match(/^>\s?(.*)$/)
+    if (bq) {
+      closeList()
+      out.push(`<blockquote><p>${inlineFormat(bq[1])}</p></blockquote>`)
+      i += 1
+      continue
+    }
+
+    closeList()
+    out.push(`<p>${inlineFormat(line)}</p>`)
+    i += 1
+  }
+
+  if (inCode) {
+    out.push(`<pre><code class="lang-${codeLang}">${escapeHtml(codeBuf.join('\n'))}</code></pre>`)
+  }
+  closeList()
+  return out.join('\n')
+}
