@@ -6,6 +6,7 @@
   "author": "HiveLogic",
   "homepage": "https://github.com/jiafeng5513/HiveLogic",
   "scripts": {
+    "predev": "node scripts/mac-dev-app-name.mjs",
     "dev": "chcp 65001 >nul & electron-vite dev",
     "start": "electron-vite preview",
     "build": "electron-vite build",
