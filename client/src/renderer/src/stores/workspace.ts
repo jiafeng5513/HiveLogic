@@ -14,6 +14,7 @@ import { schedulePythonRecalculate } from '../python/orchestrator'
 
 const RECENT_KEY = 'hivelogic.recentWorkspaces'
 const LAST_KEY = 'hivelogic.lastWorkspace'
+const ENABLED_INDICATORS_KEY = 'hivelogic.enabledIndicators'
 const MAX_RECENT = 8
 
 type WorkspaceState = {
@@ -26,14 +27,32 @@ type WorkspaceState = {
   editorTabs: string[]
   /** Monaco buffer path (any workspace text file). */
   activeEditorPath: string | null
-  /** Python indicator script used for chart recalculation. */
+  /** Python indicator script focused for editing / params. */
   activeIndicatorPath: string | null
+  /** Indicator scripts currently enabled on charts (capsule switches). */
+  enabledIndicatorPaths: string[]
   /** Bumps when active editor file changes on disk (external editor). */
   activeFileEpoch: number
   pythonStatus: PythonRuntimeStatus
   pythonPort: number | null
   pythonLastError: string | null
   pythonCalculateCount: number
+}
+
+function loadEnabledIndicators(): string[] {
+  try {
+    const raw = localStorage.getItem(ENABLED_INDICATORS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((p): p is string => typeof p === 'string' && !!p)
+  } catch {
+    return []
+  }
+}
+
+function persistEnabledIndicators(paths: string[]): void {
+  localStorage.setItem(ENABLED_INDICATORS_KEY, JSON.stringify(paths))
 }
 
 const state = reactive<WorkspaceState>({
@@ -45,6 +64,7 @@ const state = reactive<WorkspaceState>({
   editorTabs: [],
   activeEditorPath: null,
   activeIndicatorPath: null,
+  enabledIndicatorPaths: loadEnabledIndicators(),
   activeFileEpoch: 0,
   pythonStatus: 'stopped',
   pythonPort: null,
@@ -111,6 +131,20 @@ async function refreshWorkspaceLists(): Promise<void> {
     !state.indicators.some((item) => item.path === state.activeIndicatorPath)
   ) {
     state.activeIndicatorPath = state.indicators[0]?.path ?? null
+  }
+
+  const known = new Set(state.indicators.map((item) => normPath(item.path)))
+  let enabled = state.enabledIndicatorPaths.filter((p) => known.has(normPath(p)))
+  // Seed: keep previous single-active behavior until the user toggles switches.
+  if (!enabled.length && state.activeIndicatorPath && known.has(normPath(state.activeIndicatorPath))) {
+    enabled = [state.activeIndicatorPath]
+  }
+  if (
+    enabled.length !== state.enabledIndicatorPaths.length ||
+    enabled.some((p, i) => p !== state.enabledIndicatorPaths[i])
+  ) {
+    state.enabledIndicatorPaths = enabled
+    persistEnabledIndicators(enabled)
   }
   // Do not auto-open an editor tab here — closing the last tab must stay closed
   // even if refresh runs (file-tree toggle, fs-watch, etc.).
@@ -181,6 +215,8 @@ function closeWorkspace(): void {
   state.editorTabs = []
   state.activeIndicatorPath = null
   state.activeEditorPath = null
+  state.enabledIndicatorPaths = []
+  persistEnabledIndicators([])
   localStorage.removeItem(LAST_KEY)
 }
 
@@ -227,6 +263,26 @@ function basename(path: string): string {
 function setActiveIndicator(path: string): void {
   state.activeIndicatorPath = path
   openEditorFile(path)
+}
+
+function isIndicatorEnabled(path: string): boolean {
+  const n = normPath(path)
+  return state.enabledIndicatorPaths.some((p) => normPath(p) === n)
+}
+
+function setIndicatorEnabled(path: string, enabled: boolean): void {
+  const n = normPath(path)
+  const without = state.enabledIndicatorPaths.filter((p) => normPath(p) !== n)
+  const next = enabled ? [...without, path] : without
+  state.enabledIndicatorPaths = next
+  persistEnabledIndicators(next)
+  if (enabled) state.activeIndicatorPath = path
+}
+
+function toggleIndicatorEnabled(path: string): boolean {
+  const next = !isIndicatorEnabled(path)
+  setIndicatorEnabled(path, next)
+  return next
 }
 
 /** Sync workspace active path/tabs without touching the IdeDock tree. */
@@ -326,6 +382,9 @@ export const workspaceStore = {
   refreshIndicators,
   refreshWorkspaceLists,
   setActiveIndicator,
+  isIndicatorEnabled,
+  setIndicatorEnabled,
+  toggleIndicatorEnabled,
   syncActiveEditor,
   forgetEditorTab,
   openEditorFile,

@@ -20,7 +20,7 @@ import { chartStore } from '../../stores/chart'
 import { workspaceStore } from '../../stores/workspace'
 import { layoutStore } from '../../stores/layout'
 import { tabsStore } from '../../stores/tabs'
-import { schedulePythonRecalculate } from '../../python/orchestrator'
+import { schedulePythonRecalculate, unloadPythonIndicator } from '../../python/orchestrator'
 
 const props = defineProps<{
   leaf: LeftDockLeaf | (Omit<LeftDockLeaf, 'tabs'> & { tabs: readonly LeftDockTab[] })
@@ -93,7 +93,21 @@ function selectIndicator(path: string): void {
   workspaceStore.setActiveIndicator(path)
   layoutStore.setMode('code')
   layoutStore.focusIdeEditor()
-  schedulePythonRecalculate('select-indicator', 200)
+  if (workspaceStore.isIndicatorEnabled(path)) {
+    schedulePythonRecalculate('select-indicator', 200)
+  }
+}
+
+function onToggleIndicator(path: string, ev: Event): void {
+  ev.stopPropagation()
+  const enabled = (ev.target as HTMLInputElement).checked
+  workspaceStore.setIndicatorEnabled(path, enabled)
+  if (enabled) {
+    layoutStore.setMode('code')
+    schedulePythonRecalculate('toggle-indicator', 120)
+  } else {
+    unloadPythonIndicator(path)
+  }
 }
 
 function selectStrategy(path: string): void {
@@ -257,11 +271,27 @@ onBeforeUnmount(() => {
         <li
           v-for="file in workspaceStore.state.indicators"
           :key="file.path"
-          class="list-item"
+          class="list-item indicator-row"
           :class="{ active: file.path === workspaceStore.state.activeIndicatorPath }"
           @click="selectIndicator(file.path)"
         >
-          {{ file.name }}
+          <span class="indicator-name" :title="file.name">{{ file.name }}</span>
+          <label
+            class="capsule-switch"
+            :title="workspaceStore.isIndicatorEnabled(file.path) ? '关闭指标' : '启用指标'"
+            @click.stop
+          >
+            <input
+              type="checkbox"
+              role="switch"
+              :checked="workspaceStore.isIndicatorEnabled(file.path)"
+              :aria-label="`切换 ${file.name}`"
+              @change="onToggleIndicator(file.path, $event)"
+            />
+            <span class="capsule-track" aria-hidden="true">
+              <span class="capsule-thumb" />
+            </span>
+          </label>
         </li>
       </ul>
 
@@ -479,6 +509,78 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+
+.indicator-row {
+  gap: 8px;
+}
+
+.indicator-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.capsule-switch {
+  --sw-w: 32px;
+  --sw-h: 18px;
+  --sw-pad: 2px;
+  position: relative;
+  flex-shrink: 0;
+  display: inline-flex;
+  width: var(--sw-w);
+  height: var(--sw-h);
+  cursor: pointer;
+}
+
+.capsule-switch input {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.capsule-track {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--bg-active);
+  border: 1px solid var(--border-soft);
+  transition: background 0.16s ease, border-color 0.16s ease;
+  pointer-events: none;
+}
+
+.capsule-thumb {
+  position: absolute;
+  top: var(--sw-pad);
+  left: var(--sw-pad);
+  width: calc(var(--sw-h) - var(--sw-pad) * 2);
+  height: calc(var(--sw-h) - var(--sw-pad) * 2);
+  border-radius: 50%;
+  background: var(--text-strong);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  transition: transform 0.16s cubic-bezier(0.4, 0, 0.2, 1);
+  pointer-events: none;
+}
+
+.capsule-switch input:checked + .capsule-track {
+  background: var(--accent);
+  border-color: transparent;
+}
+
+.capsule-switch input:checked + .capsule-track .capsule-thumb {
+  transform: translateX(calc(var(--sw-w) - var(--sw-h)));
+}
+
+.capsule-switch input:focus-visible + .capsule-track {
+  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 2px;
 }
 
 .empty {
