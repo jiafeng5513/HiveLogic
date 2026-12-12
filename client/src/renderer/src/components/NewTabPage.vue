@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { tabsStore } from '../stores/tabs'
 import { layoutsStore, type ChartLayout } from '../stores/layouts'
+import brandIcon from '../assets/brand/icon.svg'
 
 const props = defineProps<{
   tabId: string
@@ -99,10 +100,13 @@ const comingSoon = [
 <template>
   <section class="newtab" @click="menuId = null">
     <header class="hero">
-      <h1>超级图表</h1>
-      <p class="muted">
-        图表工具条右侧有分割图例与布局菜单（与标的同一行），行为与 TradeCanvas 原生一致。
-      </p>
+      <div class="brand" aria-label="HiveLogic">
+        <img class="brand-icon" :src="brandIcon" width="56" height="56" alt="" />
+        <span class="brand-name">
+          <span class="brand-hive">Hive</span><span class="brand-logic">Logic</span>
+        </span>
+      </div>
+      <p class="muted">蜂巢理论</p>
     </header>
 
     <section class="block">
@@ -204,14 +208,46 @@ const comingSoon = [
     var(--bg-app);
 }
 
-.hero h1 {
-  margin: 0 0 6px;
-  font-size: 26px;
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin-bottom: 8px;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin: 8px 0 14px;
+}
+
+.brand-icon {
+  display: block;
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+}
+
+.brand-name {
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: -0.6px;
+  line-height: 1;
+}
+
+.brand-hive {
+  color: var(--accent);
+}
+
+.brand-logic {
   color: var(--text-strong);
 }
 
 .hero p {
   margin: 0 0 28px;
+  max-width: 42rem;
 }
 
 .block {
