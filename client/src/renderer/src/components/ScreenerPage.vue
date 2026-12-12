@@ -2,28 +2,47 @@
 import { computed, onMounted, watch } from 'vue'
 import {
   screenerStore,
-  type ScreenerMarketFilter,
+  type ScreenerAssetFilter,
+  type ScreenerExchangeFilter,
+  type ScreenerProductFilter,
   type ScreenerQuoteFilter,
   type ScreenerSortKey
 } from '../stores/screener'
 import { chartStore } from '../stores/chart'
 import { tabsStore } from '../stores/tabs'
-import { MARKET_LABEL, type MarketKind } from '../market/types'
-import type { MarketSymbolRow } from '../market/binanceUniverse'
+import {
+  EXCHANGE_LABEL,
+  PRODUCT_LABEL,
+  type ExchangeId,
+  type ProductKind
+} from '../market/types'
+import type { MarketSymbolRow } from '../market/universe'
 
-const MARKETS: { id: ScreenerMarketFilter; label: string }[] = [
+const EXCHANGES: { id: ScreenerExchangeFilter; label: string }[] = [
+  { id: 'ALL', label: '全部市场' },
+  { id: 'binance', label: 'Binance' },
+  { id: 'okx', label: 'OKX' }
+]
+
+const PRODUCTS: { id: ScreenerProductFilter; label: string }[] = [
+  { id: 'ALL', label: '全部类型' },
   { id: 'spot', label: '现货' },
   { id: 'usdm', label: 'U本位' },
-  { id: 'coinm', label: '币本位' },
-  { id: 'ALL', label: '全部市场' }
+  { id: 'coinm', label: '币本位' }
 ]
 
 const QUOTES: { id: ScreenerQuoteFilter; label: string }[] = [
+  { id: 'ALL', label: '全部计价' },
   { id: 'USDT', label: 'USDT' },
   { id: 'USD', label: 'USD' },
   { id: 'BTC', label: 'BTC' },
-  { id: 'ETH', label: 'ETH' },
-  { id: 'ALL', label: '全部计价' }
+  { id: 'ETH', label: 'ETH' }
+]
+
+const ASSETS: { id: ScreenerAssetFilter; label: string }[] = [
+  { id: 'ALL', label: '全部资产' },
+  { id: 'crypto', label: '加密货币' },
+  { id: 'tradfi', label: 'TradFi' }
 ]
 
 const COLUMNS: { key: ScreenerSortKey; label: string; align?: 'right' }[] = [
@@ -94,7 +113,7 @@ function sortMark(key: ScreenerSortKey): string {
 }
 
 function openChart(row: MarketSymbolRow): void {
-  tabsStore.openChartFromScreener(row.symbol, row.market)
+  tabsStore.openChartFromScreener(row.symbol, row.product, row.exchange)
 }
 
 function onRowDblClick(row: MarketSymbolRow): void {
@@ -103,73 +122,121 @@ function onRowDblClick(row: MarketSymbolRow): void {
 
 function toggleStar(row: MarketSymbolRow, event: Event): void {
   event.stopPropagation()
-  chartStore.toggleWatchlist(row.symbol, row.market)
+  chartStore.toggleWatchlist(row.symbol, row.product, row.exchange, {
+    isTradFi: row.isTradFi
+  })
 }
 
 function rowKey(row: MarketSymbolRow): string {
-  return `${row.market}:${row.symbol}`
+  return `${row.exchange}:${row.product}:${row.symbol}`
 }
 
-function marketTag(market: MarketKind): string {
-  return MARKET_LABEL[market]
+function exchangeTag(exchange: ExchangeId): string {
+  return EXCHANGE_LABEL[exchange]
+}
+
+function productTag(product: ProductKind): string {
+  return PRODUCT_LABEL[product]
 }
 
 function starred(row: MarketSymbolRow): boolean {
-  return chartStore.isInWatchlist(row.symbol, row.market)
+  return chartStore.isInWatchlist(row.symbol, row.product, row.exchange)
 }
 </script>
 
 <template>
   <section class="screener">
     <header class="toolbar">
-      <input
-        class="search"
-        type="search"
-        placeholder="搜索代号 / base…"
-        :value="screenerStore.state.query"
-        @input="screenerStore.setQuery(($event.target as HTMLInputElement).value)"
-      />
-      <div class="quotes" role="group" aria-label="市场">
-        <button
-          v-for="m in MARKETS"
-          :key="m.id"
-          type="button"
-          class="chip"
-          :class="{ active: screenerStore.state.marketFilter === m.id }"
-          @click="screenerStore.setMarketFilter(m.id)"
-        >
-          {{ m.label }}
-        </button>
+      <div class="toolbar-meta">
+        <input
+          class="search"
+          type="search"
+          placeholder="搜索代号 / base…"
+          :value="screenerStore.state.query"
+          @input="screenerStore.setQuery(($event.target as HTMLInputElement).value)"
+        />
+        <div class="toolbar-end">
+          <span v-if="updatedLabel" class="muted stamp">更新 {{ updatedLabel }}</span>
+          <span class="muted stamp">{{ rangeLabel }}</span>
+          <button
+            type="button"
+            class="btn"
+            :disabled="screenerStore.state.loading"
+            @click="screenerStore.load(true)"
+          >
+            {{ screenerStore.state.loading ? '加载中…' : '刷新' }}
+          </button>
+        </div>
       </div>
-      <div class="quotes" role="group" aria-label="计价资产">
-        <button
-          v-for="q in QUOTES"
-          :key="q.id"
-          type="button"
-          class="chip"
-          :class="{ active: screenerStore.state.quoteFilter === q.id }"
-          :disabled="screenerStore.state.marketFilter === 'coinm' && q.id !== 'USD'"
-          :title="
-            screenerStore.state.marketFilter === 'coinm' && q.id !== 'USD'
-              ? '币本位仅 USD 计价'
-              : undefined
-          "
-          @click="screenerStore.setQuoteFilter(q.id)"
-        >
-          {{ q.label }}
-        </button>
+
+      <div class="filter-row" role="group" aria-label="市场">
+        <span class="filter-label">市场</span>
+        <div class="chips">
+          <button
+            v-for="e in EXCHANGES"
+            :key="e.id"
+            type="button"
+            class="chip"
+            :class="{ active: screenerStore.state.exchangeFilter === e.id }"
+            @click="screenerStore.setExchangeFilter(e.id)"
+          >
+            {{ e.label }}
+          </button>
+        </div>
       </div>
-      <div class="toolbar-end">
-        <span v-if="updatedLabel" class="muted stamp">更新 {{ updatedLabel }}</span>
-        <span class="muted stamp">{{ rangeLabel }}</span>
-        <button
-          type="button"
-          class="btn"
-          :disabled="screenerStore.state.loading"
-          @click="screenerStore.load(true)"
-        >
-          {{ screenerStore.state.loading ? '加载中…' : '刷新' }}
-        </button>
+
+      <div class="filter-row" role="group" aria-label="交易类型">
+        <span class="filter-label">类型</span>
+        <div class="chips">
+          <button
+            v-for="p in PRODUCTS"
+            :key="p.id"
+            type="button"
+            class="chip"
+            :class="{ active: screenerStore.state.productFilter === p.id }"
+            @click="screenerStore.setProductFilter(p.id)"
+          >
+            {{ p.label }}
+          </button>
+        </div>
+      </div>
+
+      <div class="filter-row" role="group" aria-label="计价资产">
+        <span class="filter-label">计价</span>
+        <div class="chips">
+          <button
+            v-for="q in QUOTES"
+            :key="q.id"
+            type="button"
+            class="chip"
+            :class="{ active: screenerStore.state.quoteFilter === q.id }"
+            :disabled="screenerStore.state.productFilter === 'coinm' && q.id !== 'USD'"
+            :title="
+              screenerStore.state.productFilter === 'coinm' && q.id !== 'USD'
+                ? '币本位仅 USD 计价'
+                : undefined
+            "
+            @click="screenerStore.setQuoteFilter(q.id)"
+          >
+            {{ q.label }}
+          </button>
+        </div>
+      </div>
+
+      <div class="filter-row" role="group" aria-label="资产类别">
+        <span class="filter-label">资产</span>
+        <div class="chips">
+          <button
+            v-for="a in ASSETS"
+            :key="a.id"
+            type="button"
+            class="chip"
+            :class="{ active: screenerStore.state.assetFilter === a.id }"
+            @click="screenerStore.setAssetFilter(a.id)"
+          >
+            {{ a.label }}
+          </button>
+        </div>
       </div>
     </header>
 
@@ -196,7 +263,7 @@ function starred(row: MarketSymbolRow): boolean {
         </thead>
         <tbody>
           <tr v-if="screenerStore.state.loading && !screenerStore.state.rows.length">
-            <td colspan="6" class="empty muted">正在拉取 Binance 现货 / 合约列表…</td>
+            <td colspan="6" class="empty muted">正在拉取 Binance / OKX 标的列表…</td>
           </tr>
           <tr v-else-if="!screenerStore.pagedRows.value.length">
             <td colspan="6" class="empty muted">
@@ -223,11 +290,18 @@ function starred(row: MarketSymbolRow): boolean {
             <td>
               <div class="sym">
                 {{ row.symbol }}
-                <span class="badge">{{ marketTag(row.market) }}</span>
+                <span class="badge">{{ exchangeTag(row.exchange) }}</span>
+                <span class="badge">{{ productTag(row.product) }}</span>
+                <span v-if="row.isTradFi" class="badge tradfi">TradFi</span>
               </div>
               <div class="muted tiny">
                 {{ row.baseAsset }} / {{ row.quoteAsset }}
-                <template v-if="row.contractType"> · {{ row.contractType }}</template>
+                <template v-if="row.isTradFi && row.underlyingType">
+                  · {{ row.underlyingType }}
+                </template>
+                <template v-else-if="row.contractType && row.contractType !== 'TRADIFI_PERPETUAL'">
+                  · {{ row.contractType }}
+                </template>
               </div>
             </td>
             <td class="right mono">{{ formatPrice(row.lastPrice) }}</td>
@@ -280,9 +354,35 @@ function starred(row: MarketSymbolRow): boolean {
 
 .toolbar {
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.toolbar-meta {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+}
+
+.filter-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.filter-label {
+  flex: 0 0 48px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
 }
 
 .search {
@@ -294,11 +394,6 @@ function starred(row: MarketSymbolRow): boolean {
   background: var(--bg-panel);
   color: var(--text-primary);
   font-size: 13px;
-}
-
-.quotes {
-  display: inline-flex;
-  gap: 4px;
 }
 
 .chip {
@@ -461,6 +556,11 @@ td {
   border-radius: 4px;
   background: rgba(55, 148, 255, 0.16);
   color: var(--text-muted);
+}
+
+.badge.tradfi {
+  background: rgba(212, 168, 75, 0.22);
+  color: #e6c278;
 }
 
 .tiny {

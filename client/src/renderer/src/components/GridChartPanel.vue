@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
-import { BinanceAdapter, type TimeFrame } from '@tradecanvas/chart'
-import { binanceAdapterEndpoints, type MarketKind } from '../market/types'
+import { type TimeFrame } from '@tradecanvas/chart'
+import { createChartAdapter } from '../market/createChartAdapter'
+import { applyHivelogicTcwChrome, HIVELOGIC_DARK_THEME } from '../market/chartTheme'
+import type { ExchangeId, ProductKind } from '../market/types'
 import {
   ChartWidgetGrid,
   GRID_SHAPES,
@@ -46,16 +48,22 @@ const LAYOUT_CHOICES: readonly GridLayout[] = [
 const props = defineProps<{
   tabId: string
   symbol: string
-  market?: MarketKind
+  exchange?: ExchangeId
+  product?: ProductKind
+  /** @deprecated use product */
+  market?: ProductKind
   timeframe: string
   gridLayout?: string
   layoutId?: string
   active: boolean
 }>()
 
-function createAdapter(): BinanceAdapter {
-  const endpoints = binanceAdapterEndpoints(props.market ?? 'spot')
-  return new BinanceAdapter(endpoints)
+function resolveProduct(): ProductKind {
+  return props.product ?? props.market ?? 'spot'
+}
+
+function resolveExchange(): ExchangeId {
+  return props.exchange ?? 'binance'
 }
 
 const host = ref<HTMLDivElement | null>(null)
@@ -210,6 +218,9 @@ function copyTcwVars(from: HTMLElement, to: HTMLElement): void {
   to.style.fontFamily = styles.fontFamily
   to.style.fontSize = styles.fontSize
   to.style.lineHeight = styles.lineHeight
+  // Chart canvas + chrome: Graphite ink → HiveLogic shell palette.
+  applyHivelogicTcwChrome(from)
+  applyHivelogicTcwChrome(to)
 }
 
 /** Mild size bump for the drawing rail; avoid oversized controls that crush the spacer. */
@@ -479,7 +490,7 @@ function bindActiveWidget(widget: ChartWidget): void {
   const onSymbol = (symbol: string): void => {
     syncingFromGrid = true
     tabsStore.updateChartSymbol(props.tabId, symbol)
-    chartStore.setSymbol(symbol, props.market ?? 'spot')
+    chartStore.setSymbol(symbol, resolveProduct(), resolveExchange())
     if (props.active) {
       chartStore.setFeedStatus('live')
       chartStore.setLastBarTime(Date.now())
@@ -902,9 +913,9 @@ function createGrid(): void {
       drawings: false,
       replay: false
     },
-    adapter: () => createAdapter(),
+    adapter: () => createChartAdapter(resolveExchange(), resolveProduct()),
     widget: {
-      theme: 'dark',
+      theme: HIVELOGIC_DARK_THEME,
       locale: 'zh',
       timeframe: (props.timeframe || '1h') as TimeFrame,
       // H1: page size only (Binance ≤1000/request). Long lookback pages via loadMoreHistory.
@@ -957,7 +968,7 @@ function createGrid(): void {
       if (symbol) {
         syncingFromGrid = true
         tabsStore.updateChartSymbol(props.tabId, symbol)
-        chartStore.setSymbol(symbol, props.market ?? 'spot')
+        chartStore.setSymbol(symbol, resolveProduct(), resolveExchange())
         syncingFromGrid = false
       }
     },
@@ -1167,7 +1178,7 @@ onBeforeUnmount(() => {
   height: 100%;
   min-width: 0;
   min-height: 0;
-  background: #0f0f0f;
+  background: var(--bg-app);
 }
 
 /* Colors/fonts from synced --tcw-*; height must stay above control/hit targets. */
@@ -1180,8 +1191,8 @@ onBeforeUnmount(() => {
   gap: var(--tcw-space-3, 8px);
   padding-inline: var(--tcw-space-2, 6px);
   overflow: visible;
-  background: var(--tcw-bg-surface, var(--tcw-bg, #131416));
-  color: var(--tcw-text, #e6e3dc);
+  background: var(--tcw-bg-surface, var(--bg-panel));
+  color: var(--tcw-text, var(--text));
   font-family: var(--tcw-font, inherit);
   font-size: var(--tcw-font-size, 13px);
   border-bottom: 1px solid var(--tcw-border, #2a2b2f);
@@ -1268,9 +1279,9 @@ onBeforeUnmount(() => {
   width: var(--tcw-sidebar-w, 48px);
   min-width: var(--tcw-sidebar-w, 48px);
   overflow: visible;
-  background: var(--tcw-bg-surface, var(--tcw-bg, #131416));
-  color: var(--tcw-text, #e6e3dc);
-  border-right: 1px solid var(--tcw-border, #2a2b2f);
+  background: var(--tcw-bg-surface, var(--bg-panel));
+  color: var(--tcw-text, var(--text));
+  border-right: 1px solid var(--tcw-border, var(--border-soft));
   z-index: 25;
 }
 
@@ -1353,6 +1364,18 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   min-height: 0;
+  background: var(--bg-app);
+}
+
+.grid-host :deep(.tcw-grid-cell .tcw-root) {
+  width: 100%;
+  height: 100%;
+  background: var(--bg-app);
+}
+
+.grid-host :deep(.tcw-chart),
+.grid-host :deep(.tcw-body) {
+  background: var(--bg-app);
 }
 
 /* Hide sync/duplicate grid chrome; buttons are relocated to shared toolbar. */
@@ -1384,9 +1407,9 @@ onBeforeUnmount(() => {
   min-height: 34px;
   padding: 0 10px;
   overflow: visible;
-  background: var(--tcw-bg-surface, var(--tcw-bg, #131416));
-  color: var(--tcw-text-muted, #a9a6a0);
-  border-top: 1px solid var(--tcw-border, #2a2b2f);
+  background: var(--tcw-bg-surface, var(--bg-panel));
+  color: var(--tcw-text-muted, var(--text-muted));
+  border-top: 1px solid var(--tcw-border, var(--border-soft));
   z-index: 20;
   box-sizing: border-box;
 }
@@ -1480,11 +1503,6 @@ onBeforeUnmount(() => {
   position: relative;
   flex: 1;
   min-height: 0;
-  height: 100%;
-}
-
-.grid-host :deep(.tcw-grid-cell .tcw-root) {
-  width: 100%;
   height: 100%;
 }
 </style>

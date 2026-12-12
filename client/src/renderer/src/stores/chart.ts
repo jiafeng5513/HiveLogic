@@ -2,11 +2,14 @@ import { computed, reactive, readonly } from 'vue'
 import { layoutStore } from './layout'
 import { requestWorkspaceUiPersist } from '../utils/workspaceUiPersist'
 import {
-  MARKET_LABEL,
-  normalizeMarket,
+  EXCHANGE_LABEL,
+  PRODUCT_LABEL,
+  instrumentKey,
+  normalizeExchange,
+  normalizeProduct,
   normalizeWatchlistItem,
-  watchlistKey,
-  type MarketKind,
+  type ExchangeId,
+  type ProductKind,
   type WatchlistItem
 } from '../market/types'
 
@@ -15,13 +18,13 @@ export type Timeframe = '1m' | '5m' | '15m' | '1h' | '4h' | '1d'
 export type IndicatorSpec = {
   id: string
   params?: Record<string, number | string>
-  /** TradeCanvas pane side for separate indicators */
   position?: 'top' | 'bottom' | 'left' | 'right'
 }
 
 type ChartState = {
   symbol: string
-  market: MarketKind
+  exchange: ExchangeId
+  product: ProductKind
   timeframe: Timeframe
   watchlist: WatchlistItem[]
   indicators: IndicatorSpec[]
@@ -30,71 +33,109 @@ type ChartState = {
 }
 
 const DEFAULT_WATCHLIST: WatchlistItem[] = [
-  { symbol: 'BTCUSDT', market: 'spot' },
-  { symbol: 'ETHUSDT', market: 'spot' },
-  { symbol: 'SOLUSDT', market: 'spot' },
-  { symbol: 'BNBUSDT', market: 'spot' }
+  { exchange: 'binance', product: 'spot', symbol: 'BTCUSDT' },
+  { exchange: 'binance', product: 'spot', symbol: 'ETHUSDT' },
+  { exchange: 'binance', product: 'spot', symbol: 'SOLUSDT' },
+  { exchange: 'binance', product: 'spot', symbol: 'BNBUSDT' }
 ]
 
-const defaults: ChartState = {
+const state = reactive<ChartState>({
   symbol: 'BTCUSDT',
-  market: 'spot',
+  exchange: 'binance',
+  product: 'spot',
   timeframe: '1h',
   watchlist: [...DEFAULT_WATCHLIST],
   indicators: [{ id: 'ema', params: { period: 21 } }],
   feedStatus: 'connecting',
   lastBarTime: null
-}
-
-const state = reactive<ChartState>({
-  ...defaults,
-  watchlist: [...DEFAULT_WATCHLIST]
 })
 
 function persistWatchlist(): void {
   requestWorkspaceUiPersist()
 }
 
-function setSymbol(symbol: string, market: MarketKind = state.market): void {
+function setSymbol(
+  symbol: string,
+  product: ProductKind = state.product,
+  exchange: ExchangeId = state.exchange
+): void {
   state.symbol = symbol.toUpperCase()
-  state.market = normalizeMarket(market)
-  const item: WatchlistItem = { symbol: state.symbol, market: state.market }
-  if (!state.watchlist.some((w) => watchlistKey(w) === watchlistKey(item))) {
+  state.product = normalizeProduct(product)
+  state.exchange = normalizeExchange(exchange)
+  const item: WatchlistItem = {
+    symbol: state.symbol,
+    product: state.product,
+    exchange: state.exchange
+  }
+  if (!state.watchlist.some((w) => instrumentKey(w) === instrumentKey(item))) {
     state.watchlist = [item, ...state.watchlist]
     persistWatchlist()
   }
 }
 
-function isInWatchlist(symbol: string, market: MarketKind = 'spot'): boolean {
-  const key = watchlistKey({ symbol: symbol.trim().toUpperCase(), market })
-  return state.watchlist.some((w) => watchlistKey(w) === key)
+function isInWatchlist(
+  symbol: string,
+  product: ProductKind = 'spot',
+  exchange: ExchangeId = 'binance'
+): boolean {
+  const key = instrumentKey({
+    symbol: symbol.trim().toUpperCase(),
+    product,
+    exchange
+  })
+  return state.watchlist.some((w) => instrumentKey(w) === key)
 }
 
-function addToWatchlist(symbol: string, market: MarketKind = 'spot'): void {
+function addToWatchlist(
+  symbol: string,
+  product: ProductKind = 'spot',
+  exchange: ExchangeId = 'binance',
+  opts?: { isTradFi?: boolean }
+): void {
   const item: WatchlistItem = {
     symbol: symbol.trim().toUpperCase(),
-    market: normalizeMarket(market)
+    product: normalizeProduct(product),
+    exchange: normalizeExchange(exchange)
   }
-  if (!item.symbol || isInWatchlist(item.symbol, item.market)) return
+  if (opts?.isTradFi) item.isTradFi = true
+  if (!item.symbol || isInWatchlist(item.symbol, item.product, item.exchange)) return
   state.watchlist = [item, ...state.watchlist]
   persistWatchlist()
-  layoutStore.appendLog(`自选 + ${MARKET_LABEL[item.market]} ${item.symbol}`)
+  const tradfiBit = item.isTradFi ? ' TradFi' : ''
+  layoutStore.appendLog(
+    `自选 + ${EXCHANGE_LABEL[item.exchange]} ${PRODUCT_LABEL[item.product]}${tradfiBit} ${item.symbol}`
+  )
 }
 
-function removeFromWatchlist(symbol: string, market: MarketKind = 'spot'): void {
-  const key = watchlistKey({ symbol: symbol.trim().toUpperCase(), market })
-  if (!state.watchlist.some((w) => watchlistKey(w) === key)) return
-  state.watchlist = state.watchlist.filter((w) => watchlistKey(w) !== key)
+function removeFromWatchlist(
+  symbol: string,
+  product: ProductKind = 'spot',
+  exchange: ExchangeId = 'binance'
+): void {
+  const key = instrumentKey({
+    symbol: symbol.trim().toUpperCase(),
+    product,
+    exchange
+  })
+  if (!state.watchlist.some((w) => instrumentKey(w) === key)) return
+  state.watchlist = state.watchlist.filter((w) => instrumentKey(w) !== key)
   persistWatchlist()
-  layoutStore.appendLog(`自选 − ${MARKET_LABEL[market]} ${symbol.trim().toUpperCase()}`)
+  layoutStore.appendLog(
+    `自选 − ${EXCHANGE_LABEL[exchange]} ${PRODUCT_LABEL[product]} ${symbol.trim().toUpperCase()}`
+  )
 }
 
-function toggleWatchlist(symbol: string, market: MarketKind = 'spot'): boolean {
-  if (isInWatchlist(symbol, market)) {
-    removeFromWatchlist(symbol, market)
+function toggleWatchlist(
+  symbol: string,
+  product: ProductKind = 'spot',
+  exchange: ExchangeId = 'binance',
+  opts?: { isTradFi?: boolean }
+): boolean {
+  if (isInWatchlist(symbol, product, exchange)) {
+    removeFromWatchlist(symbol, product, exchange)
     return false
   }
-  addToWatchlist(symbol, market)
+  addToWatchlist(symbol, product, exchange, opts)
   return true
 }
 
@@ -104,7 +145,7 @@ function setWatchlist(items: unknown[]): void {
   for (const raw of items) {
     const item = normalizeWatchlistItem(raw)
     if (!item) continue
-    const key = watchlistKey(item)
+    const key = instrumentKey(item)
     if (seen.has(key)) continue
     seen.add(key)
     next.push(item)
@@ -116,7 +157,6 @@ function exportWatchlist(): WatchlistItem[] {
   return state.watchlist.map((w) => ({ ...w }))
 }
 
-/** Symbol strings for TradeCanvas toolbar seed (market-agnostic). */
 function watchlistSymbols(): string[] {
   const out: string[] = []
   const seen = new Set<string>()
@@ -151,7 +191,6 @@ function updateIndicatorParam(index: number, key: string, value: number): void {
   state.indicators = next
 }
 
-/** @deprecated Prefer layoutStore.toggleParamsPanel — params live in the left dock. */
 function toggleRightPanel(): void {
   layoutStore.toggleParamsPanel()
 }
@@ -164,7 +203,6 @@ function setLastBarTime(time: number | null): void {
   state.lastBarTime = time
 }
 
-/** @deprecated pane sizes live in layoutStore; kept for call-site compat. */
 function setPaneSizes(partial: {
   leftSize?: number
   rightSize?: number

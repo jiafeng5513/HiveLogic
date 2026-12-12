@@ -1,7 +1,14 @@
 import { computed, reactive, readonly } from 'vue'
 import { layoutStore } from './layout'
 import { requestWorkspaceUiPersist } from '../utils/workspaceUiPersist'
-import { MARKET_LABEL, normalizeMarket, type MarketKind } from '../market/types'
+import {
+  EXCHANGE_LABEL,
+  PRODUCT_LABEL,
+  normalizeExchange,
+  normalizeProduct,
+  type ExchangeId,
+  type ProductKind
+} from '../market/types'
 
 export type ChartPaneMode = 'single' | 'grid'
 
@@ -10,8 +17,10 @@ export type ChartTab = {
   kind: 'chart'
   title: string
   symbol: string
-  /** Binance product line for this tab's adapter. */
-  market: MarketKind
+  exchange: ExchangeId
+  product: ProductKind
+  /** @deprecated migrated to `product` */
+  market?: ProductKind
   timeframe: string
   layoutId?: string
   /** single = ChartWidget；grid = ChartWidgetGrid */
@@ -49,10 +58,14 @@ const DEFAULT_GRID_LAYOUT = '1x1'
 function chartTabTitle(
   symbol: string,
   paneMode: ChartPaneMode,
-  gridLayout?: string,
-  market: MarketKind = 'spot'
+  gridLayout: string | undefined,
+  exchange: ExchangeId,
+  product: ProductKind
 ): string {
-  const tag = market === 'spot' ? symbol : `${symbol}·${MARKET_LABEL[market]}`
+  const bits = [symbol]
+  if (exchange !== 'binance') bits.push(EXCHANGE_LABEL[exchange])
+  if (product !== 'spot') bits.push(PRODUCT_LABEL[product])
+  const tag = bits.join('·')
   if (paneMode === 'grid' && gridLayout && gridLayout !== '1x1') {
     return `多图 · ${tag}`
   }
@@ -128,25 +141,35 @@ function openNewTab(options: { focus?: boolean; persistNow?: boolean } = {}): st
   return tab.id
 }
 
+function tabProduct(tab: ChartTab): ProductKind {
+  return normalizeProduct(tab.product ?? tab.market)
+}
+
+function tabExchange(tab: ChartTab): ExchangeId {
+  return normalizeExchange(tab.exchange)
+}
+
 function openChartTab(
   symbol: string,
   options: {
     focus?: boolean
     persistNow?: boolean
     timeframe?: string
-    market?: MarketKind
+    exchange?: ExchangeId
+    product?: ProductKind
+    /** @deprecated use product */
+    market?: ProductKind
     forceNew?: boolean
     replaceTabId?: string
-    /** Pre-assigned id (e.g. after seeding widget layout storage). */
     tabId?: string
-    /** Named layout to open via ChartWidget / Grid LayoutSession after mount. */
     layoutId?: string
     paneMode?: ChartPaneMode
     gridLayout?: string
   } = {}
 ): string {
   const normalized = symbol.trim().toUpperCase() || DEFAULT_SYMBOL
-  const market = normalizeMarket(options.market ?? 'spot')
+  const exchange = normalizeExchange(options.exchange ?? 'binance')
+  const product = normalizeProduct(options.product ?? options.market ?? 'spot')
   const timeframe = options.timeframe ?? DEFAULT_TIMEFRAME
   const paneMode = options.paneMode ?? DEFAULT_PANE_MODE
   const gridLayout =
@@ -155,7 +178,8 @@ function openChartTab(
   if (!options.forceNew && !options.replaceTabId && !options.tabId) {
     const existing = state.tabs.find((tab) => {
       if (tab.kind !== 'chart' || tab.symbol !== normalized) return false
-      if ((tab.market ?? 'spot') !== market) return false
+      if (tabExchange(tab) !== exchange) return false
+      if (tabProduct(tab) !== product) return false
       const mode = tab.paneMode ?? DEFAULT_PANE_MODE
       if (mode !== paneMode) return false
       if (paneMode === 'grid') {
@@ -173,9 +197,10 @@ function openChartTab(
   const chartTab: ChartTab = {
     id,
     kind: 'chart',
-    title: chartTabTitle(normalized, paneMode, gridLayout, market),
+    title: chartTabTitle(normalized, paneMode, gridLayout, exchange, product),
     symbol: normalized,
-    market,
+    exchange,
+    product,
     timeframe,
     layoutId: options.layoutId,
     paneMode,
@@ -198,7 +223,7 @@ function openChartTab(
     touchAlive(chartTab.id)
   }
   if (options.persistNow !== false) persist()
-  layoutStore.appendLog(`打开图表 Tab ${normalized}`)
+  layoutStore.appendLog(`打开图表 Tab ${EXCHANGE_LABEL[exchange]} ${normalized}`)
   return chartTab.id
 }
 
@@ -207,12 +232,18 @@ function launchChartFromNewTab(
   newTabId: string,
   symbol = DEFAULT_SYMBOL,
   timeframe = DEFAULT_TIMEFRAME,
-  market: MarketKind = 'spot'
+  product: ProductKind = 'spot',
+  exchange: ExchangeId = 'binance'
 ): string {
   const normalized = symbol.trim().toUpperCase() || DEFAULT_SYMBOL
-  const m = normalizeMarket(market)
+  const p = normalizeProduct(product)
+  const ex = normalizeExchange(exchange)
   const existing = state.tabs.find(
-    (tab) => tab.kind === 'chart' && tab.symbol === normalized && (tab.market ?? 'spot') === m
+    (tab) =>
+      tab.kind === 'chart' &&
+      tab.symbol === normalized &&
+      tabProduct(tab) === p &&
+      tabExchange(tab) === ex
   ) as ChartTab | undefined
 
   if (existing) {
@@ -228,7 +259,8 @@ function launchChartFromNewTab(
     forceNew: true,
     replaceTabId: newTabId,
     timeframe,
-    market: m,
+    product: p,
+    exchange: ex,
     paneMode: 'grid',
     gridLayout: '1x1',
     focus: true
@@ -289,13 +321,15 @@ function openScreenerTab(options: { replaceTabId?: string; focus?: boolean } = {
 /** Open a chart for a symbol from screener (reuse existing chart tab when possible). */
 function openChartFromScreener(
   symbol: string,
-  market: MarketKind = 'spot',
+  product: ProductKind = 'spot',
+  exchange: ExchangeId = 'binance',
   timeframe = DEFAULT_TIMEFRAME
 ): string {
   return openChartTab(symbol, {
     focus: true,
     timeframe,
-    market,
+    product,
+    exchange,
     paneMode: 'grid',
     gridLayout: '1x1'
   })
@@ -322,14 +356,32 @@ function closeTab(tabId: string): void {
   layoutStore.appendLog(`关闭 Tab ${closing.title}`)
 }
 
-function updateChartSymbol(tabId: string, symbol: string, market?: MarketKind): void {
+function updateChartSymbol(
+  tabId: string,
+  symbol: string,
+  product?: ProductKind,
+  exchange?: ExchangeId
+): void {
   const normalized = symbol.trim().toUpperCase()
   state.tabs = state.tabs.map((tab) => {
     if (tab.id !== tabId || tab.kind !== 'chart') return tab
     const paneMode = tab.paneMode ?? DEFAULT_PANE_MODE
-    const nextMarket = normalizeMarket(market ?? tab.market ?? 'spot')
-    const title = chartTabTitle(normalized, paneMode, tab.gridLayout, nextMarket)
-    return { ...tab, symbol: normalized, market: nextMarket, title }
+    const nextProduct = normalizeProduct(product ?? tabProduct(tab))
+    const nextExchange = normalizeExchange(exchange ?? tabExchange(tab))
+    const title = chartTabTitle(
+      normalized,
+      paneMode,
+      tab.gridLayout,
+      nextExchange,
+      nextProduct
+    )
+    return {
+      ...tab,
+      symbol: normalized,
+      product: nextProduct,
+      exchange: nextExchange,
+      title
+    }
   })
   persist()
 }
@@ -356,12 +408,15 @@ function updateChartGridLayout(tabId: string, gridLayout: string): void {
     if (tab.id !== tabId || tab.kind !== 'chart') return tab
     if (tab.gridLayout === gridLayout && tab.paneMode === 'grid') return tab
     const symbol = tab.symbol
-    const market = tab.market ?? 'spot'
+    const product = tabProduct(tab)
+    const exchange = tabExchange(tab)
     return {
       ...tab,
       gridLayout,
       paneMode: 'grid' as const,
-      title: chartTabTitle(symbol, 'grid', gridLayout, market)
+      product,
+      exchange,
+      title: chartTabTitle(symbol, 'grid', gridLayout, exchange, product)
     }
   })
   persist()
@@ -430,12 +485,14 @@ function normalizeTab(tab: AppTab): AppTab {
         : DEFAULT_GRID_LAYOUT
       : undefined
   const symbol = tab.symbol.toUpperCase()
-  const market = normalizeMarket((tab as ChartTab).market)
+  const product = tabProduct(tab)
+  const exchange = tabExchange(tab)
   return {
     ...tab,
     symbol,
-    market,
-    title: tab.title || chartTabTitle(symbol, paneMode, gridLayout, market),
+    product,
+    exchange,
+    title: tab.title || chartTabTitle(symbol, paneMode, gridLayout, exchange, product),
     timeframe: tab.timeframe || DEFAULT_TIMEFRAME,
     layoutId: typeof tab.layoutId === 'string' ? tab.layoutId : undefined,
     paneMode,

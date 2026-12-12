@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { BinanceAdapter, type TimeFrame } from '@tradecanvas/chart'
 import { binanceAdapterEndpoints } from '../market/types'
 import { ChartWidget } from '@tradecanvas/chart/widget'
+import { applyHivelogicTcwChrome, HIVELOGIC_DARK_THEME } from '../market/chartTheme'
 import { registerWidgetLocales } from '@tradecanvas/chart/widget/locales'
 import { chartStore, type Timeframe } from '../stores/chart'
 import { tabsStore } from '../stores/tabs'
@@ -64,7 +65,7 @@ function createWidget(): void {
   const widget = new ChartWidget(host.value, {
     symbol: props.symbol,
     timeframe: (props.timeframe || '1h') as TimeFrame,
-    theme: 'dark',
+    theme: HIVELOGIC_DARK_THEME,
     locale: 'zh',
     adapter: new BinanceAdapter(binanceAdapterEndpoints('spot')),
     // H1: page size only (Binance ≤1000/request). Long lookback pages via loadMoreHistory.
@@ -144,6 +145,8 @@ function createWidget(): void {
       }
       layoutStore.appendLog(`ChartWidget 就绪 ${props.symbol}`)
       requestAnimationFrame(() => {
+        const root = host.value?.querySelector('.tcw-root') as HTMLElement | null
+        if (root) applyHivelogicTcwChrome(root)
         window.dispatchEvent(new Event('resize'))
       })
       if (pendingOpenLayoutId) {
@@ -157,6 +160,10 @@ function createWidget(): void {
   })
 
   widgetRef.value = widget
+  requestAnimationFrame(() => {
+    const root = host.value?.querySelector('.tcw-root') as HTMLElement | null
+    if (root) applyHivelogicTcwChrome(root)
+  })
 }
 
 onMounted(() => {
@@ -229,7 +236,7 @@ onBeforeUnmount(() => {
   height: 100%;
   min-width: 0;
   min-height: 0;
-  background: #0f0f0f;
+  background: var(--bg-app);
 }
 
 .chart-host {

@@ -1,5 +1,61 @@
 <script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { tabsStore } from '../stores/tabs'
+
+const scrollEl = ref<HTMLElement | null>(null)
+const canScrollLeft = ref(false)
+const canScrollRight = ref(false)
+/** Visual-only thumb: left% / width% of the indicator track. */
+const thumbLeft = ref(0)
+const thumbWidth = ref(100)
+const overflow = computed(() => canScrollLeft.value || canScrollRight.value)
+
+const SCROLL_STEP = 180
+
+function updateScrollState(): void {
+  const el = scrollEl.value
+  if (!el) {
+    canScrollLeft.value = false
+    canScrollRight.value = false
+    thumbLeft.value = 0
+    thumbWidth.value = 100
+    return
+  }
+  const { scrollLeft, scrollWidth, clientWidth } = el
+  const max = scrollWidth - clientWidth
+  canScrollLeft.value = scrollLeft > 1
+  canScrollRight.value = max > 1 && scrollLeft < max - 1
+
+  if (max <= 0 || scrollWidth <= 0) {
+    thumbLeft.value = 0
+    thumbWidth.value = 100
+    return
+  }
+  const ratio = clientWidth / scrollWidth
+  const widthPct = Math.max(8, ratio * 100)
+  const travel = 100 - widthPct
+  thumbWidth.value = widthPct
+  thumbLeft.value = travel * (scrollLeft / max)
+}
+
+function scrollByDir(dir: -1 | 1): void {
+  const el = scrollEl.value
+  if (!el) return
+  el.scrollBy({ left: dir * SCROLL_STEP, behavior: 'smooth' })
+}
+
+function onWheel(event: WheelEvent): void {
+  const el = scrollEl.value
+  if (!el) return
+  const max = el.scrollWidth - el.clientWidth
+  if (max <= 0) return
+  const delta =
+    Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY
+  if (!delta) return
+  event.preventDefault()
+  el.scrollLeft += delta
+  updateScrollState()
+}
 
 function onMiddleClick(event: MouseEvent, tabId: string): void {
   if (event.button === 1) {
@@ -7,34 +63,109 @@ function onMiddleClick(event: MouseEvent, tabId: string): void {
     tabsStore.closeTab(tabId)
   }
 }
+
+function scrollActiveIntoView(): void {
+  const el = scrollEl.value
+  if (!el) return
+  const active = el.querySelector<HTMLElement>('.tab.active')
+  active?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' })
+  requestAnimationFrame(updateScrollState)
+}
+
+let resizeObs: ResizeObserver | null = null
+
+onMounted(() => {
+  const el = scrollEl.value
+  if (!el) return
+  updateScrollState()
+  resizeObs = new ResizeObserver(() => updateScrollState())
+  resizeObs.observe(el)
+  el.addEventListener('scroll', updateScrollState, { passive: true })
+  el.addEventListener('wheel', onWheel, { passive: false })
+})
+
+onBeforeUnmount(() => {
+  resizeObs?.disconnect()
+  resizeObs = null
+  const el = scrollEl.value
+  if (!el) return
+  el.removeEventListener('scroll', updateScrollState)
+  el.removeEventListener('wheel', onWheel)
+})
+
+watch(
+  () => [tabsStore.state.tabs.length, tabsStore.state.activeTabId] as const,
+  async () => {
+    await nextTick()
+    updateScrollState()
+    scrollActiveIntoView()
+  }
+)
 </script>
 
 <template>
   <div class="tabbar" role="tablist">
-    <div class="tabs-row">
-      <button
-        v-for="tab in tabsStore.state.tabs"
-        :key="tab.id"
-        class="tab"
-        :class="{
-          active: tab.id === tabsStore.state.activeTabId,
-          settings: tab.kind === 'settings',
-          newtab: tab.kind === 'newtab',
-          screener: tab.kind === 'screener'
-        }"
-        type="button"
-        role="tab"
-        :aria-selected="tab.id === tabsStore.state.activeTabId"
-        @click="tabsStore.setActive(tab.id)"
-        @mousedown="onMiddleClick($event, tab.id)"
+    <button
+      v-show="canScrollLeft"
+      class="scroll-btn"
+      type="button"
+      title="向左滚动"
+      aria-label="向左滚动标签"
+      @click="scrollByDir(-1)"
+    >
+      ‹
+    </button>
+
+    <div class="tabs-pane">
+      <div ref="scrollEl" class="tabs-scroll">
+        <div class="tabs-row">
+          <button
+            v-for="tab in tabsStore.state.tabs"
+            :key="tab.id"
+            class="tab"
+            :class="{
+              active: tab.id === tabsStore.state.activeTabId,
+              settings: tab.kind === 'settings',
+              newtab: tab.kind === 'newtab',
+              screener: tab.kind === 'screener'
+            }"
+            type="button"
+            role="tab"
+            :aria-selected="tab.id === tabsStore.state.activeTabId"
+            @click="tabsStore.setActive(tab.id)"
+            @mousedown="onMiddleClick($event, tab.id)"
+          >
+            <span class="title">{{ tab.title }}</span>
+            <span class="close" title="关闭" @click.stop="tabsStore.closeTab(tab.id)">×</span>
+          </button>
+        </div>
+      </div>
+      <div
+        v-show="overflow"
+        class="scroll-hint"
+        aria-hidden="true"
       >
-        <span class="title">{{ tab.title }}</span>
-        <span class="close" title="关闭" @click.stop="tabsStore.closeTab(tab.id)">×</span>
-      </button>
-      <button class="add" type="button" title="新标签页" @click="tabsStore.openNewTab()">
-        +
-      </button>
+        <div
+          class="scroll-hint-thumb"
+          :style="{ left: `${thumbLeft}%`, width: `${thumbWidth}%` }"
+        />
+      </div>
     </div>
+
+    <button
+      v-show="canScrollRight"
+      class="scroll-btn"
+      type="button"
+      title="向右滚动"
+      aria-label="向右滚动标签"
+      @click="scrollByDir(1)"
+    >
+      ›
+    </button>
+
+    <button class="add" type="button" title="新标签页" @click="tabsStore.openNewTab()">
+      +
+    </button>
     <div class="drag-rest" aria-hidden="true" />
   </div>
 </template>
@@ -48,15 +179,80 @@ function onMiddleClick(event: MouseEvent, tabId: string): void {
   height: 100%;
 }
 
-.tabs-row {
+.tabs-pane {
+  position: relative;
   display: flex;
-  align-items: stretch;
-  gap: 2px;
+  flex-direction: column;
   flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
+}
+
+.tabs-scroll {
+  display: flex;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   -webkit-app-region: no-drag;
+}
+
+.tabs-scroll::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+.tabs-row {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  width: max-content;
+  min-width: 100%;
+  padding: 0 2px;
+}
+
+/* Visual-only position hint — not interactive / not draggable. */
+.scroll-hint {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.scroll-hint-thumb {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.35);
+  pointer-events: none;
+}
+
+.scroll-btn {
+  flex: 0 0 22px;
+  width: 22px;
+  border: none;
+  border-radius: 4px;
+  margin: 4px 0 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.scroll-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-strong);
 }
 
 .drag-rest {
@@ -67,29 +263,53 @@ function onMiddleClick(event: MouseEvent, tabId: string): void {
 }
 
 .tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   max-width: 160px;
-  height: calc(100% - 4px);
-  margin-top: 4px;
+  height: calc(100% - 5px);
+  margin-top: 5px;
+  margin-right: 1px;
   padding: 0 8px 0 12px;
-  border: none;
-  border-radius: 6px 6px 0 0;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 7px 7px 0 0;
   background: transparent;
   color: var(--text-muted);
   flex-shrink: 0;
   -webkit-app-region: no-drag;
 }
 
+/* Chrome-style hairline between idle tabs */
+.tab:not(.active):not(:hover) + .tab:not(.active):not(:hover)::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 28%;
+  bottom: 28%;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.22);
+  pointer-events: none;
+}
+
 .tab:hover {
-  background: var(--bg-hover);
+  background: rgba(255, 255, 255, 0.08);
   color: var(--text);
+  z-index: 1;
 }
 
 .tab.active {
-  background: var(--bg-elevated);
+  z-index: 2;
+  background: #3f3f46;
+  border-color: rgba(255, 255, 255, 0.14);
   color: var(--text-strong);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.tab.active .close {
+  opacity: 0.75;
 }
 
 .tab.settings .title,

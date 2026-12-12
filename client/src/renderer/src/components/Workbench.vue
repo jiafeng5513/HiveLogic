@@ -121,7 +121,8 @@ const centerSize = computed(() => {
                   <GridChartPanel
                     :tab-id="tab.id"
                     :symbol="tab.symbol"
-                    :market="tab.market || 'spot'"
+                    :exchange="tab.exchange || 'binance'"
+                    :product="tab.product || tab.market || 'spot'"
                     :timeframe="tab.timeframe"
                     :grid-layout="tab.gridLayout || '1x1'"
                     :layout-id="tab.layoutId"

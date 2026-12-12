@@ -12,6 +12,18 @@
   --text-strong: #f3f3f3;
   --accent: #3794ff;
   --accent-soft: rgba(55, 148, 255, 0.16);
+  /* TradeCanvas chrome fallbacks (JS also forces these on .tcw-root). */
+  --tcw-bg: var(--bg-app);
+  --tcw-bg-surface: var(--bg-panel);
+  --tcw-bg-elevated: var(--bg-elevated);
+  --tcw-border: var(--border-soft);
+  --tcw-text: var(--text);
+  --tcw-text-muted: var(--text-muted);
+  --tcw-text-dim: var(--text-muted);
+  --tcw-accent: var(--accent);
+  --tcw-accent-soft: var(--accent-soft);
+  --tcw-accent-fill: var(--accent);
+  --tcw-accent-ink: #ffffff;
   --danger: #f14c4c;
   --ok: #89d185;
   --warn: #cca700;

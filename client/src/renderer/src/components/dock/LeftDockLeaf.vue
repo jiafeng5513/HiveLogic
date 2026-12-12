@@ -17,10 +17,16 @@ import {
   setLeftDockDropHighlight
 } from './leftDockDrag'
 import { chartStore } from '../../stores/chart'
+import { screenerStore } from '../../stores/screener'
 import { workspaceStore } from '../../stores/workspace'
 import { layoutStore } from '../../stores/layout'
 import { tabsStore } from '../../stores/tabs'
-import { MARKET_LABEL, watchlistKey, type WatchlistItem } from '../../market/types'
+import {
+  EXCHANGE_LABEL,
+  PRODUCT_LABEL,
+  instrumentKey,
+  type WatchlistItem
+} from '../../market/types'
 import { schedulePythonRecalculate, unloadPythonIndicator } from '../../python/orchestrator'
 
 const props = defineProps<{
@@ -86,13 +92,25 @@ function onPlusPick(id: LeftDockKind): void {
 }
 
 function selectSymbol(item: WatchlistItem): void {
-  chartStore.setSymbol(item.symbol, item.market)
-  tabsStore.openChartTab(item.symbol, { focus: true, market: item.market })
+  chartStore.setSymbol(item.symbol, item.product, item.exchange)
+  tabsStore.openChartTab(item.symbol, {
+    focus: true,
+    product: item.product,
+    exchange: item.exchange
+  })
+}
+
+function resolveIsTradFi(item: WatchlistItem): boolean {
+  if (item.isTradFi) return true
+  const key = instrumentKey(item)
+  return screenerStore.state.rows.some((r) => instrumentKey(r) === key && r.isTradFi)
 }
 
 function watchlistLabel(item: WatchlistItem): string {
-  if (item.market === 'spot') return item.symbol
-  return `${item.symbol} · ${MARKET_LABEL[item.market]}`
+  const bits = [item.symbol, EXCHANGE_LABEL[item.exchange]]
+  if (item.product !== 'spot') bits.push(PRODUCT_LABEL[item.product])
+  if (resolveIsTradFi(item)) bits.push('TradFi')
+  return bits.join(' · ')
 }
 
 function selectIndicator(path: string): void {
@@ -319,14 +337,21 @@ onBeforeUnmount(() => {
       <ul v-else-if="activeTab?.kind === 'watchlist'" class="list panel-list">
         <li
           v-for="item in chartStore.state.watchlist"
-          :key="watchlistKey(item)"
+          :key="instrumentKey(item)"
           class="list-item"
           :class="{
             active:
               item.symbol === activeSymbol &&
-              item.market === (tabsStore.activeTab.value?.kind === 'chart'
-                ? tabsStore.activeTab.value.market || 'spot'
-                : 'spot')
+              item.exchange ===
+                (tabsStore.activeTab.value?.kind === 'chart'
+                  ? tabsStore.activeTab.value.exchange || 'binance'
+                  : 'binance') &&
+              item.product ===
+                (tabsStore.activeTab.value?.kind === 'chart'
+                  ? tabsStore.activeTab.value.product ||
+                    tabsStore.activeTab.value.market ||
+                    'spot'
+                  : 'spot')
           }"
           @click="selectSymbol(item)"
         >

@@ -188,7 +188,7 @@ const comingSoon = [
         </button>
         <button class="card launch-card" type="button" @click="openScreener">
           <div class="card-title">筛选器</div>
-          <div class="card-meta muted">当前数据源全部可交易标的</div>
+          <div class="card-meta muted">Binance / OKX · 现货与合约</div>
         </button>
         <button
           v-for="item in comingSoon"
