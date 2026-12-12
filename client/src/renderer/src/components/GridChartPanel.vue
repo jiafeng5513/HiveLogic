@@ -346,7 +346,7 @@ function bindFlyoutObserver(body: HTMLElement | null): void {
  * Keep control shorter than the bar so touch min(40px) icons still fit without clipping.
  */
 const SHARED_TOOLBAR_SIZE_VARS: Record<string, string> = {
-  '--tcw-toolbar-h': '52px',
+  '--tcw-toolbar-h': '40px',
   '--tcw-control-h': '36px',
   '--tcw-control-h-sm': '32px',
   '--tcw-icon': '18px',
