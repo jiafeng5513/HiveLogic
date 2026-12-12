@@ -161,7 +161,7 @@ def calculate(bars, inputs):
 - 新结果到达时用 `chart.replaceIndicator`（或等价 API）替换同 id 实例。
 - 主图 / 副图、线颜色等优先来自脚本 `META`；不足时用适配器默认值。
 - 图例齿轮设置对话框：`META.inputs` → TC `descriptor.inputs`；确认后 `indicatorChange(params)` → 编排层带新 inputs 调 Python 重算（已接通并验收）。
-- 右侧参数面板：`ParamsPanel` 读活实例同一套 `META.inputs`；入口在左上角品牌菜单「打开参数面板」（已接通并验收）。
+- 参数面板：`ParamsPanel` 读活实例同一套 `META.inputs`；可创建于**左栏 Dock**（`params`）；品牌菜单「打开参数面板」接通左栏（已验收）。
 
 ---
 
@@ -328,7 +328,7 @@ META / inputs → lookback N
 - [x] 报错跳 Monaco；日志行可点  
 - [x] `fs.watch` 外部改文件自动重算  
 - [x] 周期调到 >1000：多页补史或「历史不足」提示  
-- [x] 齿轮 / 右侧参数面板改参触发重绘  
+- [x] 齿轮 / 参数面板改参触发重绘（面板现位于左栏 Dock）  
 - [x] 脚本 `update` + data-update 帧节流  
 - [ ] P3 embedded / H2 本地 OHLC — **后置**
 

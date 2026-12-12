@@ -1,4 +1,5 @@
 import { reactive, readonly } from 'vue'
+import { requestWorkspaceUiPersist } from '../utils/workspaceUiPersist'
 
 /** Builtin panel kinds (unique across the dock tree). */
 export type BuiltinDockKind = 'agent' | 'logs'
@@ -40,7 +41,6 @@ export const DOCK_ADDABLE: { id: BuiltinDockKind | 'editor'; label: string; disa
   { id: 'logs', label: '日志' }
 ]
 
-const STORAGE_KEY = 'hivelogic.ideDockTree'
 let seq = 0
 
 function uid(prefix = 'd'): string {
@@ -262,39 +262,36 @@ function hydrateNode(raw: unknown): DockNode | null {
   return null
 }
 
-function loadTree(): DockNode {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return createDefaultDockTree()
-    const parsed = hydrateNode(JSON.parse(raw))
-    return parsed ?? createDefaultDockTree()
-  } catch {
-    return createDefaultDockTree()
-  }
-}
-
 type IdeDockState = {
   tree: DockNode | null
 }
 
 const state = reactive<IdeDockState>({
-  tree: loadTree()
+  tree: createDefaultDockTree()
 })
 
 type TreeListener = () => void
 const listeners = new Set<TreeListener>()
 
 function notify(): void {
-  persist()
+  requestWorkspaceUiPersist()
   for (const fn of listeners) fn()
 }
 
-function persist(): void {
-  if (!state.tree) {
-    localStorage.removeItem(STORAGE_KEY)
-    return
-  }
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.tree))
+/** Replace tree from disk / migration (caller suppresses persist). */
+function hydrateFromDisk(raw: unknown): void {
+  const parsed = hydrateNode(raw)
+  state.tree = parsed ?? createDefaultDockTree()
+  for (const fn of listeners) fn()
+}
+
+function resetForWorkspace(): void {
+  state.tree = createDefaultDockTree()
+  for (const fn of listeners) fn()
+}
+
+function exportTree(): DockNode | null {
+  return state.tree ? cloneNode(state.tree) : null
 }
 
 function setTree(next: DockNode | null): void {
@@ -653,5 +650,8 @@ export const ideDockStore = {
   fileTabId,
   dockTabLabel,
   createDefaultDockTree,
-  topRightLeafId
+  topRightLeafId,
+  hydrateFromDisk,
+  resetForWorkspace,
+  exportTree
 }

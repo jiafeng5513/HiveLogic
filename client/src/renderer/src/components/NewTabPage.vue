@@ -50,6 +50,10 @@ function openSettings(): void {
   tabsStore.openSettingsTab()
 }
 
+function openScreener(): void {
+  tabsStore.openScreenerTab({ replaceTabId: props.tabId })
+}
+
 function cloneLayout(layoutId: string): void {
   const created = layoutsStore.cloneLayout(layoutId)
   if (created) tabsStore.closeTab(props.tabId)
@@ -91,7 +95,6 @@ function deleteLayout(item: ChartLayout, event: Event): void {
 }
 
 const comingSoon = [
-  { id: 'screener', title: '筛选器', hint: '即将推出' },
   { id: 'news', title: '新闻流', hint: '即将推出' },
   { id: 'heatmap', title: '热图', hint: '即将推出' }
 ]
@@ -182,6 +185,10 @@ const comingSoon = [
         <button class="card launch-card" type="button" @click="openSettings">
           <div class="card-title">设置</div>
           <div class="card-meta muted">工作区与运行时偏好</div>
+        </button>
+        <button class="card launch-card" type="button" @click="openScreener">
+          <div class="card-title">筛选器</div>
+          <div class="card-meta muted">当前数据源全部可交易标的</div>
         </button>
         <button
           v-for="item in comingSoon"

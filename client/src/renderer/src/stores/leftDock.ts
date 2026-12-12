@@ -1,4 +1,5 @@
 import { reactive, readonly } from 'vue'
+import { requestWorkspaceUiPersist } from '../utils/workspaceUiPersist'
 
 /** Builtin panel kinds for the left dock (unique across the tree). */
 export type LeftDockKind = 'indicators' | 'strategies' | 'watchlist' | 'params'
@@ -37,7 +38,6 @@ export const LEFT_DOCK_ADDABLE: { id: LeftDockKind; label: string }[] = [
   { id: 'params', label: '参数' }
 ]
 
-const STORAGE_KEY = 'hivelogic.leftDockTree'
 let seq = 0
 
 function uid(prefix = 'ld'): string {
@@ -222,39 +222,35 @@ function hydrateNode(raw: unknown): LeftDockNode | null {
   return null
 }
 
-function loadTree(): LeftDockNode {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return createDefaultLeftDockTree()
-    const parsed = hydrateNode(JSON.parse(raw))
-    return parsed ?? createDefaultLeftDockTree()
-  } catch {
-    return createDefaultLeftDockTree()
-  }
-}
-
 type LeftDockState = {
   tree: LeftDockNode | null
 }
 
 const state = reactive<LeftDockState>({
-  tree: loadTree()
+  tree: createDefaultLeftDockTree()
 })
 
 type TreeListener = () => void
 const listeners = new Set<TreeListener>()
 
 function notify(): void {
-  persist()
+  requestWorkspaceUiPersist()
   for (const fn of listeners) fn()
 }
 
-function persist(): void {
-  if (!state.tree) {
-    localStorage.removeItem(STORAGE_KEY)
-    return
-  }
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.tree))
+function hydrateFromDisk(raw: unknown): void {
+  const parsed = hydrateNode(raw)
+  state.tree = parsed ?? createDefaultLeftDockTree()
+  for (const fn of listeners) fn()
+}
+
+function resetForWorkspace(): void {
+  state.tree = createDefaultLeftDockTree()
+  for (const fn of listeners) fn()
+}
+
+function exportTree(): LeftDockNode | null {
+  return state.tree ? cloneNode(state.tree) : null
 }
 
 function setTree(next: LeftDockNode | null): void {
@@ -458,5 +454,8 @@ export const leftDockStore = {
   collectLeaves: () => (state.tree ? collectLeaves(state.tree) : []),
   onChange,
   leftDockTabLabel,
-  createDefaultLeftDockTree
+  createDefaultLeftDockTree,
+  hydrateFromDisk,
+  resetForWorkspace,
+  exportTree
 }

@@ -10,11 +10,27 @@ import { tabsStore } from './tabs'
 import { layoutsStore } from './layouts'
 import { layoutStore } from './layout'
 import { ideDockStore } from './ideDock'
+import { leftDockStore } from './leftDock'
+import { chartStore } from './chart'
 import { schedulePythonRecalculate } from '../python/orchestrator'
+import {
+  clearMigratedLocalStorageKeys,
+  clearWorkspaceUiPersist,
+  configureWorkspaceUiPersist,
+  enabledIndicatorsToAbsolute,
+  enabledIndicatorsToRelative,
+  flushWorkspaceUiPersist,
+  LOCAL_CONFIG_VERSION,
+  migrateFromLocalStorage,
+  readWorkspaceLocalFile,
+  requestWorkspaceUiPersist,
+  rewriteIdeDockPaths,
+  withUiPersistSuppressed,
+  type WorkspaceLocalFile
+} from '../utils/workspaceUiPersist'
 
 const RECENT_KEY = 'hivelogic.recentWorkspaces'
 const LAST_KEY = 'hivelogic.lastWorkspace'
-const ENABLED_INDICATORS_KEY = 'hivelogic.enabledIndicators'
 const MAX_RECENT = 8
 
 type WorkspaceState = {
@@ -39,20 +55,8 @@ type WorkspaceState = {
   pythonCalculateCount: number
 }
 
-function loadEnabledIndicators(): string[] {
-  try {
-    const raw = localStorage.getItem(ENABLED_INDICATORS_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as unknown
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter((p): p is string => typeof p === 'string' && !!p)
-  } catch {
-    return []
-  }
-}
-
-function persistEnabledIndicators(paths: string[]): void {
-  localStorage.setItem(ENABLED_INDICATORS_KEY, JSON.stringify(paths))
+function persistEnabledIndicators(_paths: string[]): void {
+  requestWorkspaceUiPersist()
 }
 
 const state = reactive<WorkspaceState>({
@@ -64,13 +68,65 @@ const state = reactive<WorkspaceState>({
   editorTabs: [],
   activeEditorPath: null,
   activeIndicatorPath: null,
-  enabledIndicatorPaths: loadEnabledIndicators(),
+  enabledIndicatorPaths: [],
   activeFileEpoch: 0,
   pythonStatus: 'stopped',
   pythonPort: null,
   pythonLastError: null,
   pythonCalculateCount: 0
 })
+
+function buildLocalPayload(): WorkspaceLocalFile {
+  const root = state.current?.path
+  const ideRaw = ideDockStore.exportTree()
+  return {
+    version: LOCAL_CONFIG_VERSION,
+    workbench: layoutStore.exportWorkbench(),
+    leftDockTree: leftDockStore.exportTree(),
+    ideDockTree: root && ideRaw ? rewriteIdeDockPaths(ideRaw, root, 'toRel') : ideRaw,
+    tabs: tabsStore.exportSession(),
+    chartLayouts: layoutsStore.exportUserLayouts(),
+    enabledIndicators: root
+      ? enabledIndicatorsToRelative(root, state.enabledIndicatorPaths)
+      : state.enabledIndicatorPaths,
+    watchlist: chartStore.exportWatchlist()
+  }
+}
+
+function applyLocalConfig(root: string, data: WorkspaceLocalFile | null): void {
+  withUiPersistSuppressed(() => {
+    layoutStore.hydrateWorkbench(data?.workbench ?? null)
+    if (data?.leftDockTree != null) leftDockStore.hydrateFromDisk(data.leftDockTree)
+    else leftDockStore.resetForWorkspace()
+
+    if (data?.ideDockTree != null) {
+      ideDockStore.hydrateFromDisk(rewriteIdeDockPaths(data.ideDockTree, root, 'toAbs'))
+    } else {
+      ideDockStore.resetForWorkspace()
+    }
+
+    layoutsStore.bootstrapWorkspace(root, data?.chartLayouts ?? null)
+    tabsStore.bootstrapWorkspace(root, data?.tabs ?? null)
+
+    state.enabledIndicatorPaths = enabledIndicatorsToAbsolute(
+      root,
+      data?.enabledIndicators ?? []
+    )
+
+    if (Array.isArray(data?.watchlist)) {
+      chartStore.setWatchlist(data.watchlist)
+    }
+
+    // Sync editor MRU from dock open files
+    const openFiles = ideDockStore.listOpenEditorPaths().filter((p) => !!p)
+    state.editorTabs = openFiles
+    const dockActive = ideDockStore.getActiveEditorPath()
+    state.activeEditorPath =
+      dockActive && dockActive.length > 0
+        ? dockActive
+        : (openFiles[openFiles.length - 1] ?? null)
+  })
+}
 
 let unsubscribePython: (() => void) | null = null
 let unsubscribeIndicatorWatch: (() => void) | null = null
@@ -175,16 +231,40 @@ async function startIndicatorWatch(workspacePath: string): Promise<void> {
 }
 
 async function openWorkspace(ws: WorkspaceResult): Promise<void> {
+  // Flush previous workspace before switching.
+  if (state.current?.path && state.current.path !== ws.path) {
+    await flushWorkspaceUiPersist()
+    clearWorkspaceUiPersist()
+  }
+
   state.current = ws
   remember(ws)
   await window.api.ensureDemoIndicator(ws.path)
+
+  let disk = await readWorkspaceLocalFile(ws.path)
+  let migrated = false
+  if (!disk) {
+    disk = migrateFromLocalStorage(ws.path)
+    migrated = !!disk
+  }
+
+  configureWorkspaceUiPersist(ws.path, buildLocalPayload)
+  applyLocalConfig(ws.path, disk)
+
   await refreshWorkspaceLists()
   // Chart indicator can be active without forcing an IdeDock editor tab.
   if (!state.activeEditorPath && state.activeIndicatorPath) {
     syncActiveEditor(state.activeIndicatorPath)
   }
-  layoutsStore.bootstrapWorkspace(ws.path)
-  tabsStore.bootstrapWorkspace(ws.path)
+
+  if (migrated) {
+    await flushWorkspaceUiPersist()
+    clearMigratedLocalStorageKeys(ws.path)
+  } else {
+    // Ensure local.json exists even when defaults were used.
+    requestWorkspaceUiPersist()
+  }
+
   await startIndicatorWatch(ws.path)
 }
 
@@ -206,8 +286,16 @@ function closeWorkspace(): void {
   unsubscribeIndicatorWatch?.()
   unsubscribeIndicatorWatch = null
   void window.api.unwatchIndicators().catch(() => undefined)
+  void flushWorkspaceUiPersist().finally(() => {
+    clearWorkspaceUiPersist()
+  })
   tabsStore.clearWorkspaceSession()
   layoutsStore.clearWorkspace()
+  withUiPersistSuppressed(() => {
+    layoutStore.resetWorkbenchForWorkspace()
+    leftDockStore.resetForWorkspace()
+    ideDockStore.resetForWorkspace()
+  })
   state.current = null
   state.indicators = []
   state.strategies = []
@@ -216,7 +304,6 @@ function closeWorkspace(): void {
   state.activeIndicatorPath = null
   state.activeEditorPath = null
   state.enabledIndicatorPaths = []
-  persistEnabledIndicators([])
   localStorage.removeItem(LAST_KEY)
 }
 

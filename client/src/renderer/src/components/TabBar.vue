@@ -19,7 +19,8 @@ function onMiddleClick(event: MouseEvent, tabId: string): void {
         :class="{
           active: tab.id === tabsStore.state.activeTabId,
           settings: tab.kind === 'settings',
-          newtab: tab.kind === 'newtab'
+          newtab: tab.kind === 'newtab',
+          screener: tab.kind === 'screener'
         }"
         type="button"
         role="tab"
@@ -92,7 +93,8 @@ function onMiddleClick(event: MouseEvent, tabId: string): void {
 }
 
 .tab.settings .title,
-.tab.newtab .title {
+.tab.newtab .title,
+.tab.screener .title {
   font-style: italic;
 }
 

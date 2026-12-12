@@ -27,7 +27,10 @@
 | 文档 | 说明 |
 | --- | --- |
 | [01-重启.md](./implementation/01-重启.md) | 图表客户端与 Python 运行时的产品共识 |
-| [02-总体规划.md](./implementation/02-总体规划.md) | 总进度、缺口、里程碑 |
+| [02-总体规划.md](./implementation/02-总体规划.md) | 总进度、已完成里程碑（P1～W1 / S1 ✅） |
 | [03-Python指标运行时.md](./implementation/03-Python指标运行时.md) | Python 指标架构、契约、P1–P3 分期与验收 |
+| [04-页面布局优化.md](./implementation/04-页面布局优化.md) | L1 页面布局（已完成）与窗口壳说明 |
+| [05-未完成清单.md](./implementation/05-未完成清单.md) | 搁置待拍板 / polish / 远期 / 不做 |
+| [06-标的筛选器.md](./implementation/06-标的筛选器.md) | S1 标的列表 / 筛选器 |
 
 新文档：调研/边界进 `strategy/`；正在落地的共识、进度与子系统计划进 `implementation/`。交叉引用用相对路径。

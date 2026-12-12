@@ -1,5 +1,5 @@
 import { app, shell, BrowserWindow, ipcMain, dialog, nativeImage } from 'electron'
-import { join, basename, resolve } from 'path'
+import { join, basename, resolve, dirname } from 'path'
 import {
   existsSync,
   mkdirSync,
@@ -403,6 +403,7 @@ function registerIpc(): void {
     IPC.writeTextFile,
     async (_event, filePath: string, content: string): Promise<void> => {
       selfWriteIgnoreUntil.set(filePath, Date.now() + 1000)
+      mkdirSync(dirname(filePath), { recursive: true })
       writeFileSync(filePath, content, 'utf-8')
     }
   )

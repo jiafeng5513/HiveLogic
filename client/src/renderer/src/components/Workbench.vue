@@ -8,6 +8,7 @@ import LeftSidebar from './LeftSidebar.vue'
 import GridChartPanel from './GridChartPanel.vue'
 import SettingsTab from './SettingsTab.vue'
 import NewTabPage from './NewTabPage.vue'
+import ScreenerPage from './ScreenerPage.vue'
 import IdeDock from './IdeDock.vue'
 import StatusBar from './StatusBar.vue'
 import WindowControls from './WindowControls.vue'
@@ -108,6 +109,9 @@ const centerSize = computed(() => {
               <div v-if="activeNewTabId" v-show="activeKind === 'newtab'" class="stage-layer">
                 <NewTabPage :tab-id="activeNewTabId" />
               </div>
+              <div v-show="activeKind === 'screener'" class="stage-layer">
+                <ScreenerPage />
+              </div>
               <template v-for="tab in tabsStore.chartTabs.value" :key="tab.id">
                 <div
                   v-if="tabsStore.isChartAlive(tab.id)"
@@ -117,6 +121,7 @@ const centerSize = computed(() => {
                   <GridChartPanel
                     :tab-id="tab.id"
                     :symbol="tab.symbol"
+                    :market="tab.market || 'spot'"
                     :timeframe="tab.timeframe"
                     :grid-layout="tab.gridLayout || '1x1'"
                     :layout-id="tab.layoutId"

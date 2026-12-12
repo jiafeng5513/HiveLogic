@@ -20,6 +20,7 @@ import { chartStore } from '../../stores/chart'
 import { workspaceStore } from '../../stores/workspace'
 import { layoutStore } from '../../stores/layout'
 import { tabsStore } from '../../stores/tabs'
+import { MARKET_LABEL, watchlistKey, type WatchlistItem } from '../../market/types'
 import { schedulePythonRecalculate, unloadPythonIndicator } from '../../python/orchestrator'
 
 const props = defineProps<{
@@ -84,9 +85,14 @@ function onPlusPick(id: LeftDockKind): void {
   }
 }
 
-function selectSymbol(symbol: string): void {
-  chartStore.setSymbol(symbol)
-  tabsStore.openChartTab(symbol, { focus: true })
+function selectSymbol(item: WatchlistItem): void {
+  chartStore.setSymbol(item.symbol, item.market)
+  tabsStore.openChartTab(item.symbol, { focus: true, market: item.market })
+}
+
+function watchlistLabel(item: WatchlistItem): string {
+  if (item.market === 'spot') return item.symbol
+  return `${item.symbol} · ${MARKET_LABEL[item.market]}`
 }
 
 function selectIndicator(path: string): void {
@@ -312,13 +318,19 @@ onBeforeUnmount(() => {
 
       <ul v-else-if="activeTab?.kind === 'watchlist'" class="list panel-list">
         <li
-          v-for="symbol in chartStore.state.watchlist"
-          :key="symbol"
+          v-for="item in chartStore.state.watchlist"
+          :key="watchlistKey(item)"
           class="list-item"
-          :class="{ active: symbol === activeSymbol }"
-          @click="selectSymbol(symbol)"
+          :class="{
+            active:
+              item.symbol === activeSymbol &&
+              item.market === (tabsStore.activeTab.value?.kind === 'chart'
+                ? tabsStore.activeTab.value.market || 'spot'
+                : 'spot')
+          }"
+          @click="selectSymbol(item)"
         >
-          {{ symbol }}
+          {{ watchlistLabel(item) }}
         </li>
       </ul>
 

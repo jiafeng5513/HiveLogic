@@ -11,8 +11,12 @@
 workspace/
   indicators/     # 自定义指标脚本（随仓提交）
   strategies/     # 策略（第一版可空）
-  .hivelogic/     # 工作区配置（可共享部分提交；本机覆盖见下方 gitignore）
+  .hivelogic/
+    workspace.json  # 可共享元数据（随仓提交）
+    local.json      # 本机 UI 会话（W1；gitignore，勿提交）
 ```
+
+`local.json` 含：workbench 模式/分栏比例、左右 Dock 树、主区 Tab、用户图表布局、启用的指标（相对路径）。
 
 ## 环境变量
 

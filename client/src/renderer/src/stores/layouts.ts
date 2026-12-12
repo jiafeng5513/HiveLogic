@@ -2,6 +2,7 @@ import { computed, reactive, readonly } from 'vue'
 import type { LayoutStorage, SavedLayout, SavedLayoutSummary } from '@tradecanvas/chart/widget'
 import { layoutStore } from './layout'
 import { tabsStore } from './tabs'
+import { requestWorkspaceUiPersist } from '../utils/workspaceUiPersist'
 
 export type ChartLayout = {
   id: string
@@ -66,13 +67,9 @@ const state = reactive<LayoutsState>({
   userLayouts: []
 })
 
-function storageKey(workspacePath: string): string {
-  return `hivelogic.layouts:${workspacePath}`
-}
-
 function persist(): void {
   if (!state.workspacePath) return
-  localStorage.setItem(storageKey(state.workspacePath), JSON.stringify(state.userLayouts))
+  requestWorkspaceUiPersist()
 }
 
 function normalizeLoaded(item: ChartLayout): ChartLayout | null {
@@ -92,16 +89,13 @@ function normalizeLoaded(item: ChartLayout): ChartLayout | null {
   }
 }
 
-function bootstrapWorkspace(workspacePath: string): void {
+function bootstrapWorkspace(workspacePath: string, savedLayouts?: unknown[] | null): void {
   state.workspacePath = workspacePath
   state.userLayouts = []
   try {
-    const raw = localStorage.getItem(storageKey(workspacePath))
-    if (!raw) return
-    const parsed = JSON.parse(raw) as ChartLayout[]
-    if (!Array.isArray(parsed)) return
-    state.userLayouts = parsed
-      .map(normalizeLoaded)
+    if (!Array.isArray(savedLayouts)) return
+    state.userLayouts = savedLayouts
+      .map((item) => normalizeLoaded(item as ChartLayout))
       .filter((item): item is ChartLayout => item != null)
   } catch {
     // ignore
@@ -109,9 +103,12 @@ function bootstrapWorkspace(workspacePath: string): void {
 }
 
 function clearWorkspace(): void {
-  if (state.workspacePath) persist()
   state.workspacePath = null
   state.userLayouts = []
+}
+
+function exportUserLayouts(): ChartLayout[] {
+  return state.userLayouts.map((item) => ({ ...item }))
 }
 
 function renameLayout(id: string, name: string): void {
@@ -249,6 +246,7 @@ export const layoutsStore = {
   BUILTIN_QUAD,
   bootstrapWorkspace,
   clearWorkspace,
+  exportUserLayouts,
   renameLayout,
   toggleStar,
   removeLayout,

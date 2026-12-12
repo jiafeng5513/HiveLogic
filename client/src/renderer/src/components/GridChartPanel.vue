@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { BinanceAdapter, type TimeFrame } from '@tradecanvas/chart'
+import { binanceAdapterEndpoints, type MarketKind } from '../market/types'
 import {
   ChartWidgetGrid,
   GRID_SHAPES,
@@ -45,11 +46,17 @@ const LAYOUT_CHOICES: readonly GridLayout[] = [
 const props = defineProps<{
   tabId: string
   symbol: string
+  market?: MarketKind
   timeframe: string
   gridLayout?: string
   layoutId?: string
   active: boolean
 }>()
+
+function createAdapter(): BinanceAdapter {
+  const endpoints = binanceAdapterEndpoints(props.market ?? 'spot')
+  return new BinanceAdapter(endpoints)
+}
 
 const host = ref<HTMLDivElement | null>(null)
 const sharedToolbar = ref<HTMLDivElement | null>(null)
@@ -122,7 +129,7 @@ function chartCountFor(layout: GridLayout): number {
 }
 
 function cellSymbols(count: number): string[] {
-  const list = chartStore.state.watchlist
+  const list = chartStore.watchlistSymbols()
   const primary = props.symbol.trim().toUpperCase() || 'BTCUSDT'
   const out: string[] = [primary]
   for (let i = 0; i < count - 1; i++) {
@@ -472,7 +479,7 @@ function bindActiveWidget(widget: ChartWidget): void {
   const onSymbol = (symbol: string): void => {
     syncingFromGrid = true
     tabsStore.updateChartSymbol(props.tabId, symbol)
-    chartStore.setSymbol(symbol)
+    chartStore.setSymbol(symbol, props.market ?? 'spot')
     if (props.active) {
       chartStore.setFeedStatus('live')
       chartStore.setLastBarTime(Date.now())
@@ -895,7 +902,7 @@ function createGrid(): void {
       drawings: false,
       replay: false
     },
-    adapter: () => new BinanceAdapter(),
+    adapter: () => createAdapter(),
     widget: {
       theme: 'dark',
       locale: 'zh',
@@ -920,7 +927,7 @@ function createGrid(): void {
       // L1: shell LeftSidebar owns watchlist; disable TC duplicate panel.
       watchlist: false,
       timeframes: ['1m', '5m', '15m', '1h', '4h', '1d'],
-      symbols: [...chartStore.state.watchlist],
+      symbols: chartStore.watchlistSymbols(),
       features: {
         accountPanel: false,
         orderTicket: false,
@@ -950,7 +957,7 @@ function createGrid(): void {
       if (symbol) {
         syncingFromGrid = true
         tabsStore.updateChartSymbol(props.tabId, symbol)
-        chartStore.setSymbol(symbol)
+        chartStore.setSymbol(symbol, props.market ?? 'spot')
         syncingFromGrid = false
       }
     },

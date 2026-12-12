@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { BinanceAdapter, type TimeFrame } from '@tradecanvas/chart'
+import { binanceAdapterEndpoints } from '../market/types'
 import { ChartWidget } from '@tradecanvas/chart/widget'
 import { registerWidgetLocales } from '@tradecanvas/chart/widget/locales'
 import { chartStore, type Timeframe } from '../stores/chart'
@@ -65,7 +66,7 @@ function createWidget(): void {
     timeframe: (props.timeframe || '1h') as TimeFrame,
     theme: 'dark',
     locale: 'zh',
-    adapter: new BinanceAdapter(),
+    adapter: new BinanceAdapter(binanceAdapterEndpoints('spot')),
     // H1: page size only (Binance ≤1000/request). Long lookback pages via loadMoreHistory.
     historyLimit: 1000,
     historyPageSize: 1000,
@@ -92,7 +93,7 @@ function createWidget(): void {
       keyPrefix: `tcw:layout:${props.tabId}:`
     },
     timeframes: ['1m', '5m', '15m', '1h', '4h', '1d'],
-    symbols: [...chartStore.state.watchlist],
+    symbols: chartStore.watchlistSymbols(),
     features: {
       accountPanel: false,
       orderTicket: false,

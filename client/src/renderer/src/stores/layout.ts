@@ -1,6 +1,10 @@
 import { reactive, readonly } from 'vue'
 import { ideDockStore } from './ideDock'
 import { leftDockStore } from './leftDock'
+import {
+  requestWorkspaceUiPersist,
+  type PersistedWorkbenchSlice
+} from '../utils/workspaceUiPersist'
 
 export type EditorReveal = {
   /** Absolute script path when known. */
@@ -48,30 +52,17 @@ type LayoutState = {
   ideFileTreeSize: number
 }
 
-const WORKBENCH_KEY = 'hivelogic.workbenchLayout'
 let logSeq = 0
 
-type PersistedWorkbench = Partial<{
-  mode: WorkbenchMode
-  ideUpperTab: IdeUpperTab
-  /** Legacy keys — still read for migration. */
-  rightTab: RightDockTab
-  editorPlacement: 'bottom' | 'side'
-  leftOpen: boolean
-  rightOpen: boolean
-  leftSize: number
-  rightSize: number
-  ideUpperSize: number
-  ideFileTreeOpen: boolean
-  ideFileTreeSize: number
-  /** Legacy sizes ignored for layout but tolerated in JSON. */
-  bottomSize: number
-  editorSideSize: number
-  /** @deprecated Left dock tree is stored separately. */
-  leftTab: LeftUpperTab
-  bottomTab: 'editor' | 'logs'
-  bottomOpen: boolean
-}>
+type PersistedWorkbench = PersistedWorkbenchSlice &
+  Partial<{
+    editorPlacement: 'bottom' | 'side'
+    bottomSize: number
+    editorSideSize: number
+    leftTab: LeftUpperTab
+    bottomTab: 'editor' | 'logs'
+    bottomOpen: boolean
+  }>
 
 const MODE_DEFAULTS: Record<
   WorkbenchMode,
@@ -106,16 +97,6 @@ const MODE_DEFAULTS: Record<
   }
 }
 
-function loadPersisted(): PersistedWorkbench {
-  try {
-    const raw = localStorage.getItem(WORKBENCH_KEY)
-    if (!raw) return {}
-    return JSON.parse(raw) as PersistedWorkbench
-  } catch {
-    return {}
-  }
-}
-
 function normalizeIdeUpperTab(saved: PersistedWorkbench, fallback: IdeUpperTab): IdeUpperTab {
   if (saved.ideUpperTab === 'editor' || saved.ideUpperTab === 'params' || saved.ideUpperTab === 'agent') {
     return saved.ideUpperTab
@@ -124,27 +105,28 @@ function normalizeIdeUpperTab(saved: PersistedWorkbench, fallback: IdeUpperTab):
   return fallback
 }
 
-const saved = loadPersisted()
-const mode0: WorkbenchMode =
-  saved.mode === 'watch' || saved.mode === 'code' || saved.mode === 'agent' ? saved.mode : 'watch'
-const base = MODE_DEFAULTS[mode0]
+const base = MODE_DEFAULTS.watch
 
 const state = reactive<LayoutState>({
   logs: [{ id: 0, text: '[app] HiveLogic client started' }],
   editorReveal: null,
-  mode: mode0,
-  ideUpperTab: normalizeIdeUpperTab(saved, base.ideUpperTab),
-  leftOpen: saved.leftOpen ?? base.leftOpen,
-  rightOpen: saved.rightOpen ?? base.rightOpen,
-  leftSize: saved.leftSize ?? base.leftSize,
-  rightSize: saved.rightSize ?? base.rightSize,
-  ideUpperSize: saved.ideUpperSize ?? base.ideUpperSize,
-  ideFileTreeOpen: saved.ideFileTreeOpen ?? false,
-  ideFileTreeSize: saved.ideFileTreeSize ?? 28
+  mode: 'watch',
+  ideUpperTab: base.ideUpperTab,
+  leftOpen: base.leftOpen,
+  rightOpen: base.rightOpen,
+  leftSize: base.leftSize,
+  rightSize: base.rightSize,
+  ideUpperSize: base.ideUpperSize,
+  ideFileTreeOpen: false,
+  ideFileTreeSize: 28
 })
 
 function persistWorkbench(): void {
-  const payload: PersistedWorkbench = {
+  requestWorkspaceUiPersist()
+}
+
+function exportWorkbench(): PersistedWorkbenchSlice {
+  return {
     mode: state.mode,
     ideUpperTab: state.ideUpperTab,
     rightTab: state.ideUpperTab === 'editor' ? 'params' : state.ideUpperTab,
@@ -156,7 +138,27 @@ function persistWorkbench(): void {
     ideFileTreeOpen: state.ideFileTreeOpen,
     ideFileTreeSize: state.ideFileTreeSize
   }
-  localStorage.setItem(WORKBENCH_KEY, JSON.stringify(payload))
+}
+
+function hydrateWorkbench(saved: PersistedWorkbench | null | undefined): void {
+  const mode0: WorkbenchMode =
+    saved?.mode === 'watch' || saved?.mode === 'code' || saved?.mode === 'agent'
+      ? saved.mode
+      : 'watch'
+  const d = MODE_DEFAULTS[mode0]
+  state.mode = mode0
+  state.ideUpperTab = normalizeIdeUpperTab(saved ?? {}, d.ideUpperTab)
+  state.leftOpen = saved?.leftOpen ?? d.leftOpen
+  state.rightOpen = saved?.rightOpen ?? d.rightOpen
+  state.leftSize = saved?.leftSize ?? d.leftSize
+  state.rightSize = saved?.rightSize ?? d.rightSize
+  state.ideUpperSize = saved?.ideUpperSize ?? d.ideUpperSize
+  state.ideFileTreeOpen = saved?.ideFileTreeOpen ?? false
+  state.ideFileTreeSize = saved?.ideFileTreeSize ?? 28
+}
+
+function resetWorkbenchForWorkspace(): void {
+  hydrateWorkbench(null)
 }
 
 /** @deprecated Left dock uses leftDockStore.openBuiltin. */
@@ -399,5 +401,8 @@ export const layoutStore = {
   ensureLeftOpen,
   closeLeftToEmpty,
   ensureRightOpen,
-  closeRightToEmpty
+  closeRightToEmpty,
+  exportWorkbench,
+  hydrateWorkbench,
+  resetWorkbenchForWorkspace
 }
