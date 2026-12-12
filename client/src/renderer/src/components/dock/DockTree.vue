@@ -7,6 +7,8 @@ defineOptions({ name: 'DockTree' })
 
 const props = defineProps<{
   node: DockNode
+  /** Leaf id that hosts panel toggle + window controls in its tab row. */
+  chromeHostLeafId?: string | null
 }>()
 
 function onResized(panes: { size: number }[]): void {
@@ -19,7 +21,11 @@ function onResized(panes: { size: number }[]): void {
 </script>
 
 <template>
-  <DockLeafView v-if="node.type === 'leaf'" :leaf="(node as import('../../stores/ideDock').DockLeaf)" />
+  <DockLeafView
+    v-if="node.type === 'leaf'"
+    :leaf="(node as import('../../stores/ideDock').DockLeaf)"
+    :chrome-host="chromeHostLeafId === node.id"
+  />
   <Splitpanes
     v-else
     class="dock-split"
@@ -32,7 +38,7 @@ function onResized(panes: { size: number }[]): void {
       :size="node.sizes[i] ?? 100 / node.children.length"
       :min-size="12"
     >
-      <DockTree :node="(child as DockNode)" />
+      <DockTree :node="(child as DockNode)" :chrome-host-leaf-id="chromeHostLeafId" />
     </Pane>
   </Splitpanes>
 </template>

@@ -5,6 +5,8 @@ import CodeEditor, { type MdViewMode } from '../CodeEditor.vue'
 import LogsPane from '../LogsPane.vue'
 import AgentPanel from '../AgentPanel.vue'
 import WorkspaceTree from '../WorkspaceTree.vue'
+import WindowControls from '../WindowControls.vue'
+import PanelToggle from '../PanelToggle.vue'
 import {
   DOCK_ADDABLE,
   dockTabLabel,
@@ -21,12 +23,21 @@ import {
 } from './dockDrag'
 import { workspaceStore } from '../../stores/workspace'
 import { layoutStore } from '../../stores/layout'
+import { useWindowChrome } from '../../composables/useWindowChrome'
 import { schedulePythonRecalculate } from '../../python/orchestrator'
 
-const props = defineProps<{
-  /** Accept store snapshots (possibly readonly arrays). */
-  leaf: DockLeaf | (Omit<DockLeaf, 'tabs'> & { tabs: readonly DockTab[] })
-}>()
+const props = withDefaults(
+  defineProps<{
+    /** Accept store snapshots (possibly readonly arrays). */
+    leaf: DockLeaf | (Omit<DockLeaf, 'tabs'> & { tabs: readonly DockTab[] })
+    /** Host right-column window chrome in this leaf's tab row (flush to window top). */
+    chromeHost?: boolean
+  }>(),
+  { chromeHost: false }
+)
+
+const { chrome } = useWindowChrome()
+const showWindowControls = computed(() => props.chromeHost && !chrome.usesNativeControls)
 
 const plusOpen = ref(false)
 const plusRoot = ref<HTMLElement | null>(null)
@@ -261,9 +272,12 @@ onBeforeUnmount(() => {
   <div class="dock-leaf">
     <div
       class="leaf-tabs"
+      :class="{ 'chrome-host': chromeHost }"
+      :style="chromeHost && !showWindowControls ? { paddingRight: `${chrome.rightInset}px` } : undefined"
       @dragover="onTabBarDragOver"
       @drop="onTabBarDrop($event)"
     >
+      <div v-if="chromeHost" class="tabs-drag-fill" aria-hidden="true" />
       <button
         v-for="tab in leaf.tabs"
         :key="tab.id"
@@ -298,9 +312,26 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div class="tabs-spacer" />
+      <div class="tabs-spacer" :class="{ drag: chromeHost }" />
 
-      <div v-if="isEditorActive" class="editor-tools">
+      <template v-if="chromeHost">
+        <PanelToggle side="right" :open="true" @click="layoutStore.toggleRight()" />
+        <WindowControls v-if="showWindowControls" />
+      </template>
+    </div>
+
+    <!-- File tools belong with the editor surface, not the window chrome row. -->
+    <div v-if="isEditorActive" class="editor-titlebar">
+      <nav v-if="breadcrumbParts.length" class="crumbs">
+        <template v-for="(part, i) in breadcrumbParts" :key="`${i}-${part}`">
+          <span v-if="i > 0" class="crumb-sep">›</span>
+          <span class="crumb" :class="{ current: i === breadcrumbParts.length - 1 }">{{
+            part
+          }}</span>
+        </template>
+      </nav>
+      <div v-else class="titlebar-spacer" />
+      <div class="editor-tools">
         <div v-if="isMarkdownActive" class="md-mode">
           <button
             type="button"
@@ -364,20 +395,6 @@ onBeforeUnmount(() => {
     </div>
 
     <div
-      v-if="isEditorActive && breadcrumbParts.length"
-      class="editor-titlebar"
-    >
-      <nav class="crumbs">
-        <template v-for="(part, i) in breadcrumbParts" :key="`${i}-${part}`">
-          <span v-if="i > 0" class="crumb-sep">›</span>
-          <span class="crumb" :class="{ current: i === breadcrumbParts.length - 1 }">{{
-            part
-          }}</span>
-        </template>
-      </nav>
-    </div>
-
-    <div
       ref="bodyRef"
       class="leaf-body"
       :class="{ 'drop-active': !!dropPos }"
@@ -435,6 +452,7 @@ onBeforeUnmount(() => {
 }
 
 .leaf-tabs {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -443,6 +461,27 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
   border-bottom: 1px solid var(--border-soft);
   user-select: none;
+}
+
+.leaf-tabs.chrome-host {
+  height: var(--topbar-h);
+  min-height: var(--topbar-h);
+}
+
+.tabs-drag-fill {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  -webkit-app-region: drag;
+}
+
+.leaf-tabs.chrome-host > :not(.tabs-drag-fill) {
+  position: relative;
+  z-index: 1;
+}
+
+.leaf-tabs.chrome-host > :not(.tabs-drag-fill):not(.tabs-spacer) {
+  -webkit-app-region: no-drag;
 }
 
 .tab {
@@ -459,6 +498,12 @@ onBeforeUnmount(() => {
   font-size: 12px;
   flex-shrink: 0;
   max-width: 140px;
+}
+
+.leaf-tabs.chrome-host .tab {
+  margin-top: 0;
+  height: 28px;
+  border-radius: 6px;
 }
 
 .tab-label {
@@ -553,6 +598,11 @@ onBeforeUnmount(() => {
   min-width: 8px;
 }
 
+.tabs-spacer.drag {
+  -webkit-app-region: drag;
+  align-self: stretch;
+}
+
 .editor-tools {
   display: flex;
   align-items: center;
@@ -615,10 +665,26 @@ onBeforeUnmount(() => {
 .editor-titlebar {
   display: flex;
   align-items: center;
+  gap: 8px;
   height: 26px;
-  padding: 0 10px;
+  padding: 0 6px 0 10px;
   flex-shrink: 0;
   border-bottom: 1px solid var(--border-soft);
+}
+
+.titlebar-spacer {
+  flex: 1;
+  min-width: 0;
+}
+
+.editor-titlebar .crumbs {
+  flex: 1;
+  min-width: 0;
+}
+
+.editor-titlebar .editor-tools {
+  flex-shrink: 0;
+  margin-left: auto;
 }
 
 .crumbs {

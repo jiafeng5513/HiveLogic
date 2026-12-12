@@ -35,6 +35,7 @@ import {
   startPythonRuntime,
   stopPythonRuntime
 } from './pythonRuntime'
+import { installAppMenu } from './appMenu'
 import appIconPath from '../../resources/icon.png?asset'
 
 const DEMO_INDICATOR = `"""Demo SMA — P1 sample for the Python indicator runtime."""
@@ -91,7 +92,7 @@ function getChrome(): WindowChrome {
       titleBarHeight: TITLE_BAR_HEIGHT
     }
   }
-  // Windows/Linux: frameless + in-app window controls (more reliable than titleBarOverlay).
+  // Win/Linux (TradingView-style): frameless + in-app window controls; no OS title/menu shell.
   return {
     platform: process.platform,
     usesNativeControls: false,
@@ -128,10 +129,11 @@ function createWindow(): void {
   }
 
   if (process.platform === 'darwin') {
+    // Content flush to top; traffic lights inset; menus live in the OS menu bar.
     windowOptions.titleBarStyle = 'hiddenInset'
     windowOptions.trafficLightPosition = { x: 14, y: 12 }
   } else {
-    // Win/Linux: fully custom chrome so Tab bar can fuse with the title area.
+    // Win/Linux: no system title/menu frame — col-chrome + WindowControls fuse with tabs.
     windowOptions.frame = false
   }
 
@@ -462,6 +464,7 @@ function registerIpc(): void {
 
 app.whenReady().then(() => {
   electronApp.setAppUserModelId('com.hivelogic.client')
+  installAppMenu()
 
   const dockIcon = resolveAppIcon()
   if (process.platform === 'darwin' && app.dock && dockIcon) {

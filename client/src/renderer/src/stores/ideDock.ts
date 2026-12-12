@@ -101,6 +101,17 @@ export function createDefaultDockTree(): DockSplit {
   }
 }
 
+/** Leaf that should host window chrome (top-right corner of the dock tree). */
+export function topRightLeafId(node: DockNode): string {
+  if (node.type === 'leaf') return node.id
+  if (node.direction === 'horizontal') {
+    // Top row → recurse into first child.
+    return topRightLeafId(node.children[0])
+  }
+  // Vertical: rightmost column.
+  return topRightLeafId(node.children[node.children.length - 1])
+}
+
 function cloneNode(node: DockNode): DockNode {
   if (node.type === 'leaf') {
     return {
@@ -641,5 +652,6 @@ export const ideDockStore = {
   onChange,
   fileTabId,
   dockTabLabel,
-  createDefaultDockTree
+  createDefaultDockTree,
+  topRightLeafId
 }

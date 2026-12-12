@@ -4,22 +4,23 @@ import DockTree from './dock/DockTree.vue'
 import WindowControls from './WindowControls.vue'
 import PanelToggle from './PanelToggle.vue'
 import { layoutStore } from '../stores/layout'
-import { ideDockStore, type DockNode } from '../stores/ideDock'
+import { ideDockStore, topRightLeafId, type DockNode } from '../stores/ideDock'
 import { useWindowChrome } from '../composables/useWindowChrome'
 
 const { chrome } = useWindowChrome()
 const showWindowControls = computed(() => !chrome.usesNativeControls)
 /** readonly(store) widens tabs to readonly arrays; cast back for the renderer. */
 const tree = computed(() => ideDockStore.state.tree as DockNode | null)
+const chromeHostLeafId = computed(() => (tree.value ? topRightLeafId(tree.value) : null))
 </script>
 
 <template>
   <aside class="ide-dock">
+    <!-- Empty dock: keep a slim chrome so Windows still has window controls. -->
     <div
+      v-if="!tree"
       class="col-chrome"
-      :style="{
-        paddingRight: showWindowControls ? '0' : `${chrome.rightInset}px`
-      }"
+      :style="{ paddingRight: showWindowControls ? '0' : `${chrome.rightInset}px` }"
     >
       <div class="drag-fill" aria-hidden="true" />
       <div class="chrome-inner">
@@ -30,7 +31,7 @@ const tree = computed(() => ideDockStore.state.tree as DockNode | null)
     </div>
 
     <div class="ide-body">
-      <DockTree v-if="tree" :node="tree" />
+      <DockTree v-if="tree" :node="tree" :chrome-host-leaf-id="chromeHostLeafId" />
       <div v-else class="empty muted">右侧栏为空</div>
     </div>
   </aside>
