@@ -273,7 +273,13 @@ onBeforeUnmount(() => {
     <div
       class="leaf-tabs"
       :class="{ 'chrome-host': chromeHost }"
-      :style="chromeHost && !showWindowControls ? { paddingRight: `${chrome.rightInset}px` } : undefined"
+      :style="
+        chromeHost
+          ? {
+              paddingRight: showWindowControls ? '0' : `${chrome.rightInset}px`
+            }
+          : undefined
+      "
       @dragover="onTabBarDragOver"
       @drop="onTabBarDrop($event)"
     >
@@ -466,6 +472,11 @@ onBeforeUnmount(() => {
 .leaf-tabs.chrome-host {
   height: var(--topbar-h);
   min-height: var(--topbar-h);
+  gap: 0;
+}
+
+.leaf-tabs.chrome-host :deep(.window-controls) {
+  margin-left: 2px;
 }
 
 .tabs-drag-fill {

@@ -20,6 +20,7 @@ const chromeHostLeafId = computed(() => (tree.value ? topRightLeafId(tree.value)
     <div
       v-if="!tree"
       class="col-chrome"
+      :class="{ 'flush-caps': showWindowControls }"
       :style="{ paddingRight: showWindowControls ? '0' : `${chrome.rightInset}px` }"
     >
       <div class="drag-fill" aria-hidden="true" />
@@ -71,6 +72,11 @@ const chromeHostLeafId = computed(() => (tree.value ? topRightLeafId(tree.value)
   height: 100%;
   min-width: 0;
   padding: 0 4px 0 6px;
+}
+
+.col-chrome.flush-caps .chrome-inner {
+  padding-right: 0;
+  gap: 2px;
 }
 
 .drag-rest {

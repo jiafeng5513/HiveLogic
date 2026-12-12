@@ -81,6 +81,7 @@ const centerSize = computed(() => {
                 paddingLeft: layoutStore.state.leftOpen ? '0' : `max(8px, ${chrome.leftInset}px)`,
                 paddingRight: showCenterControls ? '0' : undefined
               }"
+              :class="{ 'flush-caps': showCenterControls }"
             >
               <div class="drag-fill" aria-hidden="true" />
               <div class="chrome-inner">
@@ -188,6 +189,11 @@ const centerSize = computed(() => {
   height: 100%;
   min-width: 0;
   padding-right: 4px;
+}
+
+.col-chrome.flush-caps .chrome-inner {
+  padding-right: 0;
+  gap: 2px;
 }
 
 .drag-rest {
