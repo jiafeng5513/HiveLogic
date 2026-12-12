@@ -7,7 +7,7 @@ import { getLivePythonPlugins, schedulePythonRecalculate } from '../python/orche
 
 withDefaults(
   defineProps<{
-    /** When true, omit outer chrome (hosted inside IdeDock). */
+    /** When true, omit outer chrome (hosted inside left dock). */
     embedded?: boolean
   }>(),
   { embedded: false }

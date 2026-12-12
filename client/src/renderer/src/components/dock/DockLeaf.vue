@@ -3,7 +3,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Splitpanes, Pane } from 'splitpanes'
 import CodeEditor, { type MdViewMode } from '../CodeEditor.vue'
 import LogsPane from '../LogsPane.vue'
-import ParamsPanel from '../ParamsPanel.vue'
 import AgentPanel from '../AgentPanel.vue'
 import WorkspaceTree from '../WorkspaceTree.vue'
 import {
@@ -388,10 +387,7 @@ onBeforeUnmount(() => {
     >
       <div v-if="dropPos" class="drop-overlay" :class="`pos-${dropPos}`" />
 
-      <template v-if="activeTab?.kind === 'params'">
-        <ParamsPanel embedded />
-      </template>
-      <template v-else-if="activeTab?.kind === 'agent'">
+      <template v-if="activeTab?.kind === 'agent'">
         <AgentPanel />
       </template>
       <template v-else-if="activeTab?.kind === 'logs'">

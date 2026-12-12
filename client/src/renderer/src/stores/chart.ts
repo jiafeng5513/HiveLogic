@@ -60,11 +60,9 @@ function updateIndicatorParam(index: number, key: string, value: number): void {
   state.indicators = next
 }
 
-/** Opens/closes the right IdeDock; focuses params when opening. */
+/** @deprecated Prefer layoutStore.toggleParamsPanel — params live in the left dock. */
 function toggleRightPanel(): void {
-  const willOpen = !layoutStore.state.rightOpen
-  layoutStore.toggleRight()
-  if (willOpen) layoutStore.openParamsPanel()
+  layoutStore.toggleParamsPanel()
 }
 
 function setFeedStatus(status: ChartState['feedStatus']): void {

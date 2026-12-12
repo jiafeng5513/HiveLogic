@@ -1,5 +1,6 @@
 import { reactive, readonly } from 'vue'
 import { ideDockStore } from './ideDock'
+import { leftDockStore } from './leftDock'
 
 export type EditorReveal = {
   /** Absolute script path when known. */
@@ -26,11 +27,10 @@ export type IdeUpperTab = 'editor' | 'params' | 'agent'
 /** @deprecated Prefer IdeUpperTab; kept for localStorage migration. */
 export type RightDockTab = 'params' | 'agent'
 
-export type LeftUpperTab = 'indicators' | 'strategies' | 'workspace'
+/** @deprecated Left dock is free-layout; kept for localStorage migration. */
+export type LeftUpperTab = 'indicators' | 'strategies'
 
 type LayoutState = {
-  /** Upper left dock tab (watchlist lives in the lower pane permanently). */
-  leftTab: LeftUpperTab
   logs: LogEntry[]
   editorReveal: EditorReveal | null
   mode: WorkbenchMode
@@ -67,6 +67,7 @@ type PersistedWorkbench = Partial<{
   /** Legacy sizes ignored for layout but tolerated in JSON. */
   bottomSize: number
   editorSideSize: number
+  /** @deprecated Left dock tree is stored separately. */
   leftTab: LeftUpperTab
   bottomTab: 'editor' | 'logs'
   bottomOpen: boolean
@@ -128,13 +129,7 @@ const mode0: WorkbenchMode =
   saved.mode === 'watch' || saved.mode === 'code' || saved.mode === 'agent' ? saved.mode : 'watch'
 const base = MODE_DEFAULTS[mode0]
 
-function normalizeLeftTab(raw: unknown): LeftUpperTab {
-  if (raw === 'strategies' || raw === 'workspace' || raw === 'indicators') return raw
-  return 'indicators'
-}
-
 const state = reactive<LayoutState>({
-  leftTab: normalizeLeftTab(saved.leftTab),
   logs: [{ id: 0, text: '[app] HiveLogic client started' }],
   editorReveal: null,
   mode: mode0,
@@ -159,14 +154,27 @@ function persistWorkbench(): void {
     rightSize: state.rightSize,
     ideUpperSize: state.ideUpperSize,
     ideFileTreeOpen: state.ideFileTreeOpen,
-    ideFileTreeSize: state.ideFileTreeSize,
-    leftTab: state.leftTab
+    ideFileTreeSize: state.ideFileTreeSize
   }
   localStorage.setItem(WORKBENCH_KEY, JSON.stringify(payload))
 }
 
+/** @deprecated Left dock uses leftDockStore.openBuiltin. */
 function setLeftTab(tab: LeftUpperTab): void {
-  state.leftTab = tab
+  ensureLeftOpen()
+  leftDockStore.openBuiltin(tab === 'strategies' ? 'strategies' : 'indicators')
+}
+
+function ensureLeftOpen(): void {
+  if (!state.leftOpen) {
+    state.leftOpen = true
+    if (leftDockStore.isEmpty()) leftDockStore.resetToDefault()
+    persistWorkbench()
+  }
+}
+
+function closeLeftToEmpty(): void {
+  state.leftOpen = false
   persistWorkbench()
 }
 
@@ -184,10 +192,13 @@ function closeRightToEmpty(): void {
 }
 
 function setIdeUpperTab(tab: IdeUpperTab): void {
+  if (tab === 'params') {
+    openParamsPanel()
+    return
+  }
   state.ideUpperTab = tab
   state.rightOpen = true
-  if (tab === 'params') ideDockStore.openBuiltin('params')
-  else if (tab === 'agent') ideDockStore.openBuiltin('agent')
+  if (tab === 'agent') ideDockStore.openBuiltin('agent')
   else if (tab === 'editor') {
     /* editor focus is path-driven via workspace / ideDock.openFileTab */
   }
@@ -284,8 +295,9 @@ function applyModeDefaults(mode: WorkbenchMode, soft = false): void {
     state.rightSize = d.rightSize
     state.ideUpperSize = d.ideUpperSize
   }
-  if (mode === 'code') {
-    state.leftTab = 'indicators'
+  if (mode === 'code' && state.leftOpen) {
+    if (leftDockStore.isEmpty()) leftDockStore.resetToDefault()
+    else leftDockStore.openBuiltin('indicators')
   }
   if (state.rightOpen) {
     if (mode === 'agent') ideDockStore.openBuiltin('agent')
@@ -304,7 +316,12 @@ function setEditorPlacement(_placement: 'bottom' | 'side'): void {
 }
 
 function toggleLeft(): void {
-  state.leftOpen = !state.leftOpen
+  if (state.leftOpen) {
+    state.leftOpen = false
+  } else {
+    state.leftOpen = true
+    if (leftDockStore.isEmpty()) leftDockStore.resetToDefault()
+  }
   persistWorkbench()
 }
 
@@ -324,9 +341,20 @@ function toggleBottom(): void {
   // no-op
 }
 
-/** Open params in IdeDock upper. */
+/** Open params in the left dock. */
 function openParamsPanel(): void {
-  setIdeUpperTab('params')
+  ensureLeftOpen()
+  leftDockStore.openBuiltin('params')
+}
+
+/** Toggle params tab in the left dock. */
+function toggleParamsPanel(): void {
+  if (state.leftOpen && leftDockStore.hasBuiltin('params')) {
+    leftDockStore.closeBuiltin('params')
+    if (leftDockStore.isEmpty()) closeLeftToEmpty()
+    return
+  }
+  openParamsPanel()
 }
 
 function setPaneSizes(partial: {
@@ -366,7 +394,10 @@ export const layoutStore = {
   toggleRight,
   toggleBottom,
   openParamsPanel,
+  toggleParamsPanel,
   setPaneSizes,
+  ensureLeftOpen,
+  closeLeftToEmpty,
   ensureRightOpen,
   closeRightToEmpty
 }

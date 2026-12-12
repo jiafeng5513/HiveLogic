@@ -2,8 +2,8 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { workspaceStore } from '../stores/workspace'
 import { tabsStore } from '../stores/tabs'
-import { chartStore } from '../stores/chart'
 import { layoutStore, type WorkbenchMode } from '../stores/layout'
+import { leftDockStore } from '../stores/leftDock'
 import brandIcon from '../assets/brand/icon.svg'
 
 const open = ref(false)
@@ -34,8 +34,10 @@ function openSettings(): void {
 
 function toggleParams(): void {
   close()
-  chartStore.toggleRightPanel()
+  layoutStore.toggleParamsPanel()
 }
+
+const paramsOpen = () => layoutStore.state.leftOpen && leftDockStore.hasBuiltin('params')
 
 function setMode(mode: WorkbenchMode): void {
   close()
@@ -95,7 +97,7 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
       <div class="sep" />
       <button type="button" role="menuitem" @click="openSettings">设置</button>
       <button type="button" role="menuitem" @click="toggleParams">
-        {{ layoutStore.state.rightOpen ? '收起右侧面板' : '打开参数面板' }}
+        {{ paramsOpen() ? '收起参数面板' : '打开参数面板' }}
       </button>
     </div>
   </div>

@@ -1,7 +1,7 @@
 import { reactive, readonly } from 'vue'
 
 /** Builtin panel kinds (unique across the dock tree). */
-export type BuiltinDockKind = 'params' | 'agent' | 'logs'
+export type BuiltinDockKind = 'agent' | 'logs'
 
 export type DockTab =
   | { id: BuiltinDockKind; kind: BuiltinDockKind }
@@ -36,7 +36,6 @@ export type DockDragPayload = {
 
 export const DOCK_ADDABLE: { id: BuiltinDockKind | 'editor'; label: string; disabled?: boolean }[] = [
   { id: 'editor', label: '文件' },
-  { id: 'params', label: '参数' },
   { id: 'agent', label: 'Agent' },
   { id: 'logs', label: '日志' }
 ]
@@ -77,7 +76,6 @@ export function dockTabLabel(tab: DockTab): string {
     const i = n.lastIndexOf('/')
     return i >= 0 ? n.slice(i + 1) : n
   }
-  if (tab.kind === 'params') return '参数'
   if (tab.kind === 'agent') return 'Agent'
   return '日志'
 }
@@ -207,7 +205,8 @@ function prune(node: DockNode): DockNode | null {
 function isDockTab(raw: unknown): raw is DockTab {
   if (!raw || typeof raw !== 'object') return false
   const t = raw as DockTab
-  if (t.kind === 'params' || t.kind === 'agent' || t.kind === 'logs') {
+  // Legacy 'params' tabs are dropped — params now live in the left dock.
+  if (t.kind === 'agent' || t.kind === 'logs') {
     return t.id === t.kind
   }
   if (t.kind === 'editor') {

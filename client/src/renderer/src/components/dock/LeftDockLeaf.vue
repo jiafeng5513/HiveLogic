@@ -1,0 +1,488 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import ParamsPanel from '../ParamsPanel.vue'
+import {
+  LEFT_DOCK_ADDABLE,
+  leftDockStore,
+  leftDockTabLabel,
+  type LeftDockKind,
+  type LeftDockLeaf,
+  type LeftDockTab,
+  type LeftDropPosition
+} from '../../stores/leftDock'
+import {
+  clearLeftDockDropHighlight,
+  ensureLeftDockDragCleanup,
+  leftDockDropHighlight,
+  setLeftDockDropHighlight
+} from './leftDockDrag'
+import { chartStore } from '../../stores/chart'
+import { workspaceStore } from '../../stores/workspace'
+import { layoutStore } from '../../stores/layout'
+import { tabsStore } from '../../stores/tabs'
+import { schedulePythonRecalculate } from '../../python/orchestrator'
+
+const props = defineProps<{
+  leaf: LeftDockLeaf | (Omit<LeftDockLeaf, 'tabs'> & { tabs: readonly LeftDockTab[] })
+}>()
+
+const plusOpen = ref(false)
+const plusRoot = ref<HTMLElement | null>(null)
+const bodyRef = ref<HTMLElement | null>(null)
+
+const DRAG_MIME = 'application/x-hivelogic-left-dock-tab'
+
+const dropPos = computed((): LeftDropPosition | null => {
+  const h = leftDockDropHighlight.value
+  return h?.leafId === props.leaf.id ? h.position : null
+})
+
+const activeTab = computed(
+  () => props.leaf.tabs.find((t) => t.id === props.leaf.activeTabId) ?? null
+)
+const activeSymbol = computed(() => tabsStore.activeChartSymbol.value)
+
+const addableItems = computed(() => {
+  const openIds = new Set(leftDockStore.collectLeaves().flatMap((l) => l.tabs.map((t) => t.id)))
+  return LEFT_DOCK_ADDABLE.map((item) => ({
+    ...item,
+    alreadyOpen: openIds.has(item.id)
+  }))
+})
+
+watch(
+  () => workspaceStore.state.current?.path,
+  () => {
+    void workspaceStore.refreshWorkspaceLists()
+  }
+)
+
+function selectTab(tab: LeftDockTab): void {
+  leftDockStore.activateTab(props.leaf.id, tab.id)
+}
+
+function closeTab(tab: LeftDockTab, ev?: Event): void {
+  ev?.stopPropagation()
+  const tree = leftDockStore.closeTab(props.leaf.id, tab.id)
+  if (!tree) layoutStore.closeLeftToEmpty()
+}
+
+function togglePlus(): void {
+  plusOpen.value = !plusOpen.value
+}
+
+function closePlus(): void {
+  plusOpen.value = false
+}
+
+function onPlusPick(id: LeftDockKind): void {
+  closePlus()
+  leftDockStore.addBuiltinToLeaf(props.leaf.id, id)
+  layoutStore.ensureLeftOpen()
+  if (id === 'indicators' || id === 'strategies') {
+    void workspaceStore.refreshWorkspaceLists()
+  }
+}
+
+function selectSymbol(symbol: string): void {
+  chartStore.setSymbol(symbol)
+  tabsStore.openChartTab(symbol, { focus: true })
+}
+
+function selectIndicator(path: string): void {
+  workspaceStore.setActiveIndicator(path)
+  layoutStore.setMode('code')
+  layoutStore.focusIdeEditor()
+  schedulePythonRecalculate('select-indicator', 200)
+}
+
+function selectStrategy(path: string): void {
+  workspaceStore.openEditorFile(path)
+  layoutStore.setMode('code')
+  layoutStore.focusIdeEditor()
+}
+
+function onTabDragStart(ev: DragEvent, tab: LeftDockTab): void {
+  if (!ev.dataTransfer) return
+  ensureLeftDockDragCleanup()
+  clearLeftDockDropHighlight()
+  const payload = JSON.stringify({ leafId: props.leaf.id, tabId: tab.id })
+  ev.dataTransfer.setData(DRAG_MIME, payload)
+  ev.dataTransfer.effectAllowed = 'move'
+}
+
+function onTabDragEnd(): void {
+  clearLeftDockDropHighlight()
+}
+
+function parseDrag(ev: DragEvent): { leafId: string; tabId: string } | null {
+  const raw = ev.dataTransfer?.getData(DRAG_MIME)
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw) as { leafId: string; tabId: string }
+    if (parsed?.leafId && parsed?.tabId) return parsed
+    return null
+  } catch {
+    return null
+  }
+}
+
+function hitPosition(ev: DragEvent): LeftDropPosition {
+  const el = bodyRef.value
+  if (!el) return 'center'
+  const rect = el.getBoundingClientRect()
+  const x = (ev.clientX - rect.left) / rect.width
+  const y = (ev.clientY - rect.top) / rect.height
+  const edge = 0.22
+  if (y < edge) return 'top'
+  if (y > 1 - edge) return 'bottom'
+  if (x < edge) return 'left'
+  if (x > 1 - edge) return 'right'
+  return 'center'
+}
+
+function isLeftDockDrag(ev: DragEvent): boolean {
+  const types = [...((ev.dataTransfer?.types as string[]) || [])]
+  return types.includes(DRAG_MIME)
+}
+
+function onBodyDragOver(ev: DragEvent): void {
+  if (!isLeftDockDrag(ev)) return
+  ev.preventDefault()
+  if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move'
+  setLeftDockDropHighlight(props.leaf.id, hitPosition(ev))
+}
+
+function onBodyDragLeave(ev: DragEvent): void {
+  const el = bodyRef.value
+  const related = ev.relatedTarget as Node | null
+  if (el && related && el.contains(related)) return
+  if (leftDockDropHighlight.value?.leafId === props.leaf.id) {
+    clearLeftDockDropHighlight()
+  }
+}
+
+function onBodyDrop(ev: DragEvent): void {
+  ev.preventDefault()
+  const payload = parseDrag(ev)
+  const pos = dropPos.value ?? hitPosition(ev)
+  clearLeftDockDropHighlight()
+  if (!payload) return
+  leftDockStore.dropTab(payload, props.leaf.id, pos)
+  if (leftDockStore.isEmpty()) layoutStore.closeLeftToEmpty()
+}
+
+function onTabBarDragOver(ev: DragEvent): void {
+  if (!isLeftDockDrag(ev)) return
+  ev.preventDefault()
+  if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move'
+  setLeftDockDropHighlight(props.leaf.id, 'center')
+}
+
+function onTabBarDrop(ev: DragEvent, beforeTabId?: string): void {
+  ev.preventDefault()
+  ev.stopPropagation()
+  const payload = parseDrag(ev)
+  clearLeftDockDropHighlight()
+  if (!payload) return
+  leftDockStore.dropTab(payload, props.leaf.id, 'center', beforeTabId ?? null)
+}
+
+function onDocClick(event: MouseEvent): void {
+  if (!plusOpen.value || !plusRoot.value) return
+  if (!plusRoot.value.contains(event.target as Node)) closePlus()
+}
+
+onMounted(() => {
+  ensureLeftDockDragCleanup()
+  document.addEventListener('mousedown', onDocClick)
+})
+onBeforeUnmount(() => {
+  if (leftDockDropHighlight.value?.leafId === props.leaf.id) clearLeftDockDropHighlight()
+  document.removeEventListener('mousedown', onDocClick)
+})
+</script>
+
+<template>
+  <div class="dock-leaf">
+    <div class="leaf-tabs" @dragover="onTabBarDragOver" @drop="onTabBarDrop($event)">
+      <button
+        v-for="tab in leaf.tabs"
+        :key="tab.id"
+        type="button"
+        class="tab"
+        :class="{ active: tab.id === leaf.activeTabId }"
+        draggable="true"
+        :title="leftDockTabLabel(tab)"
+        @click="selectTab(tab)"
+        @dragstart="onTabDragStart($event, tab)"
+        @dragend="onTabDragEnd"
+        @dragover="onTabBarDragOver"
+        @drop="onTabBarDrop($event, tab.id)"
+      >
+        <span class="tab-label">{{ leftDockTabLabel(tab) }}</span>
+        <span class="tab-close" title="关闭" @click="closeTab(tab, $event)">×</span>
+      </button>
+
+      <div ref="plusRoot" class="plus-wrap">
+        <button type="button" class="plus-btn" title="添加面板" @click="togglePlus">+</button>
+        <div v-if="plusOpen" class="plus-menu" role="menu">
+          <button
+            v-for="item in addableItems"
+            :key="item.id"
+            type="button"
+            role="menuitem"
+            @click="onPlusPick(item.id)"
+          >
+            {{ item.label }}{{ item.alreadyOpen ? '（已打开）' : '' }}
+          </button>
+        </div>
+      </div>
+
+      <div class="tabs-spacer" />
+    </div>
+
+    <div
+      ref="bodyRef"
+      class="leaf-body"
+      :class="{ 'drop-active': !!dropPos }"
+      @dragover="onBodyDragOver"
+      @dragleave="onBodyDragLeave"
+      @drop="onBodyDrop"
+    >
+      <div v-if="dropPos" class="drop-overlay" :class="`pos-${dropPos}`" />
+
+      <ul v-if="activeTab?.kind === 'indicators'" class="list panel-list">
+        <li v-if="!workspaceStore.state.indicators.length" class="muted empty">暂无指标文件</li>
+        <li
+          v-for="file in workspaceStore.state.indicators"
+          :key="file.path"
+          class="list-item"
+          :class="{ active: file.path === workspaceStore.state.activeIndicatorPath }"
+          @click="selectIndicator(file.path)"
+        >
+          {{ file.name }}
+        </li>
+      </ul>
+
+      <ul v-else-if="activeTab?.kind === 'strategies'" class="list panel-list">
+        <li v-if="!workspaceStore.state.strategies.length" class="muted empty">
+          暂无策略文件（strategies/）
+        </li>
+        <li
+          v-for="file in workspaceStore.state.strategies"
+          :key="file.path"
+          class="list-item"
+          :class="{ active: file.path === workspaceStore.state.activeEditorPath }"
+          @click="selectStrategy(file.path)"
+        >
+          {{ file.name }}
+        </li>
+      </ul>
+
+      <ul v-else-if="activeTab?.kind === 'watchlist'" class="list panel-list">
+        <li
+          v-for="symbol in chartStore.state.watchlist"
+          :key="symbol"
+          class="list-item"
+          :class="{ active: symbol === activeSymbol }"
+          @click="selectSymbol(symbol)"
+        >
+          {{ symbol }}
+        </li>
+      </ul>
+
+      <div v-else-if="activeTab?.kind === 'params'" class="params-host">
+        <ParamsPanel embedded />
+      </div>
+
+      <div v-else class="empty muted">添加面板</div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.dock-leaf {
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+}
+
+.leaf-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 0 4px 0 6px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border-soft);
+  user-select: none;
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  margin-top: 4px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  flex-shrink: 0;
+  max-width: 120px;
+}
+
+.tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab-close {
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+  opacity: 0.5;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.tab-close:hover {
+  opacity: 1;
+  background: var(--bg-active);
+}
+
+.tab:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.tab.active {
+  color: var(--text-strong);
+  background: var(--bg-elevated);
+}
+
+.plus-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.plus-btn {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.plus-btn:hover {
+  color: var(--text-strong);
+  background: var(--bg-hover);
+}
+
+.plus-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 40;
+  min-width: 140px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+}
+
+.plus-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.plus-menu button:hover {
+  background: var(--bg-hover);
+}
+
+.tabs-spacer {
+  flex: 1;
+  min-width: 8px;
+}
+
+.leaf-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.leaf-body.drop-active {
+  outline: 1px dashed transparent;
+}
+
+.drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  background: rgba(55, 148, 255, 0.12);
+  border: 1px solid var(--accent);
+}
+
+.drop-overlay.pos-left {
+  right: 50%;
+}
+
+.drop-overlay.pos-right {
+  left: 50%;
+}
+
+.drop-overlay.pos-top {
+  bottom: 50%;
+}
+
+.drop-overlay.pos-bottom {
+  top: 50%;
+}
+
+.drop-overlay.pos-center {
+  inset: 8%;
+  border-radius: 6px;
+}
+
+.panel-list {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+.params-host {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.empty {
+  padding: 12px 8px;
+  font-size: 12px;
+}
+</style>
