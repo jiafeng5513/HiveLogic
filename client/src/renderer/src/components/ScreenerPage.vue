@@ -258,15 +258,14 @@ function starred(row: MarketSymbolRow): boolean {
             >
               {{ col.label }}{{ sortMark(col.key) }}
             </th>
-            <th class="col-action" />
           </tr>
         </thead>
         <tbody>
           <tr v-if="screenerStore.state.loading && !screenerStore.state.rows.length">
-            <td colspan="6" class="empty muted">正在拉取 Binance / OKX 标的列表…</td>
+            <td colspan="5" class="empty muted">正在拉取 Binance / OKX 标的列表…</td>
           </tr>
           <tr v-else-if="!screenerStore.pagedRows.value.length">
-            <td colspan="6" class="empty muted">
+            <td colspan="5" class="empty muted">
               {{ screenerStore.state.error ? '加载失败' : '无匹配标的' }}
             </td>
           </tr>
@@ -274,6 +273,7 @@ function starred(row: MarketSymbolRow): boolean {
             v-for="row in screenerStore.pagedRows.value"
             :key="rowKey(row)"
             class="data-row"
+            title="双击开图"
             @dblclick="onRowDblClick(row)"
           >
             <td class="col-star">
@@ -309,9 +309,6 @@ function starred(row: MarketSymbolRow): boolean {
               {{ formatPct(row.priceChangePercent) }}
             </td>
             <td class="right mono">{{ formatVol(row.quoteVolume) }}</td>
-            <td class="col-action">
-              <button type="button" class="link" @click="openChart(row)">开图</button>
-            </td>
           </tr>
         </tbody>
       </table>
@@ -508,7 +505,7 @@ td {
 }
 
 .data-row {
-  cursor: default;
+  cursor: pointer;
 }
 
 .data-row:hover {
@@ -520,11 +517,6 @@ td {
   text-align: center;
   padding-left: 8px;
   padding-right: 4px;
-}
-
-.col-action {
-  width: 64px;
-  text-align: right;
 }
 
 .star {
@@ -579,19 +571,6 @@ td {
 
 .down {
   color: #f07178;
-}
-
-.link {
-  border: none;
-  background: transparent;
-  color: #6eb6ff;
-  font-size: 12px;
-  cursor: pointer;
-  padding: 0;
-}
-
-.link:hover {
-  text-decoration: underline;
 }
 
 .empty {

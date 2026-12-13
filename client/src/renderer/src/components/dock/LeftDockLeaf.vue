@@ -100,6 +100,11 @@ function selectSymbol(item: WatchlistItem): void {
   })
 }
 
+function removeWatchlistItem(item: WatchlistItem, event: Event): void {
+  event.stopPropagation()
+  chartStore.removeFromWatchlist(item.symbol, item.product, item.exchange)
+}
+
 function resolveIsTradFi(item: WatchlistItem): boolean {
   if (item.isTradFi) return true
   const key = instrumentKey(item)
@@ -338,7 +343,7 @@ onBeforeUnmount(() => {
         <li
           v-for="item in chartStore.state.watchlist"
           :key="instrumentKey(item)"
-          class="list-item"
+          class="list-item watch-item"
           :class="{
             active:
               item.symbol === activeSymbol &&
@@ -355,7 +360,15 @@ onBeforeUnmount(() => {
           }"
           @click="selectSymbol(item)"
         >
-          {{ watchlistLabel(item) }}
+          <span class="watch-label">{{ watchlistLabel(item) }}</span>
+          <button
+            type="button"
+            class="watch-remove"
+            title="移出自选"
+            @click="removeWatchlistItem(item, $event)"
+          >
+            ×
+          </button>
         </li>
       </ul>
 
@@ -618,6 +631,43 @@ onBeforeUnmount(() => {
 .capsule-switch input:focus-visible + .capsule-track {
   outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
   outline-offset: 2px;
+}
+
+.watch-item {
+  justify-content: space-between;
+}
+
+.watch-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.watch-remove {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0;
+}
+
+.watch-item:hover .watch-remove,
+.watch-item.active .watch-remove {
+  opacity: 0.7;
+}
+
+.watch-remove:hover {
+  opacity: 1 !important;
+  color: var(--text-strong);
+  background: var(--bg-active);
 }
 
 .empty {
