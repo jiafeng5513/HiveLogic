@@ -21,6 +21,10 @@ export const IPC = {
   pythonReadMeta: 'python:readMeta',
   pythonGetStats: 'python:getStats',
   pythonStatusEvent: 'python:status',
+  pythonProbeEnv: 'python:probeEnv',
+  pythonSelectInterpreter: 'python:selectInterpreter',
+  pythonInstallSdk: 'python:installSdk',
+  pythonCreateVenv: 'python:createVenv',
   watchIndicators: 'workspace:watchIndicators',
   unwatchIndicators: 'workspace:unwatchIndicators',
   indicatorFileChanged: 'workspace:indicatorFileChanged'
@@ -28,12 +32,36 @@ export const IPC = {
 
 export type PythonRuntimeStatus = 'stopped' | 'starting' | 'running' | 'error'
 
+export type PythonDoctorReport = {
+  ok: boolean
+  python: string | null
+  executable: string
+  sdkVersion: string | null
+  minSdkRequired: string
+  numpy: boolean
+  runtimeDeps: boolean
+  arch: string
+  isVenv: boolean
+  errors: string[]
+}
+
+export type PythonEnvInfo = {
+  selectedPython: string | null
+  packageRoot: string | null
+  gateOpen: boolean
+  doctor: PythonDoctorReport | null
+  candidates: string[]
+  minSdkRequired: string
+  lastError: string | null
+}
+
 export type PythonStatusPayload = {
   status: PythonRuntimeStatus
   port: number
   pid: number | null
   lastError: string | null
   calculateCount: number
+  env?: PythonEnvInfo
 }
 
 export type PythonOhlcBar = {

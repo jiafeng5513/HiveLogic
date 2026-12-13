@@ -1,4 +1,6 @@
-"""Demo SMA — P1 sample for the Python indicator runtime."""
+"""Demo SMA — sample for the Python indicator runtime."""
+
+from hivelogic.ta import sma
 
 META = {
     "id": "demo_sma",
@@ -25,19 +27,7 @@ def calculate(bars, inputs):
         length = 1
 
     closes = [float(bar["close"]) for bar in bars]
-    n = len(closes)
-    sma: list[float | None] = [None] * n
-    if n == 0:
-        return {"sma": sma}
-
-    running = 0.0
-    for i, close in enumerate(closes):
-        running += close
-        if i >= length:
-            running -= closes[i - length]
-        if i >= length - 1:
-            sma[i] = running / length
-    return {"sma": sma}
+    return {"sma": sma(closes, length)}
 
 
 def update(bars, inputs, prev, from_index):

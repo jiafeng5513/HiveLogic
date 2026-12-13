@@ -1,14 +1,28 @@
 import { app, BrowserWindow } from 'electron'
-import { spawn, type ChildProcess, execFileSync } from 'child_process'
-import { existsSync, statSync } from 'fs'
-import { dirname, join, resolve } from 'path'
+import { spawn, type ChildProcess } from 'child_process'
+import { existsSync } from 'fs'
 import { is } from '@electron-toolkit/utils'
 import {
   IPC,
+  type PythonEnvInfo,
   type PythonReadMetaRequest,
   type PythonReadMetaResponse,
   type PythonRuntimeStatus
 } from '../shared/ipc'
+import {
+  createVenv,
+  installSdkEditable,
+  isVirtualEnv,
+  listCandidateInterpreters,
+  loadStoredPythonPath,
+  MIN_SDK_VERSION,
+  resolveSdkPackageRoot,
+  resolveSelectedPython,
+  runDoctor,
+  saveStoredPythonPath,
+  type DoctorReport,
+  type PythonEnvSnapshot
+} from './pythonEnv'
 
 const DEFAULT_PORT = 18765
 const HOST = '127.0.0.1'
@@ -40,18 +54,35 @@ type RuntimeState = {
   pid: number | null
   lastError: string | null
   calculateCount: number
+  /** Env gate / doctor summary for UI */
+  env: PythonEnvInfo
 }
 
 let child: ChildProcess | null = null
 let intentionalStop = false
 let restartTimestamps: number[] = []
 let starting: Promise<RuntimeState> | null = null
+let lastDoctor: DoctorReport | null = null
+
 const state: RuntimeState = {
   status: 'stopped',
   port: Number(process.env.HIVELOGIC_PYTHON_PORT || DEFAULT_PORT) || DEFAULT_PORT,
   pid: null,
   lastError: null,
-  calculateCount: 0
+  calculateCount: 0,
+  env: emptyEnvInfo()
+}
+
+function emptyEnvInfo(): PythonEnvInfo {
+  return {
+    selectedPython: null,
+    packageRoot: null,
+    gateOpen: false,
+    doctor: null,
+    candidates: [],
+    minSdkRequired: MIN_SDK_VERSION,
+    lastError: null
+  }
 }
 
 function broadcast(): void {
@@ -68,78 +99,56 @@ function setState(patch: Partial<RuntimeState>): void {
   broadcast()
 }
 
-function findRepoPythonRoot(start: string): string | null {
-  let current = resolve(start)
-  for (let i = 0; i < 8; i++) {
-    const candidate = join(current, 'python')
-    if (existsSync(join(candidate, 'pyproject.toml'))) return candidate
-    const parent = dirname(current)
-    if (parent === current) break
-    current = parent
+function refreshEnvInfo(extra?: Partial<PythonEnvInfo>): PythonEnvInfo {
+  const packageRoot = resolveSdkPackageRoot()
+  const selectedPython = resolveSelectedPython(packageRoot)
+  const candidates = listCandidateInterpreters(packageRoot)
+  let doctor = lastDoctor
+  let gateOpen = false
+  let lastError: string | null = null
+
+  if (!selectedPython) {
+    lastError = '未配置 Python 环境：请到设置 → Python 环境管理（无 sdk/.venv 时需创建）'
+    doctor = null
+  } else {
+    doctor = runDoctor(selectedPython, MIN_SDK_VERSION)
+    lastDoctor = doctor
+    gateOpen = doctor.ok
+    if (!doctor.ok) {
+      lastError = `环境不合格: ${(doctor.errors || []).join(', ') || 'doctor failed'}`
+    }
   }
-  return null
+
+  const env: PythonEnvInfo = {
+    selectedPython,
+    packageRoot,
+    gateOpen,
+    doctor,
+    candidates,
+    minSdkRequired: MIN_SDK_VERSION,
+    lastError,
+    ...extra
+  }
+  state.env = env
+  return env
 }
 
-export function resolvePythonPackageRoot(): string | null {
-  const fromEnv = process.env.HIVELOGIC_PYTHON_ROOT?.trim()
-  if (fromEnv) {
-    const abs = resolve(fromEnv)
-    if (existsSync(join(abs, 'pyproject.toml'))) return abs
-  }
-
-  const fromMain = findRepoPythonRoot(__dirname)
-  if (fromMain) return fromMain
-
-  const fromCwd = findRepoPythonRoot(process.cwd())
-  if (fromCwd) return fromCwd
-
-  try {
-    return findRepoPythonRoot(app.getAppPath())
-  } catch {
-    return null
+export function getEnvSnapshot(): PythonEnvSnapshot {
+  const env = refreshEnvInfo()
+  return {
+    selectedPython: env.selectedPython,
+    packageRoot: env.packageRoot,
+    doctor: env.doctor,
+    lastError: env.lastError,
+    gateOpen: env.gateOpen
   }
 }
 
-function venvPython(packageRoot: string): string | null {
-  const unix = join(packageRoot, '.venv', 'bin', 'python')
-  const win = join(packageRoot, '.venv', 'Scripts', 'python.exe')
-  if (existsSync(unix)) return unix
-  if (existsSync(win)) return win
-  return null
-}
-
-export function resolvePythonExecutable(packageRoot: string | null): string {
-  const fromEnv = process.env.HIVELOGIC_PYTHON?.trim()
-  if (fromEnv && existsSync(fromEnv)) return fromEnv
-
-  if (packageRoot) {
-    const venv = venvPython(packageRoot)
-    if (venv) return venv
+export function getStatus(): RuntimeState {
+  return {
+    ...state,
+    env: { ...state.env }
   }
-
-  return process.platform === 'win32' ? 'python' : 'python3'
-}
-
-function ensureEditableInstall(pythonBin: string, packageRoot: string): void {
-  try {
-    execFileSync(pythonBin, ['-c', 'import hivelogic, hivelogic.server'], {
-      cwd: packageRoot,
-      stdio: 'ignore',
-      timeout: 8_000,
-      env: process.env
-    })
-    return
-  } catch {
-    // fall through to install
-  }
-
-  console.log('[python] installing editable package into interpreter', pythonBin)
-  execFileSync(pythonBin, ['-m', 'pip', 'install', '-e', packageRoot], {
-    cwd: packageRoot,
-    stdio: 'inherit',
-    timeout: 180_000,
-    env: process.env
-  })
 }
 
 async function waitForHealth(port: number, timeoutMs = 15_000): Promise<void> {
@@ -205,8 +214,56 @@ function attachChild(proc: ChildProcess, port: number): void {
   })
 }
 
-export function getStatus(): RuntimeState {
-  return { ...state }
+export function selectPythonInterpreter(pythonPath: string): PythonEnvInfo {
+  if (!pythonPath || !existsSync(pythonPath)) {
+    throw new Error(`解释器不存在: ${pythonPath}`)
+  }
+  saveStoredPythonPath(pythonPath)
+  const env = refreshEnvInfo()
+  broadcast()
+  return env
+}
+
+export function probePythonEnv(): PythonEnvInfo {
+  const env = refreshEnvInfo()
+  broadcast()
+  return env
+}
+
+export function installHiveLogicSdk(): PythonEnvInfo {
+  const packageRoot = resolveSdkPackageRoot()
+  if (!packageRoot) {
+    throw new Error('找不到 SDK 包根（期望 sdk/pyproject.toml）')
+  }
+  const pythonBin = resolveSelectedPython(packageRoot)
+  if (!pythonBin) {
+    throw new Error('未选择解释器')
+  }
+  if (!isVirtualEnv(pythonBin)) {
+    throw new Error('拒绝安装：当前解释器不是虚拟环境。请先「一键创建 venv」。')
+  }
+  installSdkEditable(pythonBin, packageRoot)
+  const env = refreshEnvInfo()
+  broadcast()
+  return env
+}
+
+export function createSdkVenv(basePython?: string): PythonEnvInfo {
+  const packageRoot = resolveSdkPackageRoot()
+  if (!packageRoot) {
+    throw new Error('找不到 SDK 包根（期望 sdk/pyproject.toml）')
+  }
+  const base =
+    basePython?.trim() ||
+    listCandidateInterpreters(packageRoot).find((p) => !p.includes('.venv')) ||
+    (process.platform === 'win32' ? 'python' : 'python3')
+
+  const { venvPython } = createVenv({ basePython: base, packageRoot })
+  saveStoredPythonPath(venvPython)
+  installSdkEditable(venvPython, packageRoot)
+  const env = refreshEnvInfo()
+  broadcast()
+  return env
 }
 
 export async function startPythonRuntime(): Promise<RuntimeState> {
@@ -217,27 +274,35 @@ export async function startPythonRuntime(): Promise<RuntimeState> {
 
   starting = (async () => {
     intentionalStop = false
-    const packageRoot = resolvePythonPackageRoot()
+    const env = refreshEnvInfo()
+    if (!env.selectedPython) {
+      setState({
+        status: 'error',
+        lastError: env.lastError || '未配置 Python 环境',
+        env
+      })
+      return getStatus()
+    }
+    if (!env.gateOpen) {
+      setState({
+        status: 'error',
+        lastError: env.lastError || 'Python 环境不合格（doctor）',
+        env
+      })
+      return getStatus()
+    }
+
+    const packageRoot = env.packageRoot
+    const pythonBin = env.selectedPython
     if (!packageRoot) {
       setState({
         status: 'error',
-        lastError: 'python package root not found (expected python/pyproject.toml)'
+        lastError: 'sdk package root not found (expected sdk/pyproject.toml)'
       })
       return getStatus()
     }
 
-    const pythonBin = resolvePythonExecutable(packageRoot)
     const port = state.port
-
-    try {
-      ensureEditableInstall(pythonBin, packageRoot)
-    } catch (error) {
-      setState({
-        status: 'error',
-        lastError: `pip install -e failed: ${String(error)}`
-      })
-      return getStatus()
-    }
 
     if (child && !child.killed) {
       intentionalStop = true
@@ -248,7 +313,7 @@ export async function startPythonRuntime(): Promise<RuntimeState> {
 
     setState({ status: 'starting', port, pid: null, lastError: null })
 
-    const env = {
+    const procEnv = {
       ...process.env,
       HIVELOGIC_PYTHON_PORT: String(port),
       PYTHONUNBUFFERED: '1'
@@ -259,7 +324,7 @@ export async function startPythonRuntime(): Promise<RuntimeState> {
       ['-m', 'hivelogic.server', '--host', HOST, '--port', String(port)],
       {
         cwd: packageRoot,
-        env,
+        env: procEnv,
         stdio: ['ignore', 'pipe', 'pipe']
       }
     )
@@ -380,26 +445,23 @@ export async function pythonGetStats(): Promise<{ calculateCount: number }> {
   return { calculateCount: state.calculateCount }
 }
 
-/** Dev helper: confirm package root discovery without spawning. */
+/** Dev helper */
 export function describePythonPaths(): {
   packageRoot: string | null
-  pythonBin: string
+  pythonBin: string | null
   isDev: boolean
   packaged: boolean
+  stored: string | null
 } {
-  const packageRoot = resolvePythonPackageRoot()
+  const packageRoot = resolveSdkPackageRoot()
   return {
     packageRoot,
-    pythonBin: resolvePythonExecutable(packageRoot),
+    pythonBin: resolveSelectedPython(packageRoot),
     isDev: is.dev,
-    packaged: app.isPackaged
+    packaged: app.isPackaged,
+    stored: loadStoredPythonPath()
   }
 }
 
-export function assertPackageRootLooksValid(packageRoot: string): boolean {
-  try {
-    return statSync(packageRoot).isDirectory() && existsSync(join(packageRoot, 'pyproject.toml'))
-  } catch {
-    return false
-  }
-}
+// Eager refresh on module load is deferred to app ready via startPythonRuntime / probe.
+export { resolveSdkPackageRoot as resolvePythonPackageRoot }

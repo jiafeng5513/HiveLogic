@@ -6,6 +6,7 @@ import type {
   PythonReadMetaRequest,
   PythonReadMetaResponse,
   IndicatorFileChangedPayload,
+  PythonEnvInfo,
   PythonStatusPayload,
   StrategyFile,
   WindowChrome,
@@ -35,6 +36,10 @@ export type HiveLogicApi = {
   pythonGetStats: () => Promise<{ calculateCount: number }>
   pythonCalculate: (body: PythonCalculateRequest) => Promise<PythonCalculateResponse>
   pythonReadMeta: (body: PythonReadMetaRequest) => Promise<PythonReadMetaResponse>
+  pythonProbeEnv: () => Promise<PythonEnvInfo>
+  pythonSelectInterpreter: (pythonPath: string) => Promise<PythonEnvInfo>
+  pythonInstallSdk: () => Promise<PythonEnvInfo>
+  pythonCreateVenv: (basePython?: string) => Promise<PythonEnvInfo>
   watchIndicators: (workspacePath: string) => Promise<void>
   unwatchIndicators: () => Promise<void>
   onPythonStatus: (listener: (status: PythonStatusPayload) => void) => () => void

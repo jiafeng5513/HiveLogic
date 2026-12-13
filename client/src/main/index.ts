@@ -28,17 +28,23 @@ import {
   resolveWorkspaceTemplatePath
 } from './workspacePaths'
 import {
+  createSdkVenv,
   getStatus as getPythonStatus,
+  installHiveLogicSdk,
+  probePythonEnv,
   pythonCalculate,
   pythonGetStats,
   pythonReadMeta,
+  selectPythonInterpreter,
   startPythonRuntime,
   stopPythonRuntime
 } from './pythonRuntime'
 import { installAppMenu } from './appMenu'
 import appIconPath from '../../resources/icon.png?asset'
 
-const DEMO_INDICATOR = `"""Demo SMA — P1 sample for the Python indicator runtime."""
+const DEMO_INDICATOR = `"""Demo SMA — sample for the Python indicator runtime."""
+
+from hivelogic.ta import sma
 
 META = {
     "id": "demo_sma",
@@ -56,28 +62,14 @@ META = {
 
 
 def calculate(bars, inputs):
-    """Return series aligned with bars; warm-up uses None."""
     try:
         length = int(inputs.get("length", 20))
     except (TypeError, ValueError):
         length = 20
     if length < 1:
         length = 1
-
     closes = [float(bar["close"]) for bar in bars]
-    n = len(closes)
-    sma = [None] * n
-    if n == 0:
-        return {"sma": sma}
-
-    running = 0.0
-    for i, close in enumerate(closes):
-        running += close
-        if i >= length:
-            running -= closes[i - length]
-        if i >= length - 1:
-            sma[i] = running / length
-    return {"sma": sma}
+    return {"sma": sma(closes, length)}
 `
 
 const TITLE_BAR_HEIGHT = 44
@@ -461,6 +453,14 @@ function registerIpc(): void {
   ipcMain.handle(IPC.pythonReadMeta, async (_event, body: PythonReadMetaRequest) =>
     pythonReadMeta(body)
   )
+  ipcMain.handle(IPC.pythonProbeEnv, async () => probePythonEnv())
+  ipcMain.handle(IPC.pythonSelectInterpreter, async (_event, pythonPath: string) =>
+    selectPythonInterpreter(pythonPath)
+  )
+  ipcMain.handle(IPC.pythonInstallSdk, async () => installHiveLogicSdk())
+  ipcMain.handle(IPC.pythonCreateVenv, async (_event, basePython?: string) =>
+    createSdkVenv(basePython)
+  )
 }
 
 app.whenReady().then(() => {
@@ -478,6 +478,11 @@ app.whenReady().then(() => {
 
   registerIpc()
   createWindow()
+  try {
+    probePythonEnv()
+  } catch (error) {
+    console.error('[main] python env probe failed', error)
+  }
   void startPythonRuntime().catch((error) => {
     console.error('[main] python runtime start failed', error)
   })

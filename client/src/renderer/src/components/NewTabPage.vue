@@ -15,7 +15,7 @@ function startChart(): void {
 }
 
 function openSettings(): void {
-  tabsStore.openSettingsTab()
+  tabsStore.openSettingsTab({ replaceTabId: props.tabId })
 }
 
 function openScreener(): void {

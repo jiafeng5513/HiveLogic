@@ -10,15 +10,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-
-@dataclass
-class Diagnostics:
-    message: str
-    file: str | None = None
-    line: int | None = None
-
-    def to_dict(self) -> dict[str, Any]:
-        return {"message": self.message, "file": self.file, "line": self.line}
+from hivelogic.diagnostics import Diagnostics
+from hivelogic.meta import validate_meta, validate_series_shape
 
 
 @dataclass
@@ -168,6 +161,15 @@ def run_read_meta(
         }
 
     meta = read_meta(module, script_path)
+    meta_diag = validate_meta(meta, script_path=script_path)
+    if meta_diag is not None:
+        return {
+            "meta": meta,
+            "inputs": inputs or {},
+            "lookback": 0,
+            "diagnostics": meta_diag.to_dict(),
+        }
+
     merged = merge_inputs(meta, inputs)
     return {
         "meta": meta,
@@ -224,6 +226,15 @@ def run_calculate(
         )
 
     meta = read_meta(module, script_path)
+    meta_diag = validate_meta(meta, script_path=script_path)
+    if meta_diag is not None:
+        return CalculateResult(
+            request_id=request_id,
+            meta=meta,
+            series={},
+            diagnostics=meta_diag,
+        )
+
     calculate = getattr(module, "calculate", None)
     if not callable(calculate):
         return CalculateResult(
@@ -237,7 +248,6 @@ def run_calculate(
         )
 
     merged_inputs = merge_inputs(meta, inputs)
-    # Surface effective lookback so clients can warn when bars are short.
     meta = {**meta, "lookback": resolve_lookback(meta, merged_inputs)}
 
     update_fn = getattr(module, "update", None)
@@ -256,7 +266,6 @@ def run_calculate(
             try:
                 result = calculate(bars, merged_inputs)
             except TypeError:
-                # Allow calculate(bars) for older placeholders.
                 result = calculate(bars)
     except Exception as exc:  # noqa: BLE001
         return CalculateResult(
@@ -273,6 +282,20 @@ def run_calculate(
             meta=meta,
             series={},
             diagnostics=diag,
+        )
+
+    shape_diag = validate_series_shape(
+        series,
+        bar_count=len(bars),
+        meta=meta,
+        script_path=script_path,
+    )
+    if shape_diag is not None:
+        return CalculateResult(
+            request_id=request_id,
+            meta=meta,
+            series={},
+            diagnostics=shape_diag,
         )
 
     return CalculateResult(request_id=request_id, meta=meta, series=series)

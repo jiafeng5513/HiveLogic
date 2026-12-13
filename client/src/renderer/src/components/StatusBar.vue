@@ -18,18 +18,24 @@ const feedLabel = computed(() => {
 })
 
 const feedClass = computed(() => chartStore.state.feedStatus)
+
 const pythonLabel = computed(() => {
+  const err = workspaceStore.state.pythonLastError || ''
+  if (err.includes('未配置') || err.includes('sdk/.venv')) {
+    return 'Python · 未配置'
+  }
   switch (workspaceStore.state.pythonStatus) {
     case 'running':
       return `Python · 运行中${workspaceStore.state.pythonPort ? ` :${workspaceStore.state.pythonPort}` : ''}`
     case 'starting':
       return 'Python · 启动中'
     case 'error':
-      return 'Python · 错误'
+      return err.includes('不合格') || err.includes('doctor') ? 'Python · 不可用' : 'Python · 错误'
     default:
       return 'Python · 未启动'
   }
 })
+
 const pythonClass = computed(() => {
   switch (workspaceStore.state.pythonStatus) {
     case 'running':
@@ -42,6 +48,13 @@ const pythonClass = computed(() => {
       return 'warn'
   }
 })
+
+function openPythonSettings(): void {
+  tabsStore.openSettingsTab()
+  requestAnimationFrame(() => {
+    window.dispatchEvent(new CustomEvent('hivelogic:settings-section', { detail: 'python' }))
+  })
+}
 </script>
 
 <template>
@@ -51,13 +64,15 @@ const pythonClass = computed(() => {
       {{ tabsStore.activeChartSymbol.value }}
     </span>
     <span class="item">数据 {{ chartStore.freshnessLabel.value }}</span>
-    <span
-      class="item"
+    <button
+      type="button"
+      class="item python-btn"
       :class="pythonClass"
-      :title="workspaceStore.state.pythonLastError || undefined"
+      :title="workspaceStore.state.pythonLastError || '打开 Python 环境设置'"
+      @click="openPythonSettings"
     >
       {{ pythonLabel }}
-    </span>
+    </button>
     <span class="spacer" />
     <span class="item path" :title="workspaceStore.workspacePath.value">
       {{ workspaceStore.workspacePath.value }}
@@ -95,6 +110,18 @@ const pythonClass = computed(() => {
 
 .item.ok {
   opacity: 1;
+}
+
+.python-btn {
+  font: inherit;
+  color: inherit;
+  border: none;
+  cursor: pointer;
+  background: transparent;
+}
+
+.python-btn:hover {
+  text-decoration: underline;
 }
 
 .spacer {

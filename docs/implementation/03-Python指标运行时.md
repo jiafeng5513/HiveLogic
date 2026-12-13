@@ -5,7 +5,7 @@
 
 本文把「图表只负责画、Python 只负责算」落实为可执行的架构、契约、分期与验收标准。产品边界变更仍以重启文档为准。
 
-**进度：** P1 / H1 / P2 已于 2026-12-09 **完成并肉眼验收**；P3（embedded）与 H2（本地 OHLC）后置。
+**进度：** P1 / H1 / P2 已于 2026-12-09 **完成并肉眼验收**；环境/SDK 深化改由 [07-Python基础设施.md](./07-Python基础设施.md) 承接（2026-12-13 拍板；**不二次分发解释器**，原 P3 embedded **取消**；代码未开工）；H2（本地 OHLC）仍后置。
 
 ---
 
@@ -142,11 +142,11 @@ def calculate(bars, inputs):
 
 | 项 | 第一版（P1） | 随后 |
 | --- | --- | --- |
-| SDK | 仓库内可 `pip install -e` 的包（如 `hivelogic`） | 随安装包装入 embedded |
-| 解释器 | 开发机 / CI 的 venv；Electron 配置路径启动 | 自带 embedded CPython（重启 §6） |
-| 依赖 | SDK + 轻量计算（可先 numpy/pandas） | 锁文件与打包环境一致 |
-| 外置解释器选择器 | 不做 | 重启 §10 后置 |
-| 重型模型（Torch 等） | 不做 | 独立「慢通道」：收盘或手动跑，结果当静态序列贴图 |
+| SDK | 仓库内可 `pip install -e` 的包（如 `hivelogic`） | 正式 pip/wheel；设置内安装向导（见 [07](./07-Python基础设施.md)） |
+| 解释器 | 开发机 / CI 的 venv；Electron 配置路径启动 | **用户自备**；设置内选择器；不合格则 Python 功能关闭；**不**捆绑 CPython |
+| 依赖 | SDK + 轻量计算（可先 numpy/pandas） | 锁文件与向导安装同源 |
+| 解释器选择器 / doctor | 不做（P1） | [07](./07-Python基础设施.md) 阶段 B |
+| 重型模型（Torch 等） | 不做 | 用户自备环境；我们只检 SDK |
 
 环境变量只用于应用根目录、数据目录、端口、工作区覆盖（如 `HIVELOGIC_WORKSPACE`），**不要**用 `PYTHONPATH` 偷注入 SDK。
 
@@ -209,11 +209,14 @@ META / inputs → lookback N
 4. ~~报错定位 Monaco；`replaceIndicator` 保留窗格。~~  
 5. ~~样例 demo / Vegas（含可选 `update`）。~~
 
-### P3 — 打包运行时
+### P3 — 打包 embedded 解释器 → **取消**
 
-1. 随安装包提供 embedded 解释器与锁死依赖。
-2. 看护、升级与（macOS）签名公证。
-3. 外置解释器选择器仍可更后。
+原「安装包自带 CPython」已取消（体积与二次分发；见 [07 §7](./07-Python基础设施.md)）。环境与 SDK 深化改为：
+
+- **阶段 A**：SDK 契约校验 + `hivelogic.ta` 基库  
+- **阶段 B**：解释器选择器 + 核心包安装向导 + doctor 门禁  
+
+细节与验收以 [07-Python基础设施.md](./07-Python基础设施.md) 为准；本文 bars/脚本闭环契约不变。
 
 ### H2 — 本地 OHLC 缓存 / 行情中台（后置）
 
@@ -253,7 +256,8 @@ META / inputs → lookback N
 | [../README.md](../README.md) | docs 目录索引 |
 | [01-重启.md](./01-重启.md) | 产品共识（为何用 Python、双解释器、第一版范围） |
 | [02-总体规划.md](./02-总体规划.md) | 总进度与里程碑；P1/P2/P3 状态以那里更新 |
-| 本文（03） | Python 指标实现架构、契约、分期与验收 |
+| 本文（03） | Python 指标实现架构、契约、P1–P2 分期与验收 |
+| [07-Python基础设施.md](./07-Python基础设施.md) | SDK / `ta` / 解释器选择与核心包向导（当前主线） |
 
 ---
 
@@ -330,7 +334,8 @@ META / inputs → lookback N
 - [x] 周期调到 >1000：多页补史或「历史不足」提示  
 - [x] 齿轮 / 参数面板改参触发重绘（面板现位于左栏 Dock）  
 - [x] 脚本 `update` + data-update 帧节流  
-- [ ] P3 embedded / H2 本地 OHLC — **后置**
+- [ ] ~~P3 embedded~~ — **取消**（见 [07](./07-Python基础设施.md)）  
+- [ ] H2 本地 OHLC — **后置**
 
 ---
 
@@ -344,4 +349,6 @@ META / inputs → lookback N
 - 2026-12-09：Vegas 长周期暴露「默认窗口 < lookback」；权宜抬高 `historyLimit` 并粗补史。新增分期 **H1**（lookback 驱动补史，对齐 TV）与后置 **H2**（本地 OHLC）；见 §9 · H1，总体规划里程碑同步。
 - 2026-12-09（H1 骨架）：`META.lookback`、`resolve_lookback`、`POST /v1/meta`、IPC `pythonReadMeta`、编排 ensure 分页、图例「历史不足」；Vegas/demo 声明 lookback。
 - 2026-12-09（P1 收尾 + P2）：移除 canary；诊断 reveal Monaco + 可点日志；`fs.watch` 指标目录；脚本 `update` + data-update 帧节流；右侧 ParamsPanel 绑活实例 META.inputs。
-- 2026-12-09（验收关闭）：用户确认 Monaco 跳行、fs.watch、>1000 补史、拖图不重算、参数面板均通过；P1/H1/P2 标为完成并验收。
+- 2026-12-09（验收关闭）：用户确认 Monaco 跳行、fs.watch、>1000 补史、拖图不重算、参数面板均通过；P1/H1/P2 标为完成并验收。  
+- 2026-12-13：SDK 深化 / 环境管理器规格迁至 [07](./07-Python基础设施.md)；本文保留指标闭环为已验收基线。  
+- 2026-12-13：取消 P3 embedded；解释器改用户自备 + 选择器/向导/门禁。

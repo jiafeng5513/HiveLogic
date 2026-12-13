@@ -8,6 +8,7 @@ import {
   type PythonReadMetaRequest,
   type PythonReadMetaResponse,
   type IndicatorFileChangedPayload,
+  type PythonEnvInfo,
   type PythonStatusPayload,
   type StrategyFile,
   type WindowChrome,
@@ -48,6 +49,12 @@ const api = {
     ipcRenderer.invoke(IPC.pythonCalculate, body),
   pythonReadMeta: (body: PythonReadMetaRequest): Promise<PythonReadMetaResponse> =>
     ipcRenderer.invoke(IPC.pythonReadMeta, body),
+  pythonProbeEnv: (): Promise<PythonEnvInfo> => ipcRenderer.invoke(IPC.pythonProbeEnv),
+  pythonSelectInterpreter: (pythonPath: string): Promise<PythonEnvInfo> =>
+    ipcRenderer.invoke(IPC.pythonSelectInterpreter, pythonPath),
+  pythonInstallSdk: (): Promise<PythonEnvInfo> => ipcRenderer.invoke(IPC.pythonInstallSdk),
+  pythonCreateVenv: (basePython?: string): Promise<PythonEnvInfo> =>
+    ipcRenderer.invoke(IPC.pythonCreateVenv, basePython),
   watchIndicators: (workspacePath: string): Promise<void> =>
     ipcRenderer.invoke(IPC.watchIndicators, workspacePath),
   unwatchIndicators: (): Promise<void> => ipcRenderer.invoke(IPC.unwatchIndicators),

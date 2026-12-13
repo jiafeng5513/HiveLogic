@@ -267,19 +267,34 @@ function launchChartFromNewTab(
   })
 }
 
-function openSettingsTab(): string {
+function openSettingsTab(options: { replaceTabId?: string; focus?: boolean } = {}): string {
   const existing = state.tabs.find((tab) => tab.kind === 'settings')
   if (existing) {
-    setActive(existing.id)
+    if (options.replaceTabId && options.replaceTabId !== existing.id) {
+      state.tabs = state.tabs.filter((tab) => tab.id !== options.replaceTabId)
+    }
+    if (options.focus !== false) setActive(existing.id)
     return existing.id
   }
+
   const tab: SettingsTab = {
-    id: newId('settings'),
+    id: options.replaceTabId ?? newId('settings'),
     kind: 'settings',
     title: '设置'
   }
-  state.tabs = [...state.tabs, tab]
-  state.activeTabId = tab.id
+
+  if (options.replaceTabId) {
+    const exists = state.tabs.some((t) => t.id === options.replaceTabId)
+    if (exists) {
+      state.tabs = state.tabs.map((t) => (t.id === options.replaceTabId ? tab : t))
+    } else {
+      state.tabs = [...state.tabs, tab]
+    }
+  } else {
+    state.tabs = [...state.tabs, tab]
+  }
+
+  if (options.focus !== false) state.activeTabId = tab.id
   persist()
   layoutStore.appendLog('打开设置 Tab')
   return tab.id
