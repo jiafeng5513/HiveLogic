@@ -8,7 +8,14 @@ import {
   type PythonReadMetaRequest,
   type PythonReadMetaResponse,
   type IndicatorFileChangedPayload,
+  type PythonAddInterpreterRequest,
+  type PythonCreateEnvRequest,
   type PythonEnvInfo,
+  type PythonLocationProbe,
+  type PythonDiscoverExistingRequest,
+  type PythonDiscoverExistingResponse,
+  type PythonListVersionsRequest,
+  type PythonListVersionsResponse,
   type PythonStatusPayload,
   type StrategyFile,
   type WindowChrome,
@@ -53,8 +60,27 @@ const api = {
   pythonSelectInterpreter: (pythonPath: string): Promise<PythonEnvInfo> =>
     ipcRenderer.invoke(IPC.pythonSelectInterpreter, pythonPath),
   pythonInstallSdk: (): Promise<PythonEnvInfo> => ipcRenderer.invoke(IPC.pythonInstallSdk),
+  pythonUninstallSdk: (): Promise<PythonEnvInfo> => ipcRenderer.invoke(IPC.pythonUninstallSdk),
   pythonCreateVenv: (basePython?: string): Promise<PythonEnvInfo> =>
     ipcRenderer.invoke(IPC.pythonCreateVenv, basePython),
+  pythonCreateEnv: (body: PythonCreateEnvRequest): Promise<PythonEnvInfo> =>
+    ipcRenderer.invoke(IPC.pythonCreateEnv, body),
+  pythonAddInterpreter: (body: PythonAddInterpreterRequest): Promise<PythonEnvInfo> =>
+    ipcRenderer.invoke(IPC.pythonAddInterpreter, body),
+  pythonRemoveInterpreter: (id: string): Promise<PythonEnvInfo> =>
+    ipcRenderer.invoke(IPC.pythonRemoveInterpreter, id),
+  pythonBrowseExecutable: (): Promise<string | null> =>
+    ipcRenderer.invoke(IPC.pythonBrowseExecutable),
+  pythonBrowseDirectory: (title?: string): Promise<string | null> =>
+    ipcRenderer.invoke(IPC.pythonBrowseDirectory, title),
+  pythonProbeLocation: (location: string): Promise<PythonLocationProbe> =>
+    ipcRenderer.invoke(IPC.pythonProbeLocation, location),
+  pythonListVersions: (body: PythonListVersionsRequest): Promise<PythonListVersionsResponse> =>
+    ipcRenderer.invoke(IPC.pythonListVersions, body),
+  pythonDiscoverExisting: (
+    body: PythonDiscoverExistingRequest
+  ): Promise<PythonDiscoverExistingResponse> =>
+    ipcRenderer.invoke(IPC.pythonDiscoverExisting, body),
   watchIndicators: (workspacePath: string): Promise<void> =>
     ipcRenderer.invoke(IPC.watchIndicators, workspacePath),
   unwatchIndicators: (): Promise<void> => ipcRenderer.invoke(IPC.unwatchIndicators),

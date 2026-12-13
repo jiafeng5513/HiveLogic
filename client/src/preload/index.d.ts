@@ -6,7 +6,14 @@ import type {
   PythonReadMetaRequest,
   PythonReadMetaResponse,
   IndicatorFileChangedPayload,
+  PythonAddInterpreterRequest,
+  PythonCreateEnvRequest,
   PythonEnvInfo,
+  PythonLocationProbe,
+  PythonDiscoverExistingRequest,
+  PythonDiscoverExistingResponse,
+  PythonListVersionsRequest,
+  PythonListVersionsResponse,
   PythonStatusPayload,
   StrategyFile,
   WindowChrome,
@@ -39,7 +46,18 @@ export type HiveLogicApi = {
   pythonProbeEnv: () => Promise<PythonEnvInfo>
   pythonSelectInterpreter: (pythonPath: string) => Promise<PythonEnvInfo>
   pythonInstallSdk: () => Promise<PythonEnvInfo>
+  pythonUninstallSdk: () => Promise<PythonEnvInfo>
   pythonCreateVenv: (basePython?: string) => Promise<PythonEnvInfo>
+  pythonCreateEnv: (body: PythonCreateEnvRequest) => Promise<PythonEnvInfo>
+  pythonAddInterpreter: (body: PythonAddInterpreterRequest) => Promise<PythonEnvInfo>
+  pythonRemoveInterpreter: (id: string) => Promise<PythonEnvInfo>
+  pythonBrowseExecutable: () => Promise<string | null>
+  pythonBrowseDirectory: (title?: string) => Promise<string | null>
+  pythonProbeLocation: (location: string) => Promise<PythonLocationProbe>
+  pythonListVersions: (body: PythonListVersionsRequest) => Promise<PythonListVersionsResponse>
+  pythonDiscoverExisting: (
+    body: PythonDiscoverExistingRequest
+  ) => Promise<PythonDiscoverExistingResponse>
   watchIndicators: (workspacePath: string) => Promise<void>
   unwatchIndicators: () => Promise<void>
   onPythonStatus: (listener: (status: PythonStatusPayload) => void) => () => void

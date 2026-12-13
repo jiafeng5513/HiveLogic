@@ -28,17 +28,32 @@ import {
   resolveWorkspaceTemplatePath
 } from './workspacePaths'
 import {
+  addPythonInterpreter,
+  browseDirectory,
+  browsePythonExecutable,
+  createPythonEnv,
   createSdkVenv,
   getStatus as getPythonStatus,
   installHiveLogicSdk,
+  uninstallHiveLogicSdk,
+  discoverExistingPython,
+  listPythonVersions,
   probePythonEnv,
+  probePythonLocation,
   pythonCalculate,
   pythonGetStats,
   pythonReadMeta,
+  removePythonInterpreter,
   selectPythonInterpreter,
   startPythonRuntime,
   stopPythonRuntime
 } from './pythonRuntime'
+import type {
+  PythonAddInterpreterRequest,
+  PythonCreateEnvRequest,
+  PythonDiscoverExistingRequest,
+  PythonListVersionsRequest
+} from '../shared/ipc'
 import { installAppMenu } from './appMenu'
 import appIconPath from '../../resources/icon.png?asset'
 
@@ -458,8 +473,31 @@ function registerIpc(): void {
     selectPythonInterpreter(pythonPath)
   )
   ipcMain.handle(IPC.pythonInstallSdk, async () => installHiveLogicSdk())
+  ipcMain.handle(IPC.pythonUninstallSdk, async () => uninstallHiveLogicSdk())
   ipcMain.handle(IPC.pythonCreateVenv, async (_event, basePython?: string) =>
     createSdkVenv(basePython)
+  )
+  ipcMain.handle(IPC.pythonCreateEnv, async (_event, body: PythonCreateEnvRequest) =>
+    createPythonEnv(body)
+  )
+  ipcMain.handle(IPC.pythonAddInterpreter, async (_event, body: PythonAddInterpreterRequest) =>
+    addPythonInterpreter(body)
+  )
+  ipcMain.handle(IPC.pythonRemoveInterpreter, async (_event, id: string) =>
+    removePythonInterpreter(id)
+  )
+  ipcMain.handle(IPC.pythonBrowseExecutable, async () => browsePythonExecutable())
+  ipcMain.handle(IPC.pythonBrowseDirectory, async (_event, title?: string) =>
+    browseDirectory(title)
+  )
+  ipcMain.handle(IPC.pythonProbeLocation, async (_event, location: string) =>
+    probePythonLocation(location)
+  )
+  ipcMain.handle(IPC.pythonListVersions, async (_event, body: PythonListVersionsRequest) =>
+    listPythonVersions(body)
+  )
+  ipcMain.handle(IPC.pythonDiscoverExisting, async (_event, body: PythonDiscoverExistingRequest) =>
+    discoverExistingPython(body)
   )
 }
 

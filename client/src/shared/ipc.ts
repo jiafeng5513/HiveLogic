@@ -24,13 +24,24 @@ export const IPC = {
   pythonProbeEnv: 'python:probeEnv',
   pythonSelectInterpreter: 'python:selectInterpreter',
   pythonInstallSdk: 'python:installSdk',
+  pythonUninstallSdk: 'python:uninstallSdk',
   pythonCreateVenv: 'python:createVenv',
+  pythonCreateEnv: 'python:createEnv',
+  pythonAddInterpreter: 'python:addInterpreter',
+  pythonRemoveInterpreter: 'python:removeInterpreter',
+  pythonBrowseExecutable: 'python:browseExecutable',
+  pythonBrowseDirectory: 'python:browseDirectory',
+  pythonProbeLocation: 'python:probeLocation',
+  pythonListVersions: 'python:listVersions',
+  pythonDiscoverExisting: 'python:discoverExisting',
   watchIndicators: 'workspace:watchIndicators',
   unwatchIndicators: 'workspace:unwatchIndicators',
   indicatorFileChanged: 'workspace:indicatorFileChanged'
 } as const
 
 export type PythonRuntimeStatus = 'stopped' | 'starting' | 'running' | 'error'
+
+export type PythonInterpreterKind = 'python' | 'venv' | 'conda' | 'uv'
 
 export type PythonDoctorReport = {
   ok: boolean
@@ -45,12 +56,99 @@ export type PythonDoctorReport = {
   errors: string[]
 }
 
+export type PythonInterpreterEntry = {
+  id: string
+  path: string
+  kind: PythonInterpreterKind
+  label: string
+  version: string | null
+  isolated: boolean
+  gateOk: boolean
+  errors: string[]
+}
+
+/** 新建环境：字段随 kind 变化（对齐 PyCharm Add Interpreter） */
+export type PythonCreateEnvRequest = {
+  kind: 'venv' | 'conda' | 'uv'
+  installSdk?: boolean
+  /** 目标已有环境时是否覆盖重建（uv / venv） */
+  overrideExisting?: boolean
+  /** venv：Base Python 可执行文件 */
+  basePython?: string
+  /** venv / uv：环境目录 Location */
+  location?: string
+  /** venv：继承 base 的 site-packages */
+  inheritSitePackages?: boolean
+  /** conda：conda 可执行文件路径 */
+  condaPath?: string
+  /** conda：环境名（-n） */
+  condaName?: string
+  /** conda / uv：目标 Python 版本，如 3.12 */
+  pythonVersion?: string
+  /** uv：uv 可执行文件路径 */
+  uvPath?: string
+}
+
+export type PythonLocationProbe = {
+  path: string
+  hasPython: boolean
+  python: string | null
+}
+
+export type PythonListVersionsRequest = {
+  kind: 'conda' | 'uv'
+  /** conda / uv 可执行文件；空则用自动发现 */
+  toolPath?: string
+}
+
+export type PythonListVersionsResponse = {
+  versions: string[]
+  source: 'uv' | 'conda-cache' | 'conda-pkgs' | 'empty'
+  toolPath: string | null
+  error: string | null
+}
+
+export type PythonExistingCandidate = {
+  /** python 可执行文件路径 */
+  path: string
+  /** 下拉展示文案 */
+  label: string
+  version: string | null
+  kind: PythonInterpreterKind
+  /** conda：环境前缀；venv/uv：环境根目录 */
+  envRoot?: string | null
+}
+
+export type PythonDiscoverExistingRequest = {
+  kind: 'python' | 'venv' | 'conda' | 'uv'
+  /** conda / uv 可执行文件 */
+  toolPath?: string
+}
+
+export type PythonDiscoverExistingResponse = {
+  candidates: PythonExistingCandidate[]
+  toolPath: string | null
+  error: string | null
+}
+
+export type PythonAddInterpreterRequest = {
+  path: string
+  kind?: PythonInterpreterKind
+  label?: string
+}
+
 export type PythonEnvInfo = {
   selectedPython: string | null
   packageRoot: string | null
   gateOpen: boolean
   doctor: PythonDoctorReport | null
   candidates: string[]
+  interpreters: PythonInterpreterEntry[]
+  discoveredBases: string[]
+  discoveredConda: string | null
+  discoveredUv: string | null
+  defaultLocation: string | null
+  defaultCondaName: string
   minSdkRequired: string
   lastError: string | null
 }

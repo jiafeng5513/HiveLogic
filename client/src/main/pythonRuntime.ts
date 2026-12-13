@@ -10,17 +10,33 @@ import {
   type PythonRuntimeStatus
 } from '../shared/ipc'
 import {
-  createVenv,
+  addExistingInterpreter,
+  buildInterpreterEntries,
+  createManagedEnv,
+  defaultCondaEnvName,
+  defaultNewEnvLocation,
+  discoverCondaExecutable,
+  discoverUvExecutable,
   installSdkEditable,
   isVirtualEnv,
+  uninstallSdkPackage,
   listCandidateInterpreters,
+  listDiscoveredBases,
   loadStoredPythonPath,
   MIN_SDK_VERSION,
+  pickDirectory,
+  discoverExistingCandidates,
+  listManagedPythonVersions,
+  pickPythonExecutable,
+  probeEnvLocation,
+  removeInterpreter,
   resolveSdkPackageRoot,
   resolveSelectedPython,
   runDoctor,
   saveStoredPythonPath,
+  type CreateEnvOptions,
   type DoctorReport,
+  type InterpreterKind,
   type PythonEnvSnapshot
 } from './pythonEnv'
 
@@ -80,6 +96,12 @@ function emptyEnvInfo(): PythonEnvInfo {
     gateOpen: false,
     doctor: null,
     candidates: [],
+    interpreters: [],
+    discoveredBases: [],
+    discoveredConda: null,
+    discoveredUv: null,
+    defaultLocation: null,
+    defaultCondaName: defaultCondaEnvName(),
     minSdkRequired: MIN_SDK_VERSION,
     lastError: null
   }
@@ -103,12 +125,16 @@ function refreshEnvInfo(extra?: Partial<PythonEnvInfo>): PythonEnvInfo {
   const packageRoot = resolveSdkPackageRoot()
   const selectedPython = resolveSelectedPython(packageRoot)
   const candidates = listCandidateInterpreters(packageRoot)
+  const interpreters = buildInterpreterEntries(packageRoot, selectedPython)
+  const discoveredBases = listDiscoveredBases(packageRoot).filter(
+    (p) => !p.includes('/.venv/') && !p.includes('\\.venv\\')
+  )
   let doctor = lastDoctor
   let gateOpen = false
   let lastError: string | null = null
 
   if (!selectedPython) {
-    lastError = '未配置 Python 环境：请到设置 → Python 环境管理（无 sdk/.venv 时需创建）'
+    lastError = '未配置 Python 环境：请到设置 → Python 环境（无 sdk/.venv 时请添加或新建）'
     doctor = null
   } else {
     doctor = runDoctor(selectedPython, MIN_SDK_VERSION)
@@ -125,6 +151,12 @@ function refreshEnvInfo(extra?: Partial<PythonEnvInfo>): PythonEnvInfo {
     gateOpen,
     doctor,
     candidates,
+    interpreters,
+    discoveredBases,
+    discoveredConda: discoverCondaExecutable(),
+    discoveredUv: discoverUvExecutable(),
+    defaultLocation: defaultNewEnvLocation(packageRoot),
+    defaultCondaName: defaultCondaEnvName(),
     minSdkRequired: MIN_SDK_VERSION,
     lastError,
     ...extra
@@ -140,7 +172,8 @@ export function getEnvSnapshot(): PythonEnvSnapshot {
     packageRoot: env.packageRoot,
     doctor: env.doctor,
     lastError: env.lastError,
-    gateOpen: env.gateOpen
+    gateOpen: env.gateOpen,
+    interpreters: env.interpreters
   }
 }
 
@@ -219,6 +252,7 @@ export function selectPythonInterpreter(pythonPath: string): PythonEnvInfo {
     throw new Error(`解释器不存在: ${pythonPath}`)
   }
   saveStoredPythonPath(pythonPath)
+  addExistingInterpreter({ path: pythonPath, select: true })
   const env = refreshEnvInfo()
   broadcast()
   return env
@@ -230,7 +264,7 @@ export function probePythonEnv(): PythonEnvInfo {
   return env
 }
 
-export function installHiveLogicSdk(): PythonEnvInfo {
+export async function installHiveLogicSdk(): Promise<PythonEnvInfo> {
   const packageRoot = resolveSdkPackageRoot()
   if (!packageRoot) {
     throw new Error('找不到 SDK 包根（期望 sdk/pyproject.toml）')
@@ -240,30 +274,120 @@ export function installHiveLogicSdk(): PythonEnvInfo {
     throw new Error('未选择解释器')
   }
   if (!isVirtualEnv(pythonBin)) {
-    throw new Error('拒绝安装：当前解释器不是虚拟环境。请先「一键创建 venv」。')
+    throw new Error('拒绝安装：当前解释器不是隔离环境。请新建 venv/conda/uv 环境。')
   }
-  installSdkEditable(pythonBin, packageRoot)
+  await installSdkEditable(pythonBin, packageRoot)
   const env = refreshEnvInfo()
   broadcast()
   return env
 }
 
-export function createSdkVenv(basePython?: string): PythonEnvInfo {
+export async function uninstallHiveLogicSdk(): Promise<PythonEnvInfo> {
+  const packageRoot = resolveSdkPackageRoot()
+  const pythonBin = resolveSelectedPython(packageRoot)
+  if (!pythonBin) {
+    throw new Error('未选择解释器')
+  }
+  if (!isVirtualEnv(pythonBin)) {
+    throw new Error('拒绝卸载：当前解释器不是隔离环境。')
+  }
+  await uninstallSdkPackage(pythonBin)
+  try {
+    await stopPythonRuntime()
+  } catch {
+    // ignore — 卸载后进程本就不应继续
+  }
+  const env = refreshEnvInfo()
+  broadcast()
+  return env
+}
+
+export async function createSdkVenv(basePython?: string): Promise<PythonEnvInfo> {
   const packageRoot = resolveSdkPackageRoot()
   if (!packageRoot) {
     throw new Error('找不到 SDK 包根（期望 sdk/pyproject.toml）')
   }
   const base =
     basePython?.trim() ||
-    listCandidateInterpreters(packageRoot).find((p) => !p.includes('.venv')) ||
+    listDiscoveredBases(packageRoot).find((p) => !p.includes('.venv')) ||
     (process.platform === 'win32' ? 'python' : 'python3')
 
-  const { venvPython } = createVenv({ basePython: base, packageRoot })
-  saveStoredPythonPath(venvPython)
-  installSdkEditable(venvPython, packageRoot)
+  await createManagedEnv({
+    kind: 'venv',
+    basePython: base,
+    location: defaultNewEnvLocation(packageRoot),
+    installSdk: true
+  })
   const env = refreshEnvInfo()
   broadcast()
   return env
+}
+
+export async function createPythonEnv(options: CreateEnvOptions): Promise<PythonEnvInfo> {
+  await createManagedEnv({ ...options, installSdk: options.installSdk !== false })
+  const env = refreshEnvInfo()
+  broadcast()
+  return env
+}
+
+export function addPythonInterpreter(payload: {
+  path: string
+  kind?: InterpreterKind
+  label?: string
+}): PythonEnvInfo {
+  addExistingInterpreter({ ...payload, select: true })
+  const env = refreshEnvInfo()
+  broadcast()
+  return env
+}
+
+export function removePythonInterpreter(id: string): PythonEnvInfo {
+  removeInterpreter(id)
+  const env = refreshEnvInfo()
+  broadcast()
+  return env
+}
+
+export async function browsePythonExecutable(): Promise<string | null> {
+  return pickPythonExecutable()
+}
+
+export function probePythonLocation(location: string): {
+  path: string
+  hasPython: boolean
+  python: string | null
+} {
+  return probeEnvLocation(location)
+}
+
+export function listPythonVersions(opts: {
+  kind: 'conda' | 'uv'
+  toolPath?: string
+}): {
+  versions: string[]
+  source: 'uv' | 'conda-cache' | 'conda-pkgs' | 'empty'
+  toolPath: string | null
+  error: string | null
+} {
+  return listManagedPythonVersions(opts)
+}
+
+export function discoverExistingPython(opts: {
+  kind: 'python' | 'venv' | 'conda' | 'uv'
+  toolPath?: string
+}): {
+  candidates: ReturnType<typeof discoverExistingCandidates>['candidates']
+  toolPath: string | null
+  error: string | null
+} {
+  return discoverExistingCandidates({
+    ...opts,
+    packageRoot: resolveSdkPackageRoot()
+  })
+}
+
+export async function browseDirectory(title?: string): Promise<string | null> {
+  return pickDirectory(title)
 }
 
 export async function startPythonRuntime(): Promise<RuntimeState> {

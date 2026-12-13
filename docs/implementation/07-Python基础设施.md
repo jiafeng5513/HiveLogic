@@ -292,12 +292,51 @@ def update(bars, inputs, prev, from_index):  # 可选
 
 ### 6.4 UI（设置）
 
-- 设置 Tab：「Python 环境」区块（可顺带覆盖原 M5 占位的一部分）。  
-- **解释器选择器**：浏览 / 下拉已发现路径 / 显示当前选定。  
-- **状态**：doctor 摘要（版本、SDK、缺失项）；绿 = 合格，红 = 不可用。无环境时明确文案并链到本页。  
-- **一键创建 venv**：选 base 解释器 → 创建 → 自动选中。  
-- **安装向导**：一键安装或升级核心包；展示进度与错误。若当前为系统/全局解释器：先警告，再禁用安装 / 拒绝执行，并提示先「一键创建 venv」或改选已有 venv。  
-- 状态栏可显示简略「Python：未配置 / 不可用 / 运行中」，点进设置。
+- 设置 Tab：左右分栏；「Python 环境」为一节（可顺带覆盖原 M5 占位的一部分）。  
+- **现状（B 初版）：** 候选下拉 + 刷新/选用/一键创建 venv/安装 hivelogic + doctor 摘要；状态栏可点进本页。  
+- **列表 + 添加对话框：** 已按 §6.4.1 落地（`+`/`−`、新建 venv/conda/uv、添加已有、详情区安装/门禁）；待与用户对照 PyCharm 肉眼验收。
+
+### 6.4.1 UX 备注（参考 PyCharm Interpreter，2026-12-13）
+
+参考 JetBrains「All Interpreters / Add Python Interpreter」的**交互骨架**，收敛我们自己的产品边界。
+
+**建议信息架构**
+
+1. **右栏主区 = 已登记解释器列表**（路径、Python 版本、类型标签、doctor 绿/红：合格 / 缺 SDK / 非隔离环境等），当前选用项高亮。  
+2. **工具条：** `+` 添加、`-` 从列表移除登记（默认不删磁盘环境；若提供「删除 venv 目录」须二次确认）、刷新探测。  
+3. **`+` 打开对话框**，而不是把「新建 / 选用」全堆在同一页按钮上。对话框两分支：  
+   - **Generate new（新建）** — 选类型后**字段按类型切换**（对齐 PyCharm）：  
+     - **Virtualenv**：Base Python + Location（默认 `sdk/.venv`）+ 可选 Inherit packages  
+     - **Conda**：Python version + Name + Path to conda  
+     - **uv**：Python version + Path to uv + Location + 可选 Inherit packages  
+     Location 已占用时可 Override 或切到 Select existing。创建后自动选中并可衔接触发安装 `hivelogic`。  
+   - **Select existing（添加已有）** — 按类型自动探测后下拉选择（可浏览覆盖）：  
+     - **Python**：系统 / Homebrew 等裸解释器  
+     - **Virtualenv**：常见项目 `.venv`  
+     - **Conda**：Path to conda + `conda env list` 环境列表  
+     - **uv**：Path to uv + 已安装 / 项目 virtualenv  
+
+4. **行内校验：** 版本过低、路径无效、禁止作为安装目标的系统前缀等 → 红条说明，**确定键可禁用**（对齐 PyCharm「Cannot run…」挡 OK）。  
+5. **详情区（选中列表项后）：** doctor 摘要 +「安装/升级 hivelogic」；非合格隔离环境时安装按钮禁用并说明原因。  
+6. **短说明文案：** 我们不二次分发解释器；门禁看 doctor；往环境里装的是核心包 `hivelogic`，不是 Python 本身。
+
+**支持的环境类型（添加已有 / 新建均适用）**
+
+| 类型 | 态度 | 说明 |
+| --- | --- | --- |
+| **裸 Python**（系统/官方/Homebrew 等解释器可执行文件） | **支持** | 可 doctor、可作 **新建环境的 base**；**禁止**直接向其 `pip install` 核心包（须先建隔离环境） |
+| **venv / virtualenv**（由裸 Python 新建，或添加已有 `.venv`） | **支持**（新建默认路径） | 开发默认 Location：`sdk/.venv`；安装 `hivelogic` 的主目标 |
+| **Conda** | **支持** | 添加已有 env 的 `python`；新建若做，走 `conda create`（实现可分期，UI 类型先露出） |
+| **uv** | **支持** | 添加已有 uv 管理的环境 / 解释器；新建若做，走 `uv venv`（实现可分期，UI 类型先露出） |
+| **Hatch** | **开放、不承诺** | 不挡用户手动填路径；不做一等公民创建向导，留扩展点 |
+| **Docker / SSH / Compose** | **不采用** | 指标进程需本机可 spawn 的解释器；容器远程不在客户端环境管理范围 |
+| Poetry / Pipenv 等 | **不作为一等类型** | 若其环境本质是 venv，用户可按「添加已有」指到该环境的 `python` |
+
+**与 PyCharm 的刻意差异**
+
+- 不做通用「Python Packages」工具窗；只提供 **hivelogic 安装/升级**。  
+- 列表项必须露出 **HiveLogic 门禁状态**（不仅是解释器是否能跑）。  
+- 不引入 Docker/SSH 解释器。
 
 ### 6.5 「所有 Python 相关功能」门禁范围
 
@@ -340,6 +379,9 @@ def update(bars, inputs, prev, from_index):  # 可选
 | Torch / sklearn 重量级路径 | 用户自备含这些库的环境即可；我们只检 SDK |
 | 完整 Pine / `request.security` | 仍不做 |
 | 捆绑 / 下载嵌入 CPython | **不做**（见 §7） |
+| Docker / SSH 解释器 | **不采用**（见 §6.4.1） |
+| Hatch 一等创建向导 | 开放态度，非承诺；见 §6.4.1 |
+| 设置页解释器列表 + 添加对话框 polish | 已按 §6.4.1 落地；待与用户肉眼对照 PyCharm 验收 |
 
 ---
 
@@ -373,4 +415,10 @@ def update(bars, inputs, prev, from_index):  # 可选
 - 2026-12-13：核心包分发 — **开发**默认 editable（仓内 `sdk/`）；**发布后**走 PyPI（钉版本与门禁对齐）；跟应用塞 wheel 不作当前主路径。  
 - 2026-12-13：仓内包根目录 **`python/` → `sdk/`**（import/PyPI 名仍为 `hivelogic`）；见 §5.1。  
 - 2026-12-13：启动自动选中已有 `sdk/.venv`，否则引导设置；设置支持一键创建 venv；阶段 A `ta` 仅基础件（sma/ema/rma/stdev/highest/lowest/true_range/change）用于方案验证。  
-- 2026-12-13：**编码落地** — `sdk/` 更名；契约/`ta`/doctor；Electron 环境门禁与设置页；单测 9 passed。肉眼验收待用户确认。
+- 2026-12-13：**编码落地** — `sdk/` 更名；契约/`ta`/doctor；Electron 环境门禁与设置页；单测 9 passed。肉眼验收待用户确认。  
+- 2026-12-13：§6.4.1 UX 备注 — 参考 PyCharm 列表 + 添加对话框；类型支持裸 Python / Conda / uv，Hatch 开放，Docker 不采用。  
+- 2026-12-13：设置页 Python 环境改为**解释器列表 + 添加对话框**（新建 venv/conda/uv · 添加已有）；待与用户一并验收。  
+- 2026-12-13：新建对话框按 Type 切换参数（venv: Base+Location；conda: version+Name+conda path；uv: version+uv path+Location）。  
+- 2026-12-13：conda/uv 的 Python version 下拉改为动态探测（uv：`uv python list`；conda：读本地 `pkgs/cache` repodata），不再写死版本表。  
+- 2026-12-13：Select existing 对齐 PyCharm——探测裸解释器 / conda env / uv·venv 环境列表。  
+- 2026-12-13：修复 conda（含 base）隔离误判——以 `conda-meta` 为准，不再依赖 `CONDA_PREFIX` / venv 的 base_prefix。
