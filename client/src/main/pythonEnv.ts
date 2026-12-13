@@ -1005,24 +1005,51 @@ export function removeInterpreter(id: string): void {
   writeStore(store)
 }
 
+function emitPipChunk(
+  onLine: ((line: string) => void) | undefined,
+  chunk: Buffer | string,
+  carry: { buf: string }
+): void {
+  carry.buf += String(chunk)
+  const parts = carry.buf.split(/\r?\n/)
+  carry.buf = parts.pop() || ''
+  for (const part of parts) {
+    const line = part.replace(/\r/g, '').trimEnd()
+    if (line) onLine?.(line)
+  }
+}
+
 function runPip(
   pythonBin: string,
   args: string[],
-  opts: { cwd?: string; timeoutMs: number; failLabel: string }
+  opts: {
+    cwd?: string
+    timeoutMs: number
+    failLabel: string
+    onLine?: (line: string) => void
+  }
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(pythonBin, ['-m', 'pip', ...args], {
       cwd: opts.cwd,
-      env: process.env,
+      env: {
+        ...process.env,
+        PYTHONUNBUFFERED: '1',
+        PIP_DISABLE_PIP_VERSION_CHECK: '1'
+      },
       stdio: ['ignore', 'pipe', 'pipe']
     })
     let stdout = ''
     let stderr = ''
+    const outCarry = { buf: '' }
+    const errCarry = { buf: '' }
     child.stdout?.on('data', (chunk: Buffer | string) => {
       stdout += String(chunk)
+      emitPipChunk(opts.onLine, chunk, outCarry)
     })
     child.stderr?.on('data', (chunk: Buffer | string) => {
       stderr += String(chunk)
+      emitPipChunk(opts.onLine, chunk, errCarry)
     })
     const timer = setTimeout(() => {
       child.kill('SIGTERM')
@@ -1034,6 +1061,8 @@ function runPip(
     })
     child.on('close', (code) => {
       clearTimeout(timer)
+      if (outCarry.buf.trim()) opts.onLine?.(outCarry.buf.trim())
+      if (errCarry.buf.trim()) opts.onLine?.(errCarry.buf.trim())
       if (code === 0) {
         resolve()
         return
@@ -1045,7 +1074,11 @@ function runPip(
 }
 
 /** 异步 pip install，避免阻塞 Electron 主进程导致 UI 卡死 */
-export function installSdkEditable(pythonBin: string, packageRoot: string): Promise<void> {
+export function installSdkEditable(
+  pythonBin: string,
+  packageRoot: string,
+  onLine?: (line: string) => void
+): Promise<void> {
   if (!isVirtualEnv(pythonBin)) {
     return Promise.reject(
       new Error('拒绝安装：当前解释器不是隔离环境（venv/conda/uv）。请先新建或改选隔离环境。')
@@ -1054,12 +1087,16 @@ export function installSdkEditable(pythonBin: string, packageRoot: string): Prom
   return runPip(pythonBin, ['install', '-e', packageRoot], {
     cwd: packageRoot,
     timeoutMs: 180_000,
-    failLabel: '安装 hivelogic'
+    failLabel: '安装 hivelogic',
+    onLine
   })
 }
 
 /** 异步 pip uninstall，便于反复验收安装流程 */
-export function uninstallSdkPackage(pythonBin: string): Promise<void> {
+export function uninstallSdkPackage(
+  pythonBin: string,
+  onLine?: (line: string) => void
+): Promise<void> {
   if (!isVirtualEnv(pythonBin)) {
     return Promise.reject(
       new Error('拒绝卸载：当前解释器不是隔离环境（venv/conda/uv）。')
@@ -1067,7 +1104,8 @@ export function uninstallSdkPackage(pythonBin: string): Promise<void> {
   }
   return runPip(pythonBin, ['uninstall', '-y', 'hivelogic'], {
     timeoutMs: 60_000,
-    failLabel: '卸载 hivelogic'
+    failLabel: '卸载 hivelogic',
+    onLine
   })
 }
 

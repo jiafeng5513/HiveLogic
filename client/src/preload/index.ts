@@ -16,6 +16,7 @@ import {
   type PythonDiscoverExistingResponse,
   type PythonListVersionsRequest,
   type PythonListVersionsResponse,
+  type PythonSdkProgressPayload,
   type PythonStatusPayload,
   type StrategyFile,
   type WindowChrome,
@@ -90,6 +91,16 @@ const api = {
     }
     ipcRenderer.on(IPC.pythonStatusEvent, handler)
     return () => ipcRenderer.removeListener(IPC.pythonStatusEvent, handler)
+  },
+  onPythonSdkProgress: (listener: (payload: PythonSdkProgressPayload) => void): (() => void) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      payload: PythonSdkProgressPayload
+    ): void => {
+      listener(payload)
+    }
+    ipcRenderer.on(IPC.pythonSdkProgress, handler)
+    return () => ipcRenderer.removeListener(IPC.pythonSdkProgress, handler)
   },
   onIndicatorFileChanged: (
     listener: (payload: IndicatorFileChangedPayload) => void

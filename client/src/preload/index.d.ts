@@ -14,6 +14,7 @@ import type {
   PythonDiscoverExistingResponse,
   PythonListVersionsRequest,
   PythonListVersionsResponse,
+  PythonSdkProgressPayload,
   PythonStatusPayload,
   StrategyFile,
   WindowChrome,
@@ -61,6 +62,7 @@ export type HiveLogicApi = {
   watchIndicators: (workspacePath: string) => Promise<void>
   unwatchIndicators: () => Promise<void>
   onPythonStatus: (listener: (status: PythonStatusPayload) => void) => () => void
+  onPythonSdkProgress: (listener: (payload: PythonSdkProgressPayload) => void) => () => void
   onIndicatorFileChanged: (listener: (payload: IndicatorFileChangedPayload) => void) => () => void
 }
 

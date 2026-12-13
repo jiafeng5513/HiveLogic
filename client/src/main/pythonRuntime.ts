@@ -7,7 +7,8 @@ import {
   type PythonEnvInfo,
   type PythonReadMetaRequest,
   type PythonReadMetaResponse,
-  type PythonRuntimeStatus
+  type PythonRuntimeStatus,
+  type PythonSdkProgressPayload
 } from '../shared/ipc'
 import {
   addExistingInterpreter,
@@ -112,6 +113,14 @@ function broadcast(): void {
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win.isDestroyed()) {
       win.webContents.send(IPC.pythonStatusEvent, payload)
+    }
+  }
+}
+
+function broadcastSdkProgress(payload: PythonSdkProgressPayload): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) {
+      win.webContents.send(IPC.pythonSdkProgress, payload)
     }
   }
 }
@@ -276,7 +285,20 @@ export async function installHiveLogicSdk(): Promise<PythonEnvInfo> {
   if (!isVirtualEnv(pythonBin)) {
     throw new Error('拒绝安装：当前解释器不是隔离环境。请新建 venv/conda/uv 环境。')
   }
-  await installSdkEditable(pythonBin, packageRoot)
+  broadcastSdkProgress({ op: 'install', phase: 'start', line: '开始安装 hivelogic…' })
+  try {
+    await installSdkEditable(pythonBin, packageRoot, (line) => {
+      broadcastSdkProgress({ op: 'install', phase: 'log', line })
+    })
+    broadcastSdkProgress({ op: 'install', phase: 'done', line: '安装完成' })
+  } catch (error) {
+    broadcastSdkProgress({
+      op: 'install',
+      phase: 'error',
+      line: String((error as Error).message || error)
+    })
+    throw error
+  }
   const env = refreshEnvInfo()
   broadcast()
   return env
@@ -291,7 +313,20 @@ export async function uninstallHiveLogicSdk(): Promise<PythonEnvInfo> {
   if (!isVirtualEnv(pythonBin)) {
     throw new Error('拒绝卸载：当前解释器不是隔离环境。')
   }
-  await uninstallSdkPackage(pythonBin)
+  broadcastSdkProgress({ op: 'uninstall', phase: 'start', line: '开始卸载 hivelogic…' })
+  try {
+    await uninstallSdkPackage(pythonBin, (line) => {
+      broadcastSdkProgress({ op: 'uninstall', phase: 'log', line })
+    })
+    broadcastSdkProgress({ op: 'uninstall', phase: 'done', line: '卸载完成' })
+  } catch (error) {
+    broadcastSdkProgress({
+      op: 'uninstall',
+      phase: 'error',
+      line: String((error as Error).message || error)
+    })
+    throw error
+  }
   try {
     await stopPythonRuntime()
   } catch {

@@ -4,7 +4,7 @@
 依据：[01-重启.md](./01-重启.md) §6（运行环境，2026-12-13 修订）、[03-Python指标运行时.md](./03-Python指标运行时.md)（P1–P2 指标闭环）、产品侧目标（契约模版、类 STL 基库、环境管理器）。  
 进度汇总见 [02-总体规划.md](./02-总体规划.md)；未完成项见 [05-未完成清单.md](./05-未完成清单.md)。
 
-**状态：** 阶段 A / B **编码进行中**（2026-12-13）：`python/` 已更名为 `sdk/`；契约 / `ta` / doctor / 设置页环境管理已落地初版。
+**状态：** 阶段 B（解释器管理）**基本验收通过**（2026-12-13）；阶段 A（契约 / `ta`）代码已落地，待肉眼收口。
 
 ---
 
@@ -294,7 +294,7 @@ def update(bars, inputs, prev, from_index):  # 可选
 
 - 设置 Tab：左右分栏；「Python 环境」为一节（可顺带覆盖原 M5 占位的一部分）。  
 - **现状（B 初版）：** 候选下拉 + 刷新/选用/一键创建 venv/安装 hivelogic + doctor 摘要；状态栏可点进本页。  
-- **列表 + 添加对话框：** 已按 §6.4.1 落地（`+`/`−`、新建 venv/conda/uv、添加已有、详情区安装/门禁）；待与用户对照 PyCharm 肉眼验收。
+- **列表 + 添加对话框：** 已按 §6.4.1 落地（`+`/`−`、新建 venv/conda/uv、添加已有、详情区安装/卸载/门禁）；**2026-12-13 用户确认解释器管理基本验收通过**。
 
 ### 6.4.1 UX 备注（参考 PyCharm Interpreter，2026-12-13）
 
@@ -355,7 +355,7 @@ def update(bars, inputs, prev, from_index):  # 可选
 - [x] 设置页选择器 + 创建 venv + 安装向导 + 状态；状态栏可点进设置  
 - [x] 启动：存在 `sdk/.venv` 则自动选中；否则不默默用系统 Python  
 - [x] 门禁：doctor 不合格时不 spawn  
-- [ ] 验收：无环境 → 引导设置；创建 venv + 安装后可算；卸掉 SDK → 标红不可用（待肉眼）  
+- [x] 验收：解释器管理（列表/添加/新建/安装卸载/门禁状态）**基本通过**（2026-12-13 用户确认）  
 
 ---
 
@@ -381,7 +381,7 @@ def update(bars, inputs, prev, from_index):  # 可选
 | 捆绑 / 下载嵌入 CPython | **不做**（见 §7） |
 | Docker / SSH 解释器 | **不采用**（见 §6.4.1） |
 | Hatch 一等创建向导 | 开放态度，非承诺；见 §6.4.1 |
-| 设置页解释器列表 + 添加对话框 polish | 已按 §6.4.1 落地；待与用户肉眼对照 PyCharm 验收 |
+| 设置页解释器列表 + 添加对话框 polish | 已按 §6.4.1 落地；**2026-12-13 基本验收通过** |
 
 ---
 
@@ -421,4 +421,5 @@ def update(bars, inputs, prev, from_index):  # 可选
 - 2026-12-13：新建对话框按 Type 切换参数（venv: Base+Location；conda: version+Name+conda path；uv: version+uv path+Location）。  
 - 2026-12-13：conda/uv 的 Python version 下拉改为动态探测（uv：`uv python list`；conda：读本地 `pkgs/cache` repodata），不再写死版本表。  
 - 2026-12-13：Select existing 对齐 PyCharm——探测裸解释器 / conda env / uv·venv 环境列表。  
-- 2026-12-13：修复 conda（含 base）隔离误判——以 `conda-meta` 为准，不再依赖 `CONDA_PREFIX` / venv 的 base_prefix。
+- 2026-12-13：修复 conda（含 base）隔离误判——以 `conda-meta` 为准，不再依赖 `CONDA_PREFIX` / venv 的 base_prefix。  
+- 2026-12-13：用户确认 **Python 解释器管理功能基本验收通过**（设置页列表/添加/安装卸载/门禁）。

@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { workspaceStore } from '../stores/workspace'
 import type {
   PythonEnvInfo,
   PythonExistingCandidate,
   PythonInterpreterEntry,
-  PythonInterpreterKind
+  PythonInterpreterKind,
+  PythonSdkProgressPayload
 } from '../../../shared/ipc'
 
 type SectionId = 'workspace' | 'python' | 'appearance' | 'shortcuts'
@@ -54,8 +55,25 @@ const versionsError = ref('')
 const existingCandidates = ref<PythonExistingCandidate[]>([])
 const existingLoading = ref(false)
 const existingError = ref('')
+const progressOp = ref<'install' | 'uninstall' | null>(null)
+const progressRunning = ref(false)
+const progressLines = ref<string[]>([])
+const progressLogEl = ref<HTMLPreElement | null>(null)
+const settingsRoot = ref<HTMLElement | null>(null)
+/** 按设置页自身宽度切换紧凑布局（侧栏展开时 viewport media 不准） */
+const compactLayout = ref(false)
+let settingsResizeObserver: ResizeObserver | null = null
+let unsubSdkProgress: (() => void) | null = null
 
 const activeMeta = computed(() => SECTIONS.find((s) => s.id === activeSection.value)!)
+const progressHeadline = computed(() => {
+  if (!progressOp.value) return ''
+  const last = progressLines.value[progressLines.value.length - 1]
+  if (progressRunning.value) {
+    return last || (progressOp.value === 'install' ? '正在安装/升级 hivelogic…' : '正在卸载 hivelogic…')
+  }
+  return last || (progressOp.value === 'install' ? '安装结束' : '卸载结束')
+})
 const interpreters = computed(() => env.value?.interpreters || [])
 const selected = computed<PythonInterpreterEntry | null>(() => {
   const list = interpreters.value
@@ -590,26 +608,55 @@ async function confirmAdd(): Promise<void> {
   }
 }
 
+function resetProgress(op: 'install' | 'uninstall'): void {
+  progressOp.value = op
+  progressRunning.value = true
+  progressLines.value = []
+  message.value = ''
+}
+
+function appendProgressLine(line: string): void {
+  const next = [...progressLines.value, line]
+  progressLines.value = next.length > 80 ? next.slice(-80) : next
+  void nextTick(() => {
+    const el = progressLogEl.value
+    if (el) el.scrollTop = el.scrollHeight
+  })
+}
+
+function onSdkProgress(payload: PythonSdkProgressPayload): void {
+  if (payload.phase === 'start') {
+    progressOp.value = payload.op
+    progressLines.value = payload.line ? [payload.line] : []
+    return
+  }
+  if (payload.line) appendProgressLine(payload.line)
+  if (payload.phase === 'done' || payload.phase === 'error') {
+    // keep log visible until busy clears in finally
+  }
+}
+
 async function installSdk(): Promise<void> {
   busy.value = true
-  message.value = '正在安装/升级 hivelogic…'
+  resetProgress('install')
   try {
     syncSelection(await window.api.pythonInstallSdk())
     message.value = env.value?.gateOpen
       ? '安装完成，环境合格'
-      : env.value?.lastError || '安装完成，请检查 doctor'
+      : '安装结束，请查看右侧门禁状态'
     if (env.value?.gateOpen) await window.api.pythonStart()
   } catch (error) {
     message.value = String(error)
   } finally {
     busy.value = false
+    progressRunning.value = false
   }
 }
 
 async function uninstallSdk(): Promise<void> {
   if (!selected.value?.isolated) return
   busy.value = true
-  message.value = '正在卸载 hivelogic…'
+  resetProgress('uninstall')
   try {
     syncSelection(await window.api.pythonUninstallSdk())
     message.value = '已卸载 hivelogic（可再次安装验收）'
@@ -617,7 +664,12 @@ async function uninstallSdk(): Promise<void> {
     message.value = String(error)
   } finally {
     busy.value = false
+    progressRunning.value = false
   }
+}
+
+function updateCompactLayout(width: number): void {
+  compactLayout.value = width < 720
 }
 
 watch(activeSection, (id) => {
@@ -626,6 +678,15 @@ watch(activeSection, (id) => {
 
 onMounted(() => {
   window.addEventListener('hivelogic:settings-section', onSettingsJump)
+  unsubSdkProgress = window.api.onPythonSdkProgress(onSdkProgress)
+  if (settingsRoot.value) {
+    updateCompactLayout(settingsRoot.value.clientWidth)
+    settingsResizeObserver = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width
+      if (typeof w === 'number') updateCompactLayout(w)
+    })
+    settingsResizeObserver.observe(settingsRoot.value)
+  }
   const fromHash = sectionFromHash()
   if (fromHash) selectSection(fromHash)
   else if (activeSection.value === 'python') void refresh()
@@ -633,11 +694,15 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('hivelogic:settings-section', onSettingsJump)
+  unsubSdkProgress?.()
+  unsubSdkProgress = null
+  settingsResizeObserver?.disconnect()
+  settingsResizeObserver = null
 })
 </script>
 
 <template>
-  <section class="settings">
+  <section ref="settingsRoot" class="settings" :class="{ compact: compactLayout }">
     <aside class="nav" aria-label="设置分类">
       <div class="nav-brand">设置</div>
       <nav class="nav-list">
@@ -647,6 +712,7 @@ onUnmounted(() => {
           type="button"
           class="nav-item"
           :class="{ active: activeSection === item.id }"
+          :title="item.hint"
           @click="selectSection(item.id)"
         >
           <span class="nav-title">{{ item.title }}</span>
@@ -769,7 +835,18 @@ onUnmounted(() => {
                 </button>
               </div>
 
-              <details v-if="selectedRawErrors && !selected.gateOk" class="raw-errors">
+              <div v-if="progressOp" class="progress-panel" aria-live="polite">
+                <div class="progress-head">
+                  <span v-if="progressRunning" class="progress-spinner" aria-hidden="true" />
+                  <span class="progress-title">{{ progressHeadline }}</span>
+                </div>
+                <div v-if="progressRunning" class="progress-track">
+                  <div class="progress-indeterminate" />
+                </div>
+                <pre ref="progressLogEl" class="progress-log">{{ progressLines.join('\n') }}</pre>
+              </div>
+
+              <details v-if="selectedRawErrors && !selected.gateOk && !progressRunning" class="raw-errors">
                 <summary>技术详情</summary>
                 <pre>{{ selectedRawErrors }}</pre>
               </details>
@@ -780,7 +857,7 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <p v-if="message" class="msg">{{ message }}</p>
+        <p v-if="message && !progressRunning" class="msg">{{ message }}</p>
       </div>
 
       <div v-show="activeSection === 'appearance'" class="pane-body">
@@ -1075,12 +1152,12 @@ onUnmounted(() => {
 }
 
 .nav {
-  width: 220px;
+  width: 168px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 20px 12px;
+  padding: 16px 10px;
   border-right: 1px solid var(--border-soft);
   background: var(--bg-panel);
 }
@@ -1140,7 +1217,7 @@ onUnmounted(() => {
   flex: 1;
   min-width: 0;
   overflow: auto;
-  padding: 28px 36px 40px;
+  padding: 20px 22px 28px;
 }
 
 .pane-head {
@@ -1170,11 +1247,11 @@ onUnmounted(() => {
 }
 
 .pane-body {
-  max-width: 720px;
+  max-width: none;
 }
 
 .pane-body.wide {
-  max-width: 960px;
+  max-width: none;
 }
 
 .lead {
@@ -1232,9 +1309,88 @@ onUnmounted(() => {
 
 .interp-layout {
   display: grid;
-  grid-template-columns: minmax(200px, 0.85fr) minmax(300px, 1.25fr);
-  gap: 14px;
+  grid-template-columns: minmax(180px, 0.9fr) minmax(240px, 1.3fr);
+  gap: 12px;
   align-items: start;
+}
+
+.progress-panel {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+  background: var(--bg-elevated);
+}
+
+.progress-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.progress-spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid rgba(0, 120, 212, 0.25);
+  border-top-color: #0078d4;
+  animation: spin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+
+.progress-title {
+  font-size: 12px;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.progress-track {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(0, 120, 212, 0.15);
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.progress-indeterminate {
+  width: 40%;
+  height: 100%;
+  border-radius: inherit;
+  background: #0078d4;
+  animation: indeterminate 1.2s ease-in-out infinite;
+}
+
+.progress-log {
+  margin: 0;
+  max-height: 140px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg-panel);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text-muted);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes indeterminate {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
 }
 
 .interp-list {
@@ -1591,25 +1747,68 @@ code.inline {
   padding: 12px 16px 16px;
 }
 
-@media (max-width: 900px) {
-  .interp-layout {
-    grid-template-columns: 1fr;
-  }
+/* 按设置页容器宽度切换（侧栏展开时仍生效） */
+.settings.compact {
+  flex-direction: column;
 }
 
-@media (max-width: 720px) {
-  .settings {
-    flex-direction: column;
-  }
+.settings.compact .nav {
+  width: 100%;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-right: none;
+  border-bottom: 1px solid var(--border-soft);
+  overflow-x: auto;
+}
 
-  .nav {
-    width: 100%;
-    border-right: none;
-    border-bottom: 1px solid var(--border-soft);
-  }
+.settings.compact .nav-brand {
+  display: none;
+}
 
-  .form-row {
-    grid-template-columns: 1fr;
-  }
+.settings.compact .nav-list {
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+.settings.compact .nav-item {
+  width: auto;
+  padding: 6px 10px;
+}
+
+.settings.compact .nav-hint {
+  display: none;
+}
+
+.settings.compact .pane {
+  padding: 14px 14px 20px;
+}
+
+.settings.compact .pane-head {
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+}
+
+.settings.compact .pane-head h1 {
+  font-size: 18px;
+}
+
+.settings.compact .interp-layout {
+  grid-template-columns: 1fr;
+}
+
+.settings.compact .interp-list {
+  max-height: 180px;
+}
+
+.settings.compact .form-row {
+  grid-template-columns: 1fr;
+}
+
+.settings.compact .check-row,
+.settings.compact .existing-hint {
+  margin-left: 0;
 }
 </style>

@@ -25,6 +25,7 @@ export const IPC = {
   pythonSelectInterpreter: 'python:selectInterpreter',
   pythonInstallSdk: 'python:installSdk',
   pythonUninstallSdk: 'python:uninstallSdk',
+  pythonSdkProgress: 'python:sdkProgress',
   pythonCreateVenv: 'python:createVenv',
   pythonCreateEnv: 'python:createEnv',
   pythonAddInterpreter: 'python:addInterpreter',
@@ -135,6 +136,13 @@ export type PythonAddInterpreterRequest = {
   path: string
   kind?: PythonInterpreterKind
   label?: string
+}
+
+export type PythonSdkProgressPayload = {
+  op: 'install' | 'uninstall'
+  /** running | done | error */
+  phase: 'start' | 'log' | 'done' | 'error'
+  line?: string
 }
 
 export type PythonEnvInfo = {
