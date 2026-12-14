@@ -9,16 +9,17 @@
 
 ## 战略（strategy）
 
-按编号阅读；多为重启前的调研与边界材料。
+按编号阅读。`0`–`4` 多为重启前调研与边界材料；`5` 起为重启后战略续写（以现网 Electron + TradeCanvas + Python 为准）。
 
 | 文档 | 说明 |
 | --- | --- |
 | [0-个人交易系统整理大纲.md](./strategy/0-个人交易系统整理大纲.md) | 早期整理骨架 |
 | [1-功能边界.md](./strategy/1-功能边界.md) | 功能边界（待补） |
 | [2-现有功能盘点.md](./strategy/2-现有功能盘点.md) | 重启前仓库功能盘点 |
-| [3-参考项目-大纲.md](./strategy/3-参考项目-大纲.md) | 参考项目对照总览 |
-| [3-参考项目-*.md](./strategy/) | 各参考项目专文 |
+| [3-参考项目-大纲.md](./strategy/3-参考项目-大纲.md) | 参考项目对照总览（含 2026-12-14 Agent 向补记） |
+| [3-参考项目-*.md](./strategy/) | 各参考项目专文（含 [OpenBB](./strategy/3-参考项目-OpenBB.md)、[DeepSeek Harness](./strategy/3-参考项目-DeepSeekHarness.md)） |
 | [4-数据源和数据中台.md](./strategy/4-数据源和数据中台.md) | 数据域规划（待补） |
+| [5-智能体技术路线.md](./strategy/5-智能体技术路线.md) | **工作台 Copilot 战略**：架构、参考项目、分期与预埋 Facade |
 
 ## 实施（implementation）
 
