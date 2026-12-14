@@ -44,6 +44,9 @@ const api = {
   ensureDemoIndicator: (workspacePath: string): Promise<string> =>
     ipcRenderer.invoke(IPC.ensureDemoIndicator, workspacePath),
   getChrome: (): Promise<WindowChrome> => ipcRenderer.invoke(IPC.getChrome),
+  notifyUiReady: (): void => {
+    ipcRenderer.send(IPC.uiReady)
+  },
   windowMinimize: (): Promise<void> => ipcRenderer.invoke(IPC.windowMinimize),
   windowMaximize: (): Promise<void> => ipcRenderer.invoke(IPC.windowMaximize),
   windowClose: (): Promise<void> => ipcRenderer.invoke(IPC.windowClose),

@@ -158,9 +158,15 @@ function exportWatchlist(): WatchlistItem[] {
 }
 
 function watchlistSymbols(): string[] {
+  return watchlistSymbolsFor(null, null)
+}
+
+function watchlistSymbolsFor(exchange: ExchangeId | null, product: ProductKind | null): string[] {
   const out: string[] = []
   const seen = new Set<string>()
   for (const w of state.watchlist) {
+    if (exchange && w.exchange !== exchange) continue
+    if (product && w.product !== product) continue
     if (seen.has(w.symbol)) continue
     seen.add(w.symbol)
     out.push(w.symbol)
@@ -231,6 +237,7 @@ export const chartStore = {
   setWatchlist,
   exportWatchlist,
   watchlistSymbols,
+  watchlistSymbolsFor,
   addIndicator,
   removeIndicator,
   updateIndicatorParam,

@@ -13,6 +13,7 @@ import {
 import {
   addExistingInterpreter,
   buildInterpreterEntries,
+  cachedDoctor,
   createManagedEnv,
   defaultCondaEnvName,
   defaultNewEnvLocation,
@@ -33,7 +34,7 @@ import {
   removeInterpreter,
   resolveSdkPackageRoot,
   resolveSelectedPython,
-  runDoctor,
+  runDoctorAsync,
   saveStoredPythonPath,
   type CreateEnvOptions,
   type DoctorReport,
@@ -130,11 +131,11 @@ function setState(patch: Partial<RuntimeState>): void {
   broadcast()
 }
 
-function refreshEnvInfo(extra?: Partial<PythonEnvInfo>): PythonEnvInfo {
+async function refreshEnvInfo(extra?: Partial<PythonEnvInfo>): Promise<PythonEnvInfo> {
   const packageRoot = resolveSdkPackageRoot()
   const selectedPython = resolveSelectedPython(packageRoot)
   const candidates = listCandidateInterpreters(packageRoot)
-  const interpreters = buildInterpreterEntries(packageRoot, selectedPython)
+  const interpreters = await buildInterpreterEntries(packageRoot, selectedPython)
   const discoveredBases = listDiscoveredBases(packageRoot).filter(
     (p) => !p.includes('/.venv/') && !p.includes('\\.venv\\')
   )
@@ -146,7 +147,7 @@ function refreshEnvInfo(extra?: Partial<PythonEnvInfo>): PythonEnvInfo {
     lastError = '未配置 Python 环境：请到设置 → Python 环境（无 sdk/.venv 时请添加或新建）'
     doctor = null
   } else {
-    doctor = runDoctor(selectedPython, MIN_SDK_VERSION)
+    doctor = cachedDoctor(selectedPython) ?? (await runDoctorAsync(selectedPython, MIN_SDK_VERSION))
     lastDoctor = doctor
     gateOpen = doctor.ok
     if (!doctor.ok) {
@@ -174,8 +175,8 @@ function refreshEnvInfo(extra?: Partial<PythonEnvInfo>): PythonEnvInfo {
   return env
 }
 
-export function getEnvSnapshot(): PythonEnvSnapshot {
-  const env = refreshEnvInfo()
+export async function getEnvSnapshot(): Promise<PythonEnvSnapshot> {
+  const env = await refreshEnvInfo()
   return {
     selectedPython: env.selectedPython,
     packageRoot: env.packageRoot,
@@ -256,19 +257,19 @@ function attachChild(proc: ChildProcess, port: number): void {
   })
 }
 
-export function selectPythonInterpreter(pythonPath: string): PythonEnvInfo {
+export async function selectPythonInterpreter(pythonPath: string): Promise<PythonEnvInfo> {
   if (!pythonPath || !existsSync(pythonPath)) {
     throw new Error(`解释器不存在: ${pythonPath}`)
   }
   saveStoredPythonPath(pythonPath)
   addExistingInterpreter({ path: pythonPath, select: true })
-  const env = refreshEnvInfo()
+  const env = await refreshEnvInfo()
   broadcast()
   return env
 }
 
-export function probePythonEnv(): PythonEnvInfo {
-  const env = refreshEnvInfo()
+export async function probePythonEnv(): Promise<PythonEnvInfo> {
+  const env = await refreshEnvInfo()
   broadcast()
   return env
 }
@@ -299,7 +300,7 @@ export async function installHiveLogicSdk(): Promise<PythonEnvInfo> {
     })
     throw error
   }
-  const env = refreshEnvInfo()
+  const env = await refreshEnvInfo()
   broadcast()
   return env
 }
@@ -332,7 +333,7 @@ export async function uninstallHiveLogicSdk(): Promise<PythonEnvInfo> {
   } catch {
     // ignore — 卸载后进程本就不应继续
   }
-  const env = refreshEnvInfo()
+  const env = await refreshEnvInfo()
   broadcast()
   return env
 }
@@ -353,32 +354,32 @@ export async function createSdkVenv(basePython?: string): Promise<PythonEnvInfo>
     location: defaultNewEnvLocation(packageRoot),
     installSdk: true
   })
-  const env = refreshEnvInfo()
+  const env = await refreshEnvInfo()
   broadcast()
   return env
 }
 
 export async function createPythonEnv(options: CreateEnvOptions): Promise<PythonEnvInfo> {
   await createManagedEnv({ ...options, installSdk: options.installSdk !== false })
-  const env = refreshEnvInfo()
+  const env = await refreshEnvInfo()
   broadcast()
   return env
 }
 
-export function addPythonInterpreter(payload: {
+export async function addPythonInterpreter(payload: {
   path: string
   kind?: InterpreterKind
   label?: string
-}): PythonEnvInfo {
+}): Promise<PythonEnvInfo> {
   addExistingInterpreter({ ...payload, select: true })
-  const env = refreshEnvInfo()
+  const env = await refreshEnvInfo()
   broadcast()
   return env
 }
 
-export function removePythonInterpreter(id: string): PythonEnvInfo {
+export async function removePythonInterpreter(id: string): Promise<PythonEnvInfo> {
   removeInterpreter(id)
-  const env = refreshEnvInfo()
+  const env = await refreshEnvInfo()
   broadcast()
   return env
 }
@@ -433,7 +434,7 @@ export async function startPythonRuntime(): Promise<RuntimeState> {
 
   starting = (async () => {
     intentionalStop = false
-    const env = refreshEnvInfo()
+    const env = await refreshEnvInfo()
     if (!env.selectedPython) {
       setState({
         status: 'error',

@@ -224,6 +224,19 @@ export function isVirtualEnv(pythonBin: string): boolean {
   }
 }
 
+function kindFromPath(pythonBin: string): InterpreterKind {
+  const lower = pythonBin.toLowerCase()
+  const prefix = dirname(dirname(pythonBin))
+  if (existsSync(join(prefix, 'conda-meta'))) return 'conda'
+  if (lower.includes('/envs/') || lower.includes('\\envs\\')) return 'conda'
+  if (existsSync(join(prefix, 'pyvenv.cfg')) || lower.includes('/.venv/') || lower.includes('\\.venv\\')) {
+    if (lower.includes('/uv/') || lower.includes('\\uv\\')) return 'uv'
+    return 'venv'
+  }
+  if (lower.includes('/uv/') || lower.includes('\\uv\\')) return 'uv'
+  return 'python'
+}
+
 export function detectKind(pythonBin: string): InterpreterKind {
   const lower = pythonBin.toLowerCase()
   try {
@@ -304,6 +317,12 @@ export function runDoctor(pythonBin: string, minSdk = MIN_SDK_VERSION): DoctorRe
   }
 }
 
+function seedRegistered(path: string, kind: InterpreterKind, label?: string): void {
+  const list = loadRegistered()
+  if (list.some((i) => i.path === path)) return
+  ensureRegistered(path, kind, label)
+}
+
 function ensureRegistered(path: string, kind: InterpreterKind, label?: string): StoredInterpreter {
   const list = loadRegistered()
   const existing = list.find((i) => i.path === path)
@@ -370,7 +389,6 @@ export function discoverCondaExecutable(): string | null {
   for (const p of whichAll('conda')) return p
   const home = process.env.HOME || ''
   const candidates = [
-    join(home, 'WorkSpace/LIBRARIES/install/miniforge3/bin/conda'),
     join(home, 'miniforge3/bin/conda'),
     join(home, 'mambaforge/bin/conda'),
     join(home, 'anaconda3/bin/conda'),
@@ -927,27 +945,121 @@ function resolveCondaEnvPython(condaPath: string, name: string): string | null {
   return venvPythonAt(join(root, 'envs', name))
 }
 
-export function buildInterpreterEntries(
+function execText(
+  command: string,
+  args: string[],
+  timeoutMs: number
+): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      env: process.env,
+      stdio: ['ignore', 'pipe', 'pipe']
+    })
+    let stdout = ''
+    let stderr = ''
+    const timer = setTimeout(() => {
+      child.kill('SIGTERM')
+      reject(new Error(`timeout ${timeoutMs}ms`))
+    }, timeoutMs)
+    child.stdout?.on('data', (chunk: Buffer | string) => {
+      stdout += String(chunk)
+    })
+    child.stderr?.on('data', (chunk: Buffer | string) => {
+      stderr += String(chunk)
+    })
+    child.on('error', (error) => {
+      clearTimeout(timer)
+      reject(error)
+    })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      resolve({ code, stdout, stderr })
+    })
+  })
+}
+
+async function quickMetaAsync(pythonBin: string): Promise<{ version: string | null; isolated: boolean }> {
+  try {
+    const { stdout } = await execText(pythonBin, ['-c', ISOLATION_PROBE], 8_000)
+    const parsed = JSON.parse(stdout.trim()) as { version?: string; isolated?: boolean }
+    return { version: parsed.version ?? null, isolated: !!parsed.isolated }
+  } catch {
+    return { version: null, isolated: pathLooksIsolated(pythonBin) }
+  }
+}
+
+export async function runDoctorAsync(
+  pythonBin: string,
+  minSdk = MIN_SDK_VERSION
+): Promise<DoctorReport> {
+  try {
+    const { stdout } = await execText(
+      pythonBin,
+      ['-m', 'hivelogic.doctor', '--min-sdk', minSdk],
+      15_000
+    )
+    const line = stdout.trim().split('\n').filter(Boolean).pop() || ''
+    if (!line) throw new Error('doctor 无输出')
+    return JSON.parse(line) as DoctorReport
+  } catch (error) {
+    return {
+      ok: false,
+      python: null,
+      executable: pythonBin,
+      sdkVersion: null,
+      minSdkRequired: minSdk,
+      numpy: false,
+      runtimeDeps: false,
+      arch: process.arch,
+      isVenv: pathLooksIsolated(pythonBin),
+      errors: ['doctor_failed', String((error as Error).message || error)]
+    }
+  }
+}
+
+const doctorCache = new Map<string, DoctorReport>()
+
+export function cachedDoctor(pythonBin: string): DoctorReport | null {
+  return doctorCache.get(pythonBin) ?? null
+}
+
+async function mapPool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length)
+  let cursor = 0
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) {
+      const index = cursor
+      cursor += 1
+      out[index] = await fn(items[index])
+    }
+  })
+  await Promise.all(workers)
+  return out
+}
+
+/** 登记项检查走异步 spawn，避免 execFileSync 堵住 Electron 主进程。 */
+export async function buildInterpreterEntries(
   packageRoot: string | null,
   selectedPython: string | null
-): InterpreterEntry[] {
-  // Seed sdk/.venv into registry when present
+): Promise<InterpreterEntry[]> {
   if (packageRoot) {
     const v = sdkDefaultVenvPython(packageRoot)
-    if (v) ensureRegistered(v, 'venv', 'sdk/.venv')
+    if (v) seedRegistered(v, 'venv', 'sdk/.venv')
   }
 
-  // Also include selected if missing
   if (selectedPython && existsSync(selectedPython)) {
-    ensureRegistered(selectedPython, detectKind(selectedPython))
+    seedRegistered(selectedPython, kindFromPath(selectedPython))
   }
 
   const list = loadRegistered()
-  return list.map((item) => {
-    const meta = quickMeta(item.path)
-    const doctor = runDoctor(item.path)
+  return mapPool(list, 2, async (item) => {
+    const [meta, doctor] = await Promise.all([
+      quickMetaAsync(item.path),
+      runDoctorAsync(item.path)
+    ])
+    doctorCache.set(item.path, doctor)
     const isolated = meta.isolated || doctor.isVenv
-    const kind = item.kind === 'python' && isolated ? detectKind(item.path) : item.kind
+    const kind = item.kind === 'python' && isolated ? kindFromPath(item.path) : item.kind
     return {
       id: item.id,
       path: item.path,
@@ -984,14 +1096,20 @@ export function addExistingInterpreter(opts: {
   if (kind === 'python' && !isVirtualEnv(pythonPath)) {
     // bare python allowed in list for use as base / doctor, but gate will fail until SDK in isolated env
   }
-  ensureRegistered(pythonPath, kind, opts.label)
+  const stored = ensureRegistered(pythonPath, kind, opts.label)
   if (opts.select !== false) {
     saveStoredPythonPath(pythonPath)
   }
-  const entries = buildInterpreterEntries(resolveSdkPackageRoot(), pythonPath)
-  const found = entries.find((e) => e.path === pythonPath)
-  if (!found) throw new Error('登记失败')
-  return found
+  return {
+    id: stored.id,
+    path: pythonPath,
+    kind,
+    label: stored.label || basename(pythonPath),
+    version: null,
+    isolated: pathLooksIsolated(pythonPath) || kind !== 'python',
+    gateOk: false,
+    errors: []
+  }
 }
 
 export function removeInterpreter(id: string): void {
@@ -1133,9 +1251,30 @@ function resolvePythonInEnv(venvDir: string): string {
   return py
 }
 
+/** 目录自身是环境根（pyvenv / conda-meta / 直接的 bin/python），不是「下面挂了一个 .venv」。 */
+function isEnvRoot(dir: string): boolean {
+  return (
+    existsSync(join(dir, 'pyvenv.cfg')) ||
+    existsSync(join(dir, 'conda-meta')) ||
+    existsSync(join(dir, 'bin', 'python')) ||
+    existsSync(join(dir, 'Scripts', 'python.exe'))
+  )
+}
+
+function hasNestedVenv(dir: string): boolean {
+  return (
+    existsSync(join(dir, '.venv', 'bin', 'python')) ||
+    existsSync(join(dir, '.venv', 'Scripts', 'python.exe'))
+  )
+}
+
 function ensureLocationFree(venvDir: string, override: boolean | undefined): void {
-  const existing = existsSync(venvDir) ? venvPythonAt(venvDir) : null
-  if (!existing) return
+  if (!isEnvRoot(venvDir) && hasNestedVenv(venvDir)) {
+    throw new Error(
+      `「${venvDir}」里面已有 .venv，但自身不是环境根。请把 Location 指到该 .venv，或另选空目录。不会删除这个目录。`
+    )
+  }
+  if (!isEnvRoot(venvDir)) return
   if (!override) {
     throw new Error(`目标位置已有环境: ${venvDir}`)
   }

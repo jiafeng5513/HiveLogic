@@ -1,4 +1,5 @@
 import { GRID_SHAPES, type GridLayout } from '@tradecanvas/chart/widget'
+import { requestWorkspaceUiPersist } from './workspaceUiPersist'
 
 const MIN_TRACK_PX = 80
 const HANDLE_HIT_PX = 8
@@ -21,6 +22,21 @@ function storageKey(tabId: string, layout: string): string {
   return `${STORAGE_PREFIX}${tabId}:${layout}`
 }
 
+const tracksByKey = new Map<string, GridTracks>()
+
+export function exportGridTracks(): Record<string, GridTracks> {
+  return Object.fromEntries(tracksByKey)
+}
+
+export function hydrateGridTracks(data: Record<string, GridTracks> | undefined): void {
+  tracksByKey.clear()
+  if (!data) return
+  for (const [key, value] of Object.entries(data)) {
+    if (!value || !Array.isArray(value.cols) || !Array.isArray(value.rows)) continue
+    tracksByKey.set(key, { cols: [...value.cols], rows: [...value.rows] })
+  }
+}
+
 function equalFr(count: number): number[] {
   return Array.from({ length: count }, () => 1)
 }
@@ -39,25 +55,37 @@ export function loadGridTracks(tabId: string, layout: GridLayout): GridTracks {
     cols: equalFr(shape.cols),
     rows: equalFr(shape.rows)
   }
+  const key = storageKey(tabId, layout)
+  const mem = tracksByKey.get(key)
+  if (mem) {
+    return {
+      cols: normalizeFr(mem.cols, shape.cols),
+      rows: normalizeFr(mem.rows, shape.rows)
+    }
+  }
   try {
-    const raw = localStorage.getItem(storageKey(tabId, layout))
+    const raw = localStorage.getItem(key)
     if (!raw) return fallback
     const parsed = JSON.parse(raw) as Partial<GridTracks>
-    return {
+    const migrated: GridTracks = {
       cols: normalizeFr(parsed.cols ?? [], shape.cols),
       rows: normalizeFr(parsed.rows ?? [], shape.rows)
     }
+    tracksByKey.set(key, migrated)
+    localStorage.removeItem(key)
+    requestWorkspaceUiPersist()
+    return migrated
   } catch {
     return fallback
   }
 }
 
 export function saveGridTracks(tabId: string, layout: GridLayout, tracks: GridTracks): void {
-  try {
-    localStorage.setItem(storageKey(tabId, layout), JSON.stringify(tracks))
-  } catch {
-    // ignore quota / private mode
-  }
+  tracksByKey.set(storageKey(tabId, layout), {
+    cols: [...tracks.cols],
+    rows: [...tracks.rows]
+  })
+  requestWorkspaceUiPersist()
 }
 
 export function applyGridTracks(cellsEl: HTMLElement, tracks: GridTracks): void {

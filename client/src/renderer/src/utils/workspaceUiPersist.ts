@@ -38,6 +38,8 @@ export type WorkspaceLocalFile = {
   enabledIndicators?: string[]
   /** Chart watchlist: `{ symbol, market }` or legacy plain symbol strings. */
   watchlist?: unknown[]
+  /** 宫格拖拽比例，键为 `hivelogic:grid-tracks:${tabId}:${layout}` */
+  gridTracks?: Record<string, { cols: number[]; rows: number[] }>
 }
 
 type PayloadBuilder = () => WorkspaceLocalFile

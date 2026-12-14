@@ -34,6 +34,7 @@ export type HiveLogicApi = {
   listWorkspaceTree: (workspacePath: string) => Promise<WorkspaceTreeNode[]>
   ensureDemoIndicator: (workspacePath: string) => Promise<string>
   getChrome: () => Promise<WindowChrome>
+  notifyUiReady: () => void
   windowMinimize: () => Promise<void>
   windowMaximize: () => Promise<void>
   windowClose: () => Promise<void>

@@ -10,6 +10,7 @@ export const IPC = {
   listWorkspaceTree: 'workspace:listTree',
   ensureDemoIndicator: 'workspace:ensureDemo',
   getChrome: 'window:getChrome',
+  uiReady: 'app:uiReady',
   windowMinimize: 'window:minimize',
   windowMaximize: 'window:maximize',
   windowClose: 'window:close',

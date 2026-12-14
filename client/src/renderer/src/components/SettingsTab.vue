@@ -733,7 +733,10 @@ onUnmounted(() => {
       </div>
 
       <div v-show="activeSection === 'python'" id="python-env" class="pane-body wide">
-        <p class="lead">登记本机解释器；安装 <code class="inline">hivelogic</code> 且门禁通过后才能跑指标。</p>
+        <p class="lead">
+          登记本机解释器；安装 <code class="inline">hivelogic</code> 且门禁通过后才能跑指标。用 conda /
+          uv 新建时，若本机没有所选版本，由该工具自行下载。
+        </p>
 
         <div class="toolbar">
           <button type="button" class="icon-btn" title="添加解释器" :disabled="busy" @click="openAddDialog">

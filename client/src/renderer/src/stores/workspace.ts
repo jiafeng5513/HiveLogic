@@ -12,6 +12,7 @@ import { layoutStore } from './layout'
 import { ideDockStore } from './ideDock'
 import { leftDockStore } from './leftDock'
 import { chartStore } from './chart'
+import { exportGridTracks, hydrateGridTracks } from '../utils/gridTrackResize'
 import { schedulePythonRecalculate } from '../python/orchestrator'
 import {
   clearMigratedLocalStorageKeys,
@@ -55,7 +56,11 @@ type WorkspaceState = {
   pythonCalculateCount: number
 }
 
+/** True after local.json contained enabledIndicators, or the user toggled a switch. */
+let enabledIndicatorsSpecified = false
+
 function persistEnabledIndicators(_paths: string[]): void {
+  enabledIndicatorsSpecified = true
   requestWorkspaceUiPersist()
 }
 
@@ -89,7 +94,8 @@ function buildLocalPayload(): WorkspaceLocalFile {
     enabledIndicators: root
       ? enabledIndicatorsToRelative(root, state.enabledIndicatorPaths)
       : state.enabledIndicatorPaths,
-    watchlist: chartStore.exportWatchlist()
+    watchlist: chartStore.exportWatchlist(),
+    gridTracks: exportGridTracks()
   }
 }
 
@@ -108,6 +114,7 @@ function applyLocalConfig(root: string, data: WorkspaceLocalFile | null): void {
     layoutsStore.bootstrapWorkspace(root, data?.chartLayouts ?? null)
     tabsStore.bootstrapWorkspace(root, data?.tabs ?? null)
 
+    enabledIndicatorsSpecified = Array.isArray(data?.enabledIndicators)
     state.enabledIndicatorPaths = enabledIndicatorsToAbsolute(
       root,
       data?.enabledIndicators ?? []
@@ -116,6 +123,7 @@ function applyLocalConfig(root: string, data: WorkspaceLocalFile | null): void {
     if (Array.isArray(data?.watchlist)) {
       chartStore.setWatchlist(data.watchlist)
     }
+    hydrateGridTracks(data?.gridTracks)
 
     // Sync editor MRU from dock open files
     const openFiles = ideDockStore.listOpenEditorPaths().filter((p) => !!p)
@@ -191,9 +199,15 @@ async function refreshWorkspaceLists(): Promise<void> {
 
   const known = new Set(state.indicators.map((item) => normPath(item.path)))
   let enabled = state.enabledIndicatorPaths.filter((p) => known.has(normPath(p)))
-  // Seed: keep previous single-active behavior until the user toggles switches.
-  if (!enabled.length && state.activeIndicatorPath && known.has(normPath(state.activeIndicatorPath))) {
+  // 只有从未写入过 enabledIndicators 时才默认启用一个。用户显式关掉全部（[]）必须保留。
+  if (
+    !enabledIndicatorsSpecified &&
+    !enabled.length &&
+    state.activeIndicatorPath &&
+    known.has(normPath(state.activeIndicatorPath))
+  ) {
     enabled = [state.activeIndicatorPath]
+    enabledIndicatorsSpecified = true
   }
   if (
     enabled.length !== state.enabledIndicatorPaths.length ||

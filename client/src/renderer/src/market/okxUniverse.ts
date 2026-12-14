@@ -72,6 +72,13 @@ function num(v: string | undefined): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+function swapQuoteVolume(t: OkxTicker | undefined, last: number | null): number | null {
+  if (!t || last == null || last <= 0) return null
+  const baseQty = num(t.volCcy24h)
+  if (baseQty == null) return null
+  return baseQty * last
+}
+
 function pctChange(last: number | null, open24h: number | null): number | null {
   if (last == null || open24h == null || open24h === 0) return null
   return ((last - open24h) / open24h) * 100
@@ -137,8 +144,8 @@ function mapSwap(inst: OkxInstrument, t: OkxTicker | undefined): MarketSymbolRow
     underlyingType: isTradFi ? okxUnderlyingLabel(inst.instCategory) : null,
     lastPrice: last,
     priceChangePercent: pctChange(last, open),
-    // Prefer quote/settle currency volume when present.
-    quoteVolume: t ? num(t.volCcy24h) ?? num(t.vol24h) : null
+    // SWAP 的 volCcy24h 是基础币数量，不是计价币成交额。用最新价换算成名义成交额。
+    quoteVolume: swapQuoteVolume(t, last)
   }
 }
 

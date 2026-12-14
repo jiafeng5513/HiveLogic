@@ -284,8 +284,8 @@ def update(bars, inputs, prev, from_index):  # 可选
 | 安装向导 | 在选定 **venv** 中安装/升级 `hivelogic`（及依赖）。**分发策略（2026-12-13）：** 开发阶段尽量省事——向导默认 `pip install -e <仓内 sdk/>`；**正式发布后**走 **PyPI**（钉版本与 `minSdkRequired` 对齐） |
 | 一键创建 venv | 设置「Python 环境」提供：**一键创建 venv**（用户指定或选用本机某个 **base** 解释器 → 在约定路径创建虚拟环境，开发默认建议 `sdk/.venv`；可另选工作区/用户目录）。创建成功后自动选中，并可衔接触发核心包安装。**禁止**把系统 Python 本身当作安装目标（见下） |
 | 门禁 | `startPythonRuntime` / calculate / 编排层：doctor 不合格则直接失败或 no-op，并提示去设置 |
-| 持久化 | 选定解释器绝对路径 → `.hivelogic/local.json`（本机）；SDK 版本要求可进 `workspace.json`（可选） |
-| 禁令 | **禁止**二次分发/捆绑/下载嵌入 CPython；**禁止** `PYTHONPATH` 注入 |
+| 持久化 | 选定解释器与登记表 → 本机 userData `python-env.json`（跟机器走，不跟工作区）。SDK 版本要求可进 `workspace.json`（可选） |
+| 禁令 | **禁止**安装包捆绑或嵌入 CPython；**禁止** `PYTHONPATH` 注入。用 conda / uv **新建**环境时，若本机没有所选版本，由该工具自行下载，应用不代下解释器 |
 | 系统 Python | **可选择**系统解释器并跑 doctor；**禁止**向其中安装/升级核心包。向导须先**警告**再**拒绝安装**。一键创建 venv 时允许**用**系统 Python 作 *base* 去生成新 venv，但不在系统前缀里 `pip install`。判定启发式：存在 `pyvenv.cfg` / 典型 venv·conda 路径则视为虚拟环境，否则视为系统/全局（细规则实现时钉死） |
 
 收敛目标：**自动选中已有 `sdk/.venv` + 设置内向导（创建 venv / 安装包）**；无 venv 时只引导、不偷偷用系统解释器跑指标。
@@ -399,10 +399,10 @@ def update(bars, inputs, prev, from_index):  # 可选
 
 ---
 
-## 10. 建议编码顺序（待开工）
+## 10. 编码顺序（已落地）
 
-1. 阶段 A：`ta` + META 校验 + Vegas 迁移 + 单测  
-2. 阶段 B：`doctor` → 选择器/向导 → 门禁  
+1. 阶段 A：`ta` + META 校验 + Vegas 迁移 + 单测（代码已落地，待肉眼收口）  
+2. 阶段 B：`doctor` → 选择器/向导 → 门禁（解释器管理已基本验收；收口项见 [08-bugfix.md](./08-bugfix.md)）  
 3. 全程不做解释器二次分发；不做 C++；不做策略回测运行时  
 
 ---

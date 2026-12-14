@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, ipcMain, dialog, nativeImage } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog, nativeImage, screen } from 'electron'
 import { join, basename, resolve, dirname } from 'path'
 import {
   existsSync,
@@ -115,11 +115,151 @@ function resolveAppIcon(): Electron.NativeImage | undefined {
   return image.isEmpty() ? undefined : image
 }
 
+/** The busy renderer never gets a frame, so the startup animation lives in its own window. */
+let splashWindow: BrowserWindow | null = null
+let revealActiveMain: (() => void) | null = null
+
+function closeSplash(): void {
+  const splash = splashWindow
+  splashWindow = null
+  if (splash && !splash.isDestroyed()) splash.destroy()
+}
+
+function initialWindowBounds(): Electron.Rectangle {
+  const area = screen.getPrimaryDisplay().workArea
+  const width = Math.min(1440, area.width)
+  const height = Math.min(900, area.height)
+  return {
+    x: Math.round(area.x + (area.width - width) / 2),
+    y: Math.round(area.y + (area.height - height) / 2),
+    width,
+    height
+  }
+}
+
+function splashDocument(): string {
+  const icon = resolveAppIcon()
+  const iconUrl = icon ? icon.toDataURL() : ''
+  const mark = iconUrl
+    ? `<img src="${iconUrl}" alt="" width="64" height="64" />`
+    : ''
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      background: #1e1e1e;
+      color: #cccccc;
+      color-scheme: dark;
+      font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    }
+    #boot {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+    }
+    .boot-mark { position: relative; width: 76px; height: 76px; }
+    .boot-mark img {
+      position: absolute;
+      left: 6px;
+      top: 6px;
+      width: 64px;
+      height: 64px;
+      border-radius: 14px;
+    }
+    .boot-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 2px solid rgba(55, 148, 255, 0.18);
+      border-top-color: #3794ff;
+      animation: boot-spin 0.9s linear infinite;
+    }
+    .boot-name { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: 0.02em; }
+    .boot-name span { color: #3794ff; }
+    .boot-hint { margin: 0; font-size: 12px; color: #8b8b8b; }
+    @keyframes boot-spin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) {
+      .boot-ring { animation: none; border-color: #3794ff; }
+    }
+  </style>
+</head>
+<body>
+  <div id="boot" role="status" aria-label="正在启动">
+    <div class="boot-mark">
+      <div class="boot-ring"></div>
+      ${mark}
+    </div>
+    <p class="boot-name"><span>Hive</span>Logic</p>
+    <p class="boot-hint">正在启动</p>
+  </div>
+</body>
+</html>`
+}
+
+function applyPlatformChrome(options: Electron.BrowserWindowConstructorOptions): void {
+  if (process.platform === 'darwin') {
+    options.titleBarStyle = 'hiddenInset'
+    options.trafficLightPosition = { x: 14, y: 12 }
+  } else {
+    options.frame = false
+  }
+}
+
+function openSplash(bounds: Electron.Rectangle): void {
+  closeSplash()
+  const splashOptions: Electron.BrowserWindowConstructorOptions = {
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    minWidth: 960,
+    minHeight: 640,
+    show: false,
+    title: 'HiveLogic',
+    backgroundColor: '#1e1e1e',
+    autoHideMenuBar: true,
+    resizable: true,
+    fullscreenable: false,
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  }
+  applyPlatformChrome(splashOptions)
+  const splash = new BrowserWindow(splashOptions)
+  splashWindow = splash
+  const showSplash = (): void => {
+    if (splash.isDestroyed() || splash.isVisible()) return
+    splash.show()
+  }
+  splash.once('ready-to-show', showSplash)
+  const showTimer = setTimeout(showSplash, 400)
+  splash.once('closed', () => clearTimeout(showTimer))
+  splash.on('closed', () => {
+    if (splashWindow === splash) splashWindow = null
+  })
+  void splash.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(splashDocument())}`)
+}
+
 function createWindow(): void {
   const icon = resolveAppIcon()
+  const bounds = initialWindowBounds()
+  openSplash(bounds)
   const windowOptions: Electron.BrowserWindowConstructorOptions = {
-    width: 1440,
-    height: 900,
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
     minWidth: 960,
     minHeight: 640,
     show: false,
@@ -135,40 +275,67 @@ function createWindow(): void {
     }
   }
 
-  if (process.platform === 'darwin') {
-    // Content flush to top; traffic lights inset; menus live in the OS menu bar.
-    windowOptions.titleBarStyle = 'hiddenInset'
-    windowOptions.trafficLightPosition = { x: 14, y: 12 }
-  } else {
-    // Win/Linux: no system title/menu frame — col-chrome + WindowControls fuse with tabs.
-    windowOptions.frame = false
-  }
+  applyPlatformChrome(windowOptions)
 
   let mainWindow: BrowserWindow
   try {
     mainWindow = new BrowserWindow(windowOptions)
   } catch (error) {
     console.error('[main] BrowserWindow create failed:', error)
+    closeSplash()
     // Last-resort: framed window so the app still opens.
     mainWindow = new BrowserWindow({
-      width: 1440,
-      height: 900,
+      x: bounds.x,
+      y: bounds.y,
+      width: bounds.width,
+      height: bounds.height,
       show: true,
       webPreferences: windowOptions.webPreferences
     })
   }
 
+  mainWindow.webContents.setBackgroundThrottling(false)
+
+  let revealed = false
+  let handoff: ReturnType<typeof setTimeout> | undefined
+  let failSafe: ReturnType<typeof setTimeout> | undefined
   const reveal = (): void => {
-    if (mainWindow.isDestroyed()) return
+    if (revealed || mainWindow.isDestroyed()) return
+    revealed = true
+    clearTimeout(failSafe)
+    const splash = splashWindow
+    if (splash && !splash.isDestroyed()) {
+      if (splash.isMaximized()) mainWindow.maximize()
+      else mainWindow.setBounds(splash.getBounds())
+      splash.setAlwaysOnTop(true, 'floating')
+    }
     if (!mainWindow.isVisible()) mainWindow.show()
-    mainWindow.focus()
+    handoff = setTimeout(() => {
+      if (!mainWindow.isDestroyed()) mainWindow.focus()
+      closeSplash()
+    }, 200)
   }
+  revealActiveMain = reveal
+  // Vue mounts only after the chart bundle and Monaco finish evaluating.
+  failSafe = setTimeout(reveal, 20_000)
 
-  mainWindow.on('ready-to-show', reveal)
-  // Failsafe: some environments never emit ready-to-show.
-  setTimeout(reveal, 1500)
+  splashWindow?.on('close', () => {
+    if (revealed || mainWindow.isDestroyed()) return
+    revealed = true
+    clearTimeout(failSafe)
+    splashWindow = null
+    mainWindow.destroy()
+  })
 
-  mainWindow.webContents.on('did-fail-load', (_e, code, desc, url) => {
+  mainWindow.on('closed', () => {
+    clearTimeout(failSafe)
+    clearTimeout(handoff)
+    if (revealActiveMain === reveal) revealActiveMain = null
+    closeSplash()
+  })
+
+  mainWindow.webContents.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
+    if (isMainFrame === false) return
     console.error('[main] did-fail-load', { code, desc, url })
     reveal()
   })
@@ -353,6 +520,10 @@ function windowFromEvent(event: Electron.IpcMainInvokeEvent): BrowserWindow | nu
 }
 
 function registerIpc(): void {
+  ipcMain.on(IPC.uiReady, () => {
+    revealActiveMain?.()
+  })
+
   ipcMain.handle(IPC.getChrome, (): WindowChrome => getChrome())
 
   ipcMain.handle(IPC.windowMinimize, (event) => {
@@ -516,11 +687,9 @@ app.whenReady().then(() => {
 
   registerIpc()
   createWindow()
-  try {
-    probePythonEnv()
-  } catch (error) {
+  void probePythonEnv().catch((error) => {
     console.error('[main] python env probe failed', error)
-  }
+  })
   void startPythonRuntime().catch((error) => {
     console.error('[main] python runtime start failed', error)
   })

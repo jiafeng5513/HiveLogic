@@ -137,12 +137,12 @@ function chartCountFor(layout: GridLayout): number {
 }
 
 function cellSymbols(count: number): string[] {
-  const list = chartStore.watchlistSymbols()
+  const list = chartStore.watchlistSymbolsFor(resolveExchange(), resolveProduct())
   const primary = props.symbol.trim().toUpperCase() || 'BTCUSDT'
   const out: string[] = [primary]
   for (let i = 0; i < count - 1; i++) {
-    const next = list.find((s) => s !== primary && !out.includes(s)) ?? list[i + 1] ?? `SYM${i + 2}`
-    out.push(next.toUpperCase())
+    const next = list.find((s) => !out.includes(s))
+    out.push((next ?? primary).toUpperCase())
   }
   return out
 }
@@ -938,7 +938,7 @@ function createGrid(): void {
       // L1: shell LeftSidebar owns watchlist; disable TC duplicate panel.
       watchlist: false,
       timeframes: ['1m', '5m', '15m', '1h', '4h', '1d'],
-      symbols: chartStore.watchlistSymbols(),
+      symbols: chartStore.watchlistSymbolsFor(resolveExchange(), resolveProduct()),
       features: {
         accountPanel: false,
         orderTicket: false,

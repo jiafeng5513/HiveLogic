@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Splitpanes, Pane } from 'splitpanes'
 import GlobalMenu from './GlobalMenu.vue'
 import TabBar from './TabBar.vue'
@@ -19,6 +19,14 @@ import { useWindowChrome } from '../composables/useWindowChrome'
 const { chrome } = useWindowChrome()
 
 const activeKind = computed(() => tabsStore.activeTab.value?.kind ?? null)
+const screenerAlive = ref(false)
+watch(
+  activeKind,
+  (kind) => {
+    if (kind === 'screener') screenerAlive.value = true
+  },
+  { immediate: true }
+)
 const activeNewTabId = computed(() =>
   tabsStore.activeTab.value?.kind === 'newtab' ? tabsStore.activeTab.value.id : null
 )
@@ -109,7 +117,7 @@ const centerSize = computed(() => {
               <div v-if="activeNewTabId" v-show="activeKind === 'newtab'" class="stage-layer">
                 <NewTabPage :tab-id="activeNewTabId" />
               </div>
-              <div v-show="activeKind === 'screener'" class="stage-layer">
+              <div v-if="screenerAlive" v-show="activeKind === 'screener'" class="stage-layer">
                 <ScreenerPage />
               </div>
               <template v-for="tab in tabsStore.chartTabs.value" :key="tab.id">
