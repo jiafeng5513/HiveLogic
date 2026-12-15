@@ -33,6 +33,8 @@
 | [04-页面布局优化.md](./implementation/04-页面布局优化.md) | L1 页面布局（已完成）与窗口壳说明 |
 | [05-未完成清单.md](./implementation/05-未完成清单.md) | 进行中主线 / polish / 远期 / 不做 |
 | [06-标的筛选器.md](./implementation/06-标的筛选器.md) | S1/S2/S2+ 标的列表 / 多源筛选 / TradFi |
-| [07-Python基础设施.md](./implementation/07-Python基础设施.md) | **当前主线**：SDK / `ta` / 解释器选择与核心包向导 |
+| [07-Python基础设施.md](./implementation/07-Python基础设施.md) | SDK / `ta` / 解释器选择与核心包向导（A/B 已验收） |
+| [08-bugfix.md](./implementation/08-bugfix.md) | 2026-12-14 已确认缺陷（已全部修复） |
+| [09-自定义指标能力对齐.md](./implementation/09-自定义指标能力对齐.md) | **Demo+ 计划**：自定义指标的画法、绘图对象、时段与对照样例 |
 
 新文档：调研/边界进 `strategy/`；正在落地的共识、进度与子系统计划进 `implementation/`。交叉引用用相对路径。
