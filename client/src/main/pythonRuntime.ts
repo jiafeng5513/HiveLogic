@@ -10,6 +10,7 @@ import {
   type PythonRuntimeStatus,
   type PythonSdkProgressPayload
 } from '../shared/ipc'
+import { broadcastAppLog, feedLineBuffer } from './logBridge'
 import {
   addExistingInterpreter,
   buildInterpreterEntries,
@@ -229,16 +230,31 @@ function attachChild(proc: ChildProcess, port: number): void {
   child = proc
   setState({ status: 'starting', port, pid: proc.pid ?? null, lastError: null })
 
+  let stdoutBuf = ''
+  let stderrBuf = ''
   proc.stdout?.on('data', (chunk) => {
-    console.log(`[python:stdout] ${String(chunk).trimEnd()}`)
+    stdoutBuf = feedLineBuffer(stdoutBuf, String(chunk), (line) => {
+      broadcastAppLog('python', line, 'info')
+    })
   })
   proc.stderr?.on('data', (chunk) => {
-    console.error(`[python:stderr] ${String(chunk).trimEnd()}`)
+    stderrBuf = feedLineBuffer(stderrBuf, String(chunk), (line) => {
+      // uvicorn access / info often on stderr — keep as warn only for obvious errors
+      const level =
+        /\b(error|exception|traceback|critical)\b/i.test(line) || line.startsWith('ERROR')
+          ? 'error'
+          : 'warn'
+      broadcastAppLog('python', line, level)
+    })
   })
   proc.on('exit', (code, signal) => {
     child = null
+    if (stdoutBuf.trim()) broadcastAppLog('python', stdoutBuf.trim(), 'info')
+    if (stderrBuf.trim()) broadcastAppLog('python', stderrBuf.trim(), 'warn')
+    stdoutBuf = ''
+    stderrBuf = ''
     const msg = `exited code=${code} signal=${signal}`
-    console.warn('[python]', msg)
+    broadcastAppLog('python', msg, intentionalStop ? 'info' : 'error')
     if (intentionalStop) {
       setState({ status: 'stopped', pid: null, lastError: null })
       return
@@ -249,10 +265,15 @@ function attachChild(proc: ChildProcess, port: number): void {
         status: 'error',
         lastError: `restart limit exceeded (${MAX_RESTARTS}/${RESTART_WINDOW_MS}ms)`
       })
+      broadcastAppLog(
+        'python',
+        `restart limit exceeded (${MAX_RESTARTS}/${RESTART_WINDOW_MS}ms)`,
+        'error'
+      )
       return
     }
     void startPythonRuntime().catch((error) => {
-      console.error('[python] restart failed', error)
+      broadcastAppLog('python', `restart failed: ${String(error)}`, 'error')
     })
   })
 }

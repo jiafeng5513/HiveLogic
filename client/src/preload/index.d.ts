@@ -16,6 +16,7 @@ import type {
   PythonListVersionsResponse,
   PythonSdkProgressPayload,
   PythonStatusPayload,
+  AppLogPayload,
   StrategyFile,
   WindowChrome,
   WorkspaceResult,
@@ -65,6 +66,7 @@ export type HiveLogicApi = {
   onPythonStatus: (listener: (status: PythonStatusPayload) => void) => () => void
   onPythonSdkProgress: (listener: (payload: PythonSdkProgressPayload) => void) => () => void
   onIndicatorFileChanged: (listener: (payload: IndicatorFileChangedPayload) => void) => () => void
+  onAppLog: (listener: (payload: AppLogPayload) => void) => () => void
 }
 
 declare global {

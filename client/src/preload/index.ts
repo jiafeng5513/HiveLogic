@@ -18,6 +18,7 @@ import {
   type PythonListVersionsResponse,
   type PythonSdkProgressPayload,
   type PythonStatusPayload,
+  type AppLogPayload,
   type StrategyFile,
   type WindowChrome,
   type WorkspaceResult,
@@ -116,6 +117,13 @@ const api = {
     }
     ipcRenderer.on(IPC.indicatorFileChanged, handler)
     return () => ipcRenderer.removeListener(IPC.indicatorFileChanged, handler)
+  },
+  onAppLog: (listener: (payload: AppLogPayload) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: AppLogPayload): void => {
+      listener(payload)
+    }
+    ipcRenderer.on(IPC.appLogEvent, handler)
+    return () => ipcRenderer.removeListener(IPC.appLogEvent, handler)
   }
 }
 

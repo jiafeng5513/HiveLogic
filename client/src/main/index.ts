@@ -27,6 +27,7 @@ import {
   resolveDefaultWorkspacePath,
   resolveWorkspaceTemplatePath
 } from './workspacePaths'
+import { broadcastAppLog } from './logBridge'
 import {
   addPythonInterpreter,
   browseDirectory,
@@ -281,7 +282,7 @@ function createWindow(): void {
   try {
     mainWindow = new BrowserWindow(windowOptions)
   } catch (error) {
-    console.error('[main] BrowserWindow create failed:', error)
+    broadcastAppLog('main', `BrowserWindow create failed: ${String(error)}`, 'error')
     closeSplash()
     // Last-resort: framed window so the app still opens.
     mainWindow = new BrowserWindow({
@@ -336,12 +337,12 @@ function createWindow(): void {
 
   mainWindow.webContents.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
     if (isMainFrame === false) return
-    console.error('[main] did-fail-load', { code, desc, url })
+    broadcastAppLog('main', `did-fail-load code=${code} ${desc} ${url}`, 'error')
     reveal()
   })
 
   mainWindow.webContents.on('render-process-gone', (_e, details) => {
-    console.error('[main] render-process-gone', details)
+    broadcastAppLog('main', `render-process-gone ${JSON.stringify(details)}`, 'error')
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
@@ -350,16 +351,16 @@ function createWindow(): void {
   })
 
   const rendererUrl = process.env['ELECTRON_RENDERER_URL']
-  console.log('[main] is.dev=', is.dev, 'rendererUrl=', rendererUrl)
+  broadcastAppLog('main', `is.dev=${is.dev} rendererUrl=${rendererUrl}`, 'info')
 
   if (is.dev && rendererUrl) {
     void mainWindow.loadURL(rendererUrl).catch((error) => {
-      console.error('[main] loadURL failed:', error)
+      broadcastAppLog('main', `loadURL failed: ${String(error)}`, 'error')
       reveal()
     })
   } else {
     void mainWindow.loadFile(join(__dirname, '../renderer/index.html')).catch((error) => {
-      console.error('[main] loadFile failed:', error)
+      broadcastAppLog('main', `loadFile failed: ${String(error)}`, 'error')
       reveal()
     })
   }
@@ -398,7 +399,7 @@ function startWatchingIndicators(workspacePath: string, win: BrowserWindow | nul
       target.webContents.send(IPC.indicatorFileChanged, { path: full, event: String(_event) })
     })
   } catch (error) {
-    console.error('[main] watch indicators failed', error)
+    broadcastAppLog('main', `watch indicators failed: ${String(error)}`, 'error')
     stopWatchingIndicators()
   }
 }
@@ -688,10 +689,10 @@ app.whenReady().then(() => {
   registerIpc()
   createWindow()
   void probePythonEnv().catch((error) => {
-    console.error('[main] python env probe failed', error)
+    broadcastAppLog('main', `python env probe failed: ${String(error)}`, 'error')
   })
   void startPythonRuntime().catch((error) => {
-    console.error('[main] python runtime start failed', error)
+    broadcastAppLog('main', `python runtime start failed: ${String(error)}`, 'error')
   })
 
   app.on('activate', () => {
@@ -711,5 +712,5 @@ app.on('window-all-closed', () => {
 })
 
 process.on('uncaughtException', (error) => {
-  console.error('[main] uncaughtException', error)
+  broadcastAppLog('main', `uncaughtException: ${String(error)}`, 'error')
 })

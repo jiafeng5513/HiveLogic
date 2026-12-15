@@ -38,8 +38,21 @@ export const IPC = {
   pythonDiscoverExisting: 'python:discoverExisting',
   watchIndicators: 'workspace:watchIndicators',
   unwatchIndicators: 'workspace:unwatchIndicators',
-  indicatorFileChanged: 'workspace:indicatorFileChanged'
+  indicatorFileChanged: 'workspace:indicatorFileChanged',
+  /** Main → renderer structured log stream (python stdout, main errors, …). */
+  appLogEvent: 'log:append'
 } as const
+
+/** Logcat-style channel tag for the unified Logs pane. */
+export type LogSource = 'app' | 'python' | 'main' | 'system'
+
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
+
+export type AppLogPayload = {
+  source: LogSource
+  level: LogLevel
+  message: string
+}
 
 export type PythonRuntimeStatus = 'stopped' | 'starting' | 'running' | 'error'
 

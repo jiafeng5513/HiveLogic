@@ -5,6 +5,7 @@ import {
   requestWorkspaceUiPersist,
   type PersistedWorkbenchSlice
 } from '../utils/workspaceUiPersist'
+import type { LogLevel, LogSource } from '../../../shared/ipc'
 
 export type EditorReveal = {
   /** Absolute script path when known. */
@@ -15,11 +16,51 @@ export type EditorReveal = {
   token: number
 }
 
+export type { LogLevel, LogSource }
+
 export type LogEntry = {
   id: number
+  /** Full display line: `[time] [SOURCE] message` */
   text: string
+  message: string
+  source: LogSource
+  level: LogLevel
+  time: string
   file?: string | null
   line?: number | null
+}
+
+export type AppendLogOptions = {
+  file?: string | null
+  line?: number | null
+  source?: LogSource
+  level?: LogLevel
+}
+
+const LOG_CAP = 500
+const SOURCE_TAG_RE = /^\[(python|main|app|system|watch)\]\s*/i
+
+function inferSource(message: string, explicit?: LogSource): LogSource {
+  if (explicit) return explicit
+  const m = message.match(SOURCE_TAG_RE)
+  if (!m) return 'app'
+  const tag = m[1]!.toLowerCase()
+  if (tag === 'python') return 'python'
+  if (tag === 'main') return 'main'
+  if (tag === 'system') return 'system'
+  if (tag === 'watch') return 'app'
+  return 'app'
+}
+
+function stripSourceTag(message: string): string {
+  return message.replace(SOURCE_TAG_RE, '')
+}
+
+function inferLevel(message: string, explicit?: LogLevel): LogLevel {
+  if (explicit) return explicit
+  if (/\b(失败|错误|error|exception|traceback|critical)\b/i.test(message)) return 'error'
+  if (/\b(警告|warn|warning)\b/i.test(message)) return 'warn'
+  return 'info'
 }
 
 /** Workbench scene presets (L1 → IdeDock). */
@@ -107,8 +148,18 @@ function normalizeIdeUpperTab(saved: PersistedWorkbench, fallback: IdeUpperTab):
 
 const base = MODE_DEFAULTS.watch
 
+const bootTime = new Date().toLocaleTimeString()
 const state = reactive<LayoutState>({
-  logs: [{ id: 0, text: '[app] HiveLogic client started' }],
+  logs: [
+    {
+      id: 0,
+      time: bootTime,
+      source: 'app',
+      level: 'info',
+      message: 'HiveLogic client started',
+      text: `[${bootTime}] [APP] HiveLogic client started`
+    }
+  ],
   editorReveal: null,
   mode: 'watch',
   ideUpperTab: base.ideUpperTab,
@@ -219,19 +270,24 @@ function setBottomTab(_tab: 'editor' | 'logs'): void {
   else focusIdeLogs()
 }
 
-function appendLog(
-  line: string,
-  loc?: { file?: string | null; line?: number | null }
-): void {
+function appendLog(line: string, opts?: AppendLogOptions): void {
   const stamp = new Date().toLocaleTimeString()
+  const source = inferSource(line, opts?.source)
+  const message = stripSourceTag(line)
+  const level = inferLevel(message, opts?.level)
+  const sourceLabel = source.toUpperCase()
   logSeq += 1
   state.logs = [
-    ...state.logs.slice(-199),
+    ...state.logs.slice(-(LOG_CAP - 1)),
     {
       id: logSeq,
-      text: `[${stamp}] ${line}`,
-      file: loc?.file ?? null,
-      line: loc?.line ?? null
+      time: stamp,
+      source,
+      level,
+      message,
+      text: `[${stamp}] [${sourceLabel}] ${message}`,
+      file: opts?.file ?? null,
+      line: opts?.line ?? null
     }
   ]
 }
