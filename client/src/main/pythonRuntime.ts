@@ -57,6 +57,7 @@ export type PythonCalculateRequest = {
   forceReload?: boolean
   fromIndex?: number
   prevSeries?: Record<string, Array<number | null>>
+  context?: { symbol?: string; timeframe?: string; timezone?: string }
 }
 
 export type PythonCalculateResponse = {
@@ -558,7 +559,8 @@ export async function pythonCalculate(
       inputs: body.inputs ?? {},
       forceReload: body.forceReload ?? true,
       fromIndex: body.fromIndex,
-      prevSeries: body.prevSeries
+      prevSeries: body.prevSeries,
+      context: body.context
     }),
     signal: AbortSignal.timeout(60_000)
   })

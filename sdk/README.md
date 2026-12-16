@@ -38,11 +38,13 @@ def calculate(bars, inputs):
 return {
     "series": {"hist": [...], "hist_color": [...]},  # 均与 bars 等长；辅助序列可不进 plots
     "palette": ["#26a69a", "#ef5350"],               # 可选；paletteBy 下标
-    "drawings": [],                                  # 可选；line/box/label（点用 time+value）
+    "drawings": [],                                  # 可选；line/box/label/table（点用 time+value）
 }
 ```
 
-`drawings` 由桥按精确 `time` 映射到 bar 下标；对不上的对象丢弃，不就近取整。
+`drawings` 由桥按精确 `time` 映射到 bar 下标；对不上的对象丢弃，不就近取整。`table` 不依赖 bar time，按 `position` 锚在窗格角。
+
+`calculate(bars, inputs)` 仍是两参；若函数再接受第三个 `context`，runtime 传入 `{symbol, timeframe, timezone}`（交易所时区未知则为 `UTC`）。
 
 `META.plots[]` 可选字段与 TradeCanvas 对齐：`kind`（默认 `line`）/ `shape` / `position` / `paletteBy` / `colorBy` / `width` / `opacity` / `lineStyle`。副图可设 `levels`、`levelsFrom`、`scale.zero`。输入 `kind` 接受 META 别名（`float`/`bool`/`string`/`enum`）与图表名（`number`/`boolean`/`text`/`choice`/`color`）。
 

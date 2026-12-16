@@ -769,6 +769,12 @@ async function recalculateOnePythonIndicator(
         : null) ||
       '1h'
   )
+  // Exchange timezone when the chart knows it; otherwise UTC (crypto default).
+  const anyChart = chart as unknown as {
+    getSymbolInfo?: () => { timeZone?: string } | null
+  }
+  const timezone =
+    (typeof anyChart.getSymbolInfo === 'function' && anyChart.getSymbolInfo()?.timeZone) || 'UTC'
 
   const requestId = nextRequestId()
   const beforeStats = await window.api.pythonGetStats().catch(() => ({ calculateCount: -1 }))
@@ -788,7 +794,8 @@ async function recalculateOnePythonIndicator(
       inputs,
       forceReload: tip ? false : true,
       fromIndex: tip?.fromIndex,
-      prevSeries: tip?.prevSeries
+      prevSeries: tip?.prevSeries,
+      context: { symbol, timeframe, timezone }
     })
 
     if (result.diagnostics) {

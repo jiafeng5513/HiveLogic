@@ -202,6 +202,8 @@ export type PythonCalculateRequest = {
   /** When set with prevSeries, runtime prefers script `update(...)` if present. */
   fromIndex?: number
   prevSeries?: Record<string, Array<number | null>>
+  /** Chart symbol / timeframe / exchange timezone for scripts that accept context. */
+  context?: { symbol?: string; timeframe?: string; timezone?: string }
 }
 
 export type PythonCalculateResponse = {

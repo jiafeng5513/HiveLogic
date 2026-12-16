@@ -32,6 +32,7 @@ class CalculateRequest(BaseModel):
     forceReload: bool = True
     fromIndex: int | None = None
     prevSeries: dict[str, list[Any]] | None = None
+    context: dict[str, Any] | None = None
 
 
 class MetaRequest(BaseModel):
@@ -86,6 +87,7 @@ def calculate(body: CalculateRequest) -> dict[str, Any]:
         force_reload=body.forceReload,
         from_index=body.fromIndex,
         prev_series=body.prevSeries,
+        context=body.context,
     )
     payload = result.to_dict()
     payload["calculateCount"] = get_calculate_count()

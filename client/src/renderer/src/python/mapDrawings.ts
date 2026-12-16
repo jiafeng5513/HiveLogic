@@ -11,6 +11,17 @@ const EXTENDS = new Set(['none', 'left', 'right', 'both'])
 const LABEL_POSITIONS = new Set(['above', 'below', 'left', 'right', 'center'])
 const LABEL_STYLES = new Set(['bubble', 'text'])
 const LINE_STYLES = new Set(['solid', 'dashed', 'dotted'])
+const TABLE_POSITIONS = new Set([
+  'top-left',
+  'top-center',
+  'top-right',
+  'middle-left',
+  'middle-center',
+  'middle-right',
+  'bottom-left',
+  'bottom-center',
+  'bottom-right'
+])
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -144,7 +155,64 @@ export function mapDrawingsToBars(
       continue
     }
 
-    // table and unknown kinds: I6+ / drop
+    if (row.kind === 'table') {
+      const position =
+        typeof row.position === 'string' && TABLE_POSITIONS.has(row.position)
+          ? (row.position as
+              | 'top-left'
+              | 'top-center'
+              | 'top-right'
+              | 'middle-left'
+              | 'middle-center'
+              | 'middle-right'
+              | 'bottom-left'
+              | 'bottom-center'
+              | 'bottom-right')
+          : null
+      const columns = optionalNumber(row, 'columns')
+      const rows = optionalNumber(row, 'rows')
+      const cellsRaw = row.cells
+      if (!position || columns == null || rows == null || !Array.isArray(cellsRaw)) {
+        dropped += 1
+        continue
+      }
+      const cells = []
+      for (const cell of cellsRaw) {
+        const c = asRecord(cell)
+        if (!c) continue
+        const column = optionalNumber(c, 'column')
+        const crow = optionalNumber(c, 'row')
+        if (column == null || crow == null) continue
+        cells.push({
+          column,
+          row: crow,
+          text: optionalString(c, 'text'),
+          color: optionalString(c, 'color'),
+          textColor: optionalString(c, 'textColor'),
+          size: optionalNumber(c, 'size'),
+          align: optionalString(c, 'align') as 'left' | 'center' | 'right' | undefined,
+          verticalAlign: optionalString(c, 'verticalAlign') as
+            | 'top'
+            | 'middle'
+            | 'bottom'
+            | undefined
+        })
+      }
+      drawings.push({
+        kind: 'table',
+        position,
+        columns,
+        rows,
+        cells,
+        background: optionalString(row, 'background'),
+        frameColor: optionalString(row, 'frameColor'),
+        frameWidth: optionalNumber(row, 'frameWidth'),
+        borderColor: optionalString(row, 'borderColor'),
+        borderWidth: optionalNumber(row, 'borderWidth')
+      })
+      continue
+    }
+
     dropped += 1
   }
 

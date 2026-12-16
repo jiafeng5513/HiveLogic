@@ -282,6 +282,7 @@ def run_calculate(
     force_reload: bool = True,
     from_index: int | None = None,
     prev_series: dict[str, list[Any]] | None = None,
+    context: dict[str, Any] | None = None,
 ) -> CalculateResult:
     global _calculate_count
     _calculate_count += 1
@@ -330,14 +331,24 @@ def run_calculate(
         and len(bars) > 0
     )
 
+    ctx = {
+        "symbol": "UNKNOWN",
+        "timeframe": "",
+        "timezone": "UTC",
+        **(context or {}),
+    }
+
     try:
         if use_update:
             result = update_fn(bars, merged_inputs, prev_series, int(from_index))
         else:
             try:
-                result = calculate(bars, merged_inputs)
+                result = calculate(bars, merged_inputs, ctx)
             except TypeError:
-                result = calculate(bars)
+                try:
+                    result = calculate(bars, merged_inputs)
+                except TypeError:
+                    result = calculate(bars)
     except Exception as exc:  # noqa: BLE001
         return CalculateResult(
             request_id=request_id,
