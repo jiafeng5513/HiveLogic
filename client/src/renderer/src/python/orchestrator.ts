@@ -507,15 +507,16 @@ function applyToChart(
 
   try {
     if (instanceId) {
+      // Snapshot params BEFORE replaceIndicator — TC may reset to defaultConfig on replace.
+      const prev = sanitizeInputs(
+        chart.getIndicatorConfig(instanceId)?.params as Record<string, unknown>
+      )
       try {
         chart.replaceIndicator(plugin)
       } catch {
         // first generations may not need replace
       }
-      // Preserve gear-dialog params; only bump _rev to force a redraw with new series.
-      const prev = sanitizeInputs(
-        chart.getIndicatorConfig(instanceId)?.params as Record<string, unknown>
-      )
+      // Preserve gear/params-panel values; only bump _rev to force a redraw with new series.
       chart.updateIndicator(instanceId, {
         ...plugin.descriptor.defaultConfig,
         ...prev,
@@ -575,7 +576,8 @@ function applyToChart(
     const setupIds = (chart.getIndicatorSetup?.() ?? []).map((s) => `${s.id}:${s.instanceId}`).join(',')
     const diag = plugin.lastDiag
 
-    if (got.nonNull === 0) {
+    const drawingCount = diag.drawings ?? 0
+    if (got.nonNull === 0 && drawingCount === 0) {
       layoutStore.appendLog(
         `[python] 警告: 输出空 (${pluginId}) cachePts=${cachedLen}` +
           ` engineBars=${bars.length} getData=${chart.getData().length}` +
@@ -587,6 +589,7 @@ function applyToChart(
     } else {
       layoutStore.appendLog(
         `[python] 输出确认 ${pluginId} · plots=${plotCount} · ${plotKey} pts≥${got.nonNull}` +
+          (drawingCount ? ` · drawings=${drawingCount}` : '') +
           ` · last=${got.sample} · path=${diag.path} · #${instanceId} · live=[${liveIds}]`
       )
     }
@@ -831,6 +834,7 @@ async function recalculateOnePythonIndicator(
       barTimes: data.map((b) => b.time),
       series: result.series,
       ...(Array.isArray(result.palette) ? { palette: result.palette.filter((c) => typeof c === 'string') } : {}),
+      ...(Array.isArray(result.drawings) ? { drawings: result.drawings } : {}),
       meta: result.meta,
       updatedAt: Date.now()
     }

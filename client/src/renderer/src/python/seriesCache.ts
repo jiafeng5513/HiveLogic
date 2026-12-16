@@ -7,6 +7,8 @@ export type CachedSeries = {
   series: Record<string, Array<number | null>>
   /** Envelope palette (string colours indexed by paletteBy series). */
   palette?: string[]
+  /** Envelope drawings snapshot (time+value); bridge maps to bar indices. */
+  drawings?: unknown[]
   meta: Record<string, unknown>
   updatedAt: number
 }

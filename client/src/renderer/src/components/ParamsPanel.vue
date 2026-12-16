@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import type { IndicatorInputSpec } from '@tradecanvas/chart'
 import { tabsStore } from '../stores/tabs'
 import { chartHosts } from '../stores/chartHosts'
 import { layoutStore } from '../stores/layout'
@@ -13,19 +14,67 @@ withDefaults(
   { embedded: false }
 )
 
+type ParamKind = 'number' | 'boolean' | 'choice' | 'text' | 'color'
+
 type ParamRow = {
   instanceId: string
   scriptId: string
   title: string
   key: string
   label: string
-  value: number
+  kind: ParamKind
+  value: number | string | boolean
   min?: number
   max?: number
   step?: number
+  options?: Array<{ value: string | number; label: string }>
 }
 
 const refreshTick = ref(0)
+
+function inputKind(spec: IndicatorInputSpec | undefined, raw: unknown): ParamKind {
+  const kind = spec?.kind
+  if (kind === 'boolean') return 'boolean'
+  if (kind === 'choice') return 'choice'
+  if (kind === 'color') return 'color'
+  if (kind === 'text' || kind === 'source') return 'text'
+  if (kind === 'int' || kind === 'number') return 'number'
+  if (typeof raw === 'boolean') return 'boolean'
+  if (typeof raw === 'number') return 'number'
+  return 'text'
+}
+
+function coerceDisplayValue(
+  kind: ParamKind,
+  raw: unknown,
+  fallback: unknown
+): number | string | boolean | null {
+  const src = raw !== undefined ? raw : fallback
+  if (kind === 'boolean') {
+    if (typeof src === 'boolean') return src
+    if (src === 1 || src === '1' || src === 'true') return true
+    if (src === 0 || src === '0' || src === 'false') return false
+    return Boolean(src)
+  }
+  if (kind === 'number') {
+    const n = typeof src === 'number' ? src : Number(src)
+    return Number.isFinite(n) ? n : null
+  }
+  if (src == null) return ''
+  return String(src)
+}
+
+function optionList(spec: IndicatorInputSpec | undefined): ParamRow['options'] {
+  const raw = spec?.options
+  if (!Array.isArray(raw) || !raw.length) return undefined
+  return raw.map((item) => {
+    if (item && typeof item === 'object' && 'value' in item) {
+      const row = item as { value: string | number; label?: string }
+      return { value: row.value, label: row.label ?? String(row.value) }
+    }
+    return { value: item as string | number, label: String(item) }
+  })
+}
 
 const rows = computed(() => {
   refreshTick.value
@@ -43,7 +92,7 @@ const rows = computed(() => {
     let instanceId: string | null = null
     try {
       const active = (
-        chart as {
+        chart as unknown as {
           indicatorEngine?: { getActiveIndicators?: () => Array<{ id: string; instanceId: string }> }
         }
       ).indicatorEngine?.getActiveIndicators?.()
@@ -63,22 +112,26 @@ const rows = computed(() => {
     const title = plugin.descriptor.shortName || plugin.descriptor.name || scriptId
     for (const [key, spec] of Object.entries(inputs)) {
       if (key === '_rev') continue
-      const raw = params[key] ?? plugin.descriptor.defaultConfig?.[key]
-      const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : Number(raw)
-      if (!Number.isFinite(value)) continue
-      const label =
-        typeof (spec as { label?: string }).label === 'string'
-          ? (spec as { label: string }).label
-          : key
-      const min =
-        typeof (spec as { min?: number }).min === 'number' ? (spec as { min: number }).min : undefined
-      const max =
-        typeof (spec as { max?: number }).max === 'number' ? (spec as { max: number }).max : undefined
-      const step =
-        typeof (spec as { step?: number }).step === 'number'
-          ? (spec as { step: number }).step
-          : 1
-      out.push({ instanceId, scriptId, title, key, label, value, min, max, step })
+      const typed = spec as IndicatorInputSpec
+      const fallback = plugin.descriptor.defaultConfig?.[key]
+      const raw = params[key] ?? fallback
+      const kind = inputKind(typed, raw ?? fallback)
+      const value = coerceDisplayValue(kind, raw, fallback)
+      if (value == null && kind === 'number') continue
+      const label = typeof typed.label === 'string' ? typed.label : key
+      out.push({
+        instanceId,
+        scriptId,
+        title,
+        key,
+        label,
+        kind,
+        value: value as number | string | boolean,
+        min: typeof typed.min === 'number' ? typed.min : undefined,
+        max: typeof typed.max === 'number' ? typed.max : undefined,
+        step: typeof typed.step === 'number' ? typed.step : kind === 'number' ? 1 : undefined,
+        options: optionList(typed)
+      })
     }
   }
   return out
@@ -106,7 +159,6 @@ watch(
   }
 )
 
-// Refresh after Python paints (logs bump) and periodically while open.
 let poll = 0
 watch(
   () => tabsStore.state.activeTabId,
@@ -123,9 +175,7 @@ onBeforeUnmount(() => {
   window.clearInterval(poll)
 })
 
-function onParamChange(row: ParamRow, event: Event): void {
-  const next = Number((event.target as HTMLInputElement).value)
-  if (!Number.isFinite(next)) return
+function writeParam(row: ParamRow, next: number | string | boolean): void {
   const tabId = tabsStore.state.activeTabId
   if (!tabId) return
   const chart =
@@ -137,12 +187,32 @@ function onParamChange(row: ParamRow, event: Event): void {
     const prev =
       (chart.getIndicatorConfig(row.instanceId)?.params as Record<string, unknown>) ?? {}
     chart.updateIndicator(row.instanceId, { ...prev, [row.key]: next } as never)
-    layoutStore.appendLog(`[python] 参数 ${row.key}=${next} #${row.instanceId}`)
+    layoutStore.appendLog(`[python] 参数 ${row.key}=${String(next)} #${row.instanceId}`)
     schedulePythonRecalculate('params-change', 120)
     refreshTick.value += 1
   } catch (error) {
     layoutStore.appendLog(`[python] 参数更新失败: ${String(error)}`)
   }
+}
+
+function onNumberChange(row: ParamRow, event: Event): void {
+  const next = Number((event.target as HTMLInputElement).value)
+  if (!Number.isFinite(next)) return
+  writeParam(row, next)
+}
+
+function onBoolChange(row: ParamRow, event: Event): void {
+  writeParam(row, (event.target as HTMLInputElement).checked)
+}
+
+function onTextChange(row: ParamRow, event: Event): void {
+  writeParam(row, (event.target as HTMLInputElement).value)
+}
+
+function onChoiceChange(row: ParamRow, event: Event): void {
+  const raw = (event.target as HTMLSelectElement).value
+  const opt = row.options?.find((o) => String(o.value) === raw)
+  writeParam(row, opt ? opt.value : raw)
 }
 </script>
 
@@ -161,12 +231,40 @@ function onParamChange(row: ParamRow, event: Event): void {
         <label v-for="row in group.items" :key="`${row.instanceId}-${row.key}`" class="param">
           <span>{{ row.label }}</span>
           <input
+            v-if="row.kind === 'boolean'"
+            type="checkbox"
+            :checked="Boolean(row.value)"
+            @change="onBoolChange(row, $event)"
+          />
+          <select
+            v-else-if="row.kind === 'choice'"
+            :value="String(row.value)"
+            @change="onChoiceChange(row, $event)"
+          >
+            <option v-for="opt in row.options ?? []" :key="String(opt.value)" :value="String(opt.value)">
+              {{ opt.label }}
+            </option>
+          </select>
+          <input
+            v-else-if="row.kind === 'color'"
+            type="color"
+            :value="typeof row.value === 'string' && row.value.startsWith('#') ? row.value.slice(0, 7) : '#888888'"
+            @change="onTextChange(row, $event)"
+          />
+          <input
+            v-else-if="row.kind === 'text'"
+            type="text"
+            :value="String(row.value ?? '')"
+            @change="onTextChange(row, $event)"
+          />
+          <input
+            v-else
             type="number"
             :value="row.value"
             :min="row.min"
             :max="row.max"
             :step="row.step"
-            @change="onParamChange(row, $event)"
+            @change="onNumberChange(row, $event)"
           />
         </label>
       </div>
@@ -229,7 +327,9 @@ function onParamChange(row: ParamRow, event: Event): void {
   color: var(--text-muted);
 }
 
-.param input {
+.param input[type='number'],
+.param input[type='text'],
+.param select {
   width: 88px;
   height: 26px;
   padding: 0 8px;
@@ -237,5 +337,23 @@ function onParamChange(row: ParamRow, event: Event): void {
   border-radius: 4px;
   background: var(--bg-app);
   color: var(--text);
+}
+
+.param input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+}
+
+.param input[type='color'] {
+  width: 42px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-app);
+}
+
+.param select {
+  width: 110px;
 }
 </style>

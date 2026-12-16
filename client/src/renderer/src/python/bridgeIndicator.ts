@@ -4,6 +4,7 @@ import {
   type DataSeries,
   type IndicatorConfig,
   type IndicatorDescriptor,
+  type IndicatorDrawing,
   type IndicatorFill,
   type IndicatorInputSpec,
   type IndicatorMarkerPosition,
@@ -14,6 +15,7 @@ import {
   type IndicatorScale,
   type IndicatorValue
 } from '@tradecanvas/chart'
+import { mapDrawingsToBars } from './mapDrawings'
 import { normalizeBarTime, type CachedSeries } from './seriesCache'
 
 type LineStyle = NonNullable<IndicatorPlot['lineStyle']>
@@ -84,6 +86,7 @@ type BridgeOpts = {
   levelLooks?: LevelLook[]
   scale?: IndicatorScale
   palette?: string[]
+  drawings?: unknown[]
   symbol: string
   timeframe: string
 }
@@ -93,6 +96,8 @@ type CalcDiag = {
   valuesLen: number
   hits: number
   path: 'index' | 'time' | 'empty'
+  drawings?: number
+  drawingsDropped?: number
   error?: string
 }
 
@@ -316,6 +321,7 @@ export class PythonBridgeIndicator extends IndicatorBase {
   private series: Record<string, Array<number | null>> = {}
   private barTimes: number[] = []
   private palette: string[] | undefined
+  private rawDrawings: unknown[] = []
   private revision = 0
   readonly styleColors: string[]
   readonly styleLineWidths: number[]
@@ -329,6 +335,7 @@ export class PythonBridgeIndicator extends IndicatorBase {
     this.plotKeys = opts.plots.map((p) => p.key)
     this.seriesKeys = [...this.plotKeys]
     this.palette = opts.palette?.length ? [...opts.palette] : undefined
+    this.rawDrawings = opts.drawings?.length ? [...opts.drawings] : []
     this.styleColors = opts.colors?.length
       ? opts.colors
       : ['#f0c14a', '#4fc3f7', '#ab47bc', '#66bb6a', '#ef5350']
@@ -365,7 +372,8 @@ export class PythonBridgeIndicator extends IndicatorBase {
   setSeries(
     barTimes: number[],
     series: Record<string, Array<number | null>>,
-    palette?: string[]
+    palette?: string[],
+    drawings?: unknown[]
   ): number {
     this.barTimes = barTimes.map(normalizeBarTime)
     this.series = {}
@@ -387,6 +395,7 @@ export class PythonBridgeIndicator extends IndicatorBase {
       this.series[key] = (series[key] ?? []).slice()
     }
     this.palette = palette?.length ? [...palette] : undefined
+    this.rawDrawings = drawings?.length ? [...drawings] : []
     this.revision += 1
     return this.revision
   }
@@ -446,6 +455,15 @@ export class PythonBridgeIndicator extends IndicatorBase {
     }
   }
 
+  private attachDrawings(out: IndicatorOutput, data: DataSeries): void {
+    const mapped = mapDrawingsToBars(this.rawDrawings, data)
+    if (mapped.drawings.length) {
+      out.drawings = mapped.drawings as IndicatorDrawing[]
+    }
+    this.lastDiag.drawings = mapped.drawings.length
+    this.lastDiag.drawingsDropped = mapped.dropped
+  }
+
   calculate(data: DataSeries, _config: IndicatorConfig): IndicatorOutput {
     const out: IndicatorOutput = {
       values: new IndicatorValueMap(),
@@ -477,9 +495,11 @@ export class PythonBridgeIndicator extends IndicatorBase {
       }
 
       this.attachPalette(out)
+      this.attachDrawings(out, data)
 
       const primaryLen = this.series[this.primaryPlotKey()]?.length ?? 0
       this.lastDiag = {
+        ...this.lastDiag,
         dataLen: data.length,
         valuesLen: primaryLen,
         hits,
@@ -526,7 +546,10 @@ export class PythonBridgeIndicator extends IndicatorBase {
       this.writePoint(out, data, i, this.rowAtIndex(i))
     }
     this.attachPalette(out)
+    // Drawings are a full-frame snapshot (SR / Killzones redraw every bar).
+    this.attachDrawings(out, data)
     this.lastDiag = {
+      ...this.lastDiag,
       dataLen: data.length,
       valuesLen: this.series[this.primaryPlotKey()]?.length ?? 0,
       hits: Math.max(0, data.length - from),
@@ -577,10 +600,11 @@ export function bridgeFromCache(cached: CachedSeries): PythonBridgeIndicator {
     levelLooks,
     scale,
     palette: cached.palette,
+    drawings: cached.drawings,
     symbol: cached.symbol,
     timeframe: cached.timeframe
   })
-  plugin.setSeries(cached.barTimes, cached.series, cached.palette)
+  plugin.setSeries(cached.barTimes, cached.series, cached.palette, cached.drawings)
   return plugin
 }
 
