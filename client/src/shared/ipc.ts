@@ -208,6 +208,10 @@ export type PythonCalculateResponse = {
   requestId: string
   meta: Record<string, unknown>
   series: Record<string, Array<number | null>>
+  /** Optional script palette for paletteBy colouring (envelope return). */
+  palette?: string[]
+  /** Optional drawings snapshot (I5+); ignored until the bridge maps them. */
+  drawings?: unknown[]
   diagnostics: { message: string; file?: string | null; line?: number | null } | null
   calculateCount?: number
 }

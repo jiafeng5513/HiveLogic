@@ -63,6 +63,8 @@ export type PythonCalculateResponse = {
   requestId: string
   meta: Record<string, unknown>
   series: Record<string, Array<number | null>>
+  palette?: string[]
+  drawings?: unknown[]
   diagnostics: { message: string; file?: string | null; line?: number | null } | null
   calculateCount?: number
 }

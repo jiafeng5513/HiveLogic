@@ -6,16 +6,67 @@ import {
   type IndicatorDescriptor,
   type IndicatorFill,
   type IndicatorInputSpec,
+  type IndicatorMarkerPosition,
+  type IndicatorMarkerShape,
   type IndicatorOutput,
   type IndicatorPlot,
+  type IndicatorPlotKind,
+  type IndicatorScale,
   type IndicatorValue
 } from '@tradecanvas/chart'
 import { normalizeBarTime, type CachedSeries } from './seriesCache'
+
+type LineStyle = NonNullable<IndicatorPlot['lineStyle']>
+type LevelLook = NonNullable<IndicatorDescriptor['levelLooks']>[number]
+
+const PLOT_KINDS = new Set<string>([
+  'line',
+  'histogram',
+  'dots',
+  'step',
+  'markers',
+  'background',
+  'area',
+  'barColor'
+])
+const MARKER_SHAPES = new Set<string>([
+  'dot',
+  'triangleUp',
+  'triangleDown',
+  'arrowUp',
+  'arrowDown',
+  'square',
+  'diamond',
+  'cross',
+  'xCross',
+  'labelUp',
+  'labelDown'
+])
+const MARKER_POSITIONS = new Set<string>([
+  'value',
+  'aboveBar',
+  'belowBar',
+  'top',
+  'bottom'
+])
+const LINE_STYLES = new Set<string>(['solid', 'dashed', 'dotted'])
 
 export type BridgePlotSpec = {
   key: string
   title: string
   color: number
+  kind?: IndicatorPlotKind
+  shape?: IndicatorMarkerShape
+  position?: IndicatorMarkerPosition
+  text?: string
+  textColor?: string
+  paletteBy?: string
+  colorBy?: string
+  tone?: 'sign' | { field: string }
+  downColor?: number
+  width?: number
+  opacity?: number
+  lineStyle?: LineStyle
 }
 
 type BridgeOpts = {
@@ -29,6 +80,10 @@ type BridgeOpts = {
   lineWidths?: number[]
   inputs?: Record<string, IndicatorInputSpec>
   defaultConfig?: Record<string, unknown>
+  levels?: number[]
+  levelLooks?: LevelLook[]
+  scale?: IndicatorScale
+  palette?: string[]
   symbol: string
   timeframe: string
 }
@@ -47,6 +102,44 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null
 }
 
+function parsePlotExtras(item: Record<string, unknown>): Partial<BridgePlotSpec> {
+  const extras: Partial<BridgePlotSpec> = {}
+  const kind = item.kind
+  if (typeof kind === 'string' && PLOT_KINDS.has(kind as IndicatorPlotKind)) {
+    extras.kind = kind as IndicatorPlotKind
+  }
+  const shape = item.shape
+  if (typeof shape === 'string' && MARKER_SHAPES.has(shape as IndicatorMarkerShape)) {
+    extras.shape = shape as IndicatorMarkerShape
+  }
+  const position = item.position
+  if (typeof position === 'string' && MARKER_POSITIONS.has(position as IndicatorMarkerPosition)) {
+    extras.position = position as IndicatorMarkerPosition
+  }
+  if (typeof item.text === 'string') extras.text = item.text
+  if (typeof item.textColor === 'string') extras.textColor = item.textColor
+  if (typeof item.paletteBy === 'string' && item.paletteBy) extras.paletteBy = item.paletteBy
+  if (typeof item.colorBy === 'string' && item.colorBy) extras.colorBy = item.colorBy
+  if (item.tone === 'sign') {
+    extras.tone = 'sign'
+  } else {
+    const tone = asRecord(item.tone)
+    if (tone && typeof tone.field === 'string' && tone.field) {
+      extras.tone = { field: tone.field }
+    }
+  }
+  if (typeof item.downColor === 'number' && Number.isFinite(item.downColor)) {
+    extras.downColor = item.downColor
+  }
+  if (typeof item.width === 'number' && Number.isFinite(item.width)) extras.width = item.width
+  if (typeof item.opacity === 'number' && Number.isFinite(item.opacity)) extras.opacity = item.opacity
+  const lineStyle = item.lineStyle
+  if (typeof lineStyle === 'string' && LINE_STYLES.has(lineStyle as LineStyle)) {
+    extras.lineStyle = lineStyle as LineStyle
+  }
+  return extras
+}
+
 function parsePlots(meta: Record<string, unknown>, series: Record<string, unknown>): BridgePlotSpec[] {
   const raw = meta.plots
   if (Array.isArray(raw) && raw.length > 0) {
@@ -57,7 +150,7 @@ function parsePlots(meta: Record<string, unknown>, series: Record<string, unknow
       if (!key) continue
       const title = typeof item?.title === 'string' && item.title ? item.title : key
       const color = typeof item?.color === 'number' && Number.isFinite(item.color) ? item.color : i
-      plots.push({ key, title, color })
+      plots.push({ key, title, color, ...parsePlotExtras(item!) })
     }
     if (plots.length) return plots
   }
@@ -78,7 +171,10 @@ function parseFills(meta: Record<string, unknown>): IndicatorFill[] | undefined 
     const color = typeof row?.color === 'number' && Number.isFinite(row.color) ? row.color : 0
     const opacity =
       typeof row?.opacity === 'number' && Number.isFinite(row.opacity) ? row.opacity : 0.15
-    fills.push({ between: [a, b], color, opacity })
+    const fill: IndicatorFill = { between: [a, b], color, opacity }
+    if (typeof row?.paletteBy === 'string' && row.paletteBy) fill.paletteBy = row.paletteBy
+    if (typeof row?.colorBy === 'string' && row.colorBy) fill.colorBy = row.colorBy
+    fills.push(fill)
   }
   return fills.length ? fills : undefined
 }
@@ -105,6 +201,25 @@ function parseStyle(meta: Record<string, unknown>, plotCount: number): {
   }
 }
 
+/** Map META input kind aliases onto TradeCanvas IndicatorInputKind. */
+function mapInputKind(
+  kind: unknown,
+  defaultValue: unknown
+): NonNullable<IndicatorInputSpec['kind']> {
+  if (kind === 'int') return 'int'
+  if (kind === 'float' || kind === 'number') return 'number'
+  if (kind === 'bool' || kind === 'boolean') return 'boolean'
+  if (kind === 'enum' || kind === 'choice') return 'choice'
+  if (kind === 'string' || kind === 'text') return 'text'
+  if (kind === 'color') return 'color'
+  if (kind === 'source') return 'source'
+  if (typeof defaultValue === 'number') {
+    return Number.isInteger(defaultValue) ? 'int' : 'number'
+  }
+  if (typeof defaultValue === 'boolean') return 'boolean'
+  return 'text'
+}
+
 function parseInputs(meta: Record<string, unknown>): {
   inputs: Record<string, IndicatorInputSpec>
   defaults: Record<string, unknown>
@@ -117,31 +232,75 @@ function parseInputs(meta: Record<string, unknown>): {
     if (key === '_rev') continue
     const row = asRecord(spec)
     if (!row || row.default === undefined) continue
-    const kind =
-      row.kind === 'int' ||
-      row.kind === 'number' ||
-      row.kind === 'boolean' ||
-      row.kind === 'choice' ||
-      row.kind === 'source' ||
-      row.kind === 'color' ||
-      row.kind === 'text'
-        ? row.kind
-        : typeof row.default === 'number'
-          ? Number.isInteger(row.default)
-            ? 'int'
-            : 'number'
-          : typeof row.default === 'boolean'
-            ? 'boolean'
-            : 'text'
+    const kind = mapInputKind(row.kind, row.default)
     const input: IndicatorInputSpec = { kind }
     if (typeof row.min === 'number') input.min = row.min
     if (typeof row.max === 'number') input.max = row.max
     if (typeof row.step === 'number') input.step = row.step
     if (typeof row.label === 'string') input.label = row.label
+    if (Array.isArray(row.options) && row.options.length > 0) {
+      input.options = row.options as IndicatorInputSpec['options']
+    }
     inputs[key] = input
     defaults[key] = row.default
   }
   return { inputs, defaults }
+}
+
+function parseLevels(meta: Record<string, unknown>): number[] | undefined {
+  const raw = meta.levels
+  if (!Array.isArray(raw) || raw.length === 0) return undefined
+  const levels = raw.filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+  return levels.length ? levels : undefined
+}
+
+function parseLevelLooks(meta: Record<string, unknown>): LevelLook[] | undefined {
+  const raw = meta.levelLooks
+  if (!Array.isArray(raw) || raw.length === 0) return undefined
+  const looks: LevelLook[] = []
+  for (const item of raw) {
+    const row = asRecord(item)
+    if (!row || typeof row.price !== 'number' || !Number.isFinite(row.price)) continue
+    const look: LevelLook = { price: row.price }
+    if (typeof row.color === 'string') look.color = row.color
+    if (typeof row.title === 'string') look.title = row.title
+    if (typeof row.lineStyle === 'string' && LINE_STYLES.has(row.lineStyle)) {
+      look.lineStyle = row.lineStyle as LineStyle
+    }
+    looks.push(look)
+  }
+  return looks.length ? looks : undefined
+}
+
+function parseScale(meta: Record<string, unknown>): IndicatorScale | undefined {
+  const row = asRecord(meta.scale)
+  if (!row) return undefined
+  const scale: IndicatorScale = {}
+  if (typeof row.min === 'number' && Number.isFinite(row.min)) scale.min = row.min
+  if (typeof row.max === 'number' && Number.isFinite(row.max)) scale.max = row.max
+  if (typeof row.zero === 'boolean') scale.zero = row.zero
+  return Object.keys(scale).length ? scale : undefined
+}
+
+function toIndicatorPlot(p: BridgePlotSpec): IndicatorPlot {
+  const plot: IndicatorPlot = {
+    key: p.key,
+    title: p.title,
+    color: p.color
+  }
+  if (p.kind) plot.kind = p.kind
+  if (p.shape) plot.shape = p.shape
+  if (p.position) plot.position = p.position
+  if (p.text != null) plot.text = p.text
+  if (p.textColor != null) plot.textColor = p.textColor
+  if (p.paletteBy) plot.paletteBy = p.paletteBy
+  if (p.colorBy) plot.colorBy = p.colorBy
+  if (p.tone) plot.tone = p.tone
+  if (p.downColor != null) plot.downColor = p.downColor
+  if (p.width != null) plot.width = p.width
+  if (p.opacity != null) plot.opacity = p.opacity
+  if (p.lineStyle) plot.lineStyle = p.lineStyle
+  return plot
 }
 
 /**
@@ -151,9 +310,12 @@ function parseInputs(meta: Record<string, unknown>): {
 export class PythonBridgeIndicator extends IndicatorBase {
   readonly descriptor: IndicatorDescriptor
   readonly plotKeys: string[]
+  /** All series keys (plots + paletteBy/colorBy auxiliaries). */
+  private seriesKeys: string[] = []
   /** Values aligned to the bars last sent to Python (same order as chart.getData()). */
   private series: Record<string, Array<number | null>> = {}
   private barTimes: number[] = []
+  private palette: string[] | undefined
   private revision = 0
   readonly styleColors: string[]
   readonly styleLineWidths: number[]
@@ -165,6 +327,8 @@ export class PythonBridgeIndicator extends IndicatorBase {
   constructor(opts: BridgeOpts) {
     super()
     this.plotKeys = opts.plots.map((p) => p.key)
+    this.seriesKeys = [...this.plotKeys]
+    this.palette = opts.palette?.length ? [...opts.palette] : undefined
     this.styleColors = opts.colors?.length
       ? opts.colors
       : ['#f0c14a', '#4fc3f7', '#ab47bc', '#66bb6a', '#ef5350']
@@ -172,11 +336,7 @@ export class PythonBridgeIndicator extends IndicatorBase {
       ? opts.lineWidths
       : opts.plots.map((_, i) => (i === 0 ? 1.5 : 1))
 
-    const plots: IndicatorPlot[] = opts.plots.map((p) => ({
-      key: p.key,
-      title: p.title,
-      color: p.color
-    }))
+    const plots: IndicatorPlot[] = opts.plots.map(toIndicatorPlot)
 
     this.descriptor = {
       id: opts.scriptId,
@@ -194,17 +354,39 @@ export class PythonBridgeIndicator extends IndicatorBase {
         opacity: 1
       },
       plots,
-      ...(opts.fills?.length ? { fills: opts.fills } : {})
+      ...(opts.fills?.length ? { fills: opts.fills } : {}),
+      ...(opts.levels?.length ? { levels: opts.levels } : {}),
+      ...(opts.levelLooks?.length ? { levelLooks: opts.levelLooks } : {}),
+      ...(opts.scale ? { scale: opts.scale } : {})
     }
   }
 
-  /** Push freshly computed Python series onto this plugin. */
-  setSeries(barTimes: number[], series: Record<string, Array<number | null>>): number {
+  /** Push freshly computed Python series onto this plugin (all keys, not only plots). */
+  setSeries(
+    barTimes: number[],
+    series: Record<string, Array<number | null>>,
+    palette?: string[]
+  ): number {
     this.barTimes = barTimes.map(normalizeBarTime)
     this.series = {}
-    for (const key of this.plotKeys) {
+    const keys = new Set<string>([...this.plotKeys, ...Object.keys(series)])
+    // Keep paletteBy / colorBy / tone field keys even if empty in this frame.
+    for (const plot of this.descriptor.plots ?? []) {
+      if (plot.paletteBy) keys.add(plot.paletteBy)
+      if (plot.colorBy) keys.add(plot.colorBy)
+      if (plot.tone && typeof plot.tone === 'object' && plot.tone.field) {
+        keys.add(plot.tone.field)
+      }
+    }
+    for (const fill of this.descriptor.fills ?? []) {
+      if (fill.paletteBy) keys.add(fill.paletteBy)
+      if (fill.colorBy) keys.add(fill.colorBy)
+    }
+    this.seriesKeys = Array.from(keys)
+    for (const key of this.seriesKeys) {
       this.series[key] = (series[key] ?? []).slice()
     }
+    this.palette = palette?.length ? [...palette] : undefined
     this.revision += 1
     return this.revision
   }
@@ -234,7 +416,7 @@ export class PythonBridgeIndicator extends IndicatorBase {
   private rowAtIndex(i: number): IndicatorValue | null {
     const row: IndicatorValue = {}
     let any = false
-    for (const key of this.plotKeys) {
+    for (const key of this.seriesKeys) {
       const v = this.series[key]?.[i]
       if (typeof v === 'number' && Number.isFinite(v)) {
         row[key] = v
@@ -256,6 +438,12 @@ export class PythonBridgeIndicator extends IndicatorBase {
       if (row) byTime.set(this.barTimes[i], row)
     }
     return byTime
+  }
+
+  private attachPalette(out: IndicatorOutput): void {
+    if (this.palette?.length) {
+      out.palette = this.palette
+    }
   }
 
   calculate(data: DataSeries, _config: IndicatorConfig): IndicatorOutput {
@@ -287,6 +475,8 @@ export class PythonBridgeIndicator extends IndicatorBase {
         }
         if (hits > 0) path = 'time'
       }
+
+      this.attachPalette(out)
 
       const primaryLen = this.series[this.primaryPlotKey()]?.length ?? 0
       this.lastDiag = {
@@ -321,16 +511,21 @@ export class PythonBridgeIndicator extends IndicatorBase {
     if (!this.endsAligned(data) || from <= 0 || from >= data.length) {
       return this.calculate(data, config)
     }
+    const series = Array.isArray(prev.series)
+      ? prev.series.slice()
+      : new Array(data.length).fill(null)
+    if (series.length !== data.length) {
+      series.length = 0
+      for (let i = 0; i < data.length; i++) series.push(null)
+    }
     const out: IndicatorOutput = {
       values: prev.values ?? new IndicatorValueMap(),
-      series: Array.isArray(prev.series) ? prev.series.slice() : new Array(data.length).fill(null)
-    }
-    if (out.series.length !== data.length) {
-      out.series = new Array(data.length).fill(null)
+      series
     }
     for (let i = from; i < data.length; i++) {
       this.writePoint(out, data, i, this.rowAtIndex(i))
     }
+    this.attachPalette(out)
     this.lastDiag = {
       dataLen: data.length,
       valuesLen: this.series[this.primaryPlotKey()]?.length ?? 0,
@@ -363,6 +558,9 @@ export function bridgeFromCache(cached: CachedSeries): PythonBridgeIndicator {
   const fills = parseFills(cached.meta)
   const style = parseStyle(cached.meta, plots.length)
   const { inputs, defaults } = parseInputs(cached.meta)
+  const levels = parseLevels(cached.meta)
+  const levelLooks = parseLevelLooks(cached.meta)
+  const scale = parseScale(cached.meta)
 
   const plugin = createBridgeIndicator({
     scriptId: cached.scriptId,
@@ -375,10 +573,14 @@ export function bridgeFromCache(cached: CachedSeries): PythonBridgeIndicator {
     lineWidths: style.lineWidths,
     inputs,
     defaultConfig: defaults,
+    levels,
+    levelLooks,
+    scale,
+    palette: cached.palette,
     symbol: cached.symbol,
     timeframe: cached.timeframe
   })
-  plugin.setSeries(cached.barTimes, cached.series)
+  plugin.setSeries(cached.barTimes, cached.series, cached.palette)
   return plugin
 }
 

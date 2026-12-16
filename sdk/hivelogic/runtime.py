@@ -20,14 +20,21 @@ class CalculateResult:
     meta: dict[str, Any]
     series: dict[str, list[Any]]
     diagnostics: Diagnostics | None = None
+    palette: list[str] | None = None
+    drawings: list[Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "requestId": self.request_id,
             "meta": self.meta,
             "series": self.series,
             "diagnostics": self.diagnostics.to_dict() if self.diagnostics else None,
         }
+        if self.palette is not None:
+            payload["palette"] = self.palette
+        if self.drawings is not None:
+            payload["drawings"] = self.drawings
+        return payload
 
 
 _modules: dict[str, ModuleType] = {}
@@ -179,14 +186,19 @@ def run_read_meta(
     }
 
 
-def _normalize_series(result: Any, script_path: str) -> tuple[dict[str, list[Any]] | None, Diagnostics | None]:
-    if not isinstance(result, dict):
-        return None, Diagnostics(
-            message="calculate/update must return a dict of series",
-            file=script_path,
-        )
+def _is_envelope(result: dict[str, Any]) -> bool:
+    """True when calculate used the optional series/palette/drawings envelope."""
+    series = result.get("series")
+    if isinstance(series, dict):
+        return True
+    return "palette" in result or "drawings" in result
+
+
+def _coerce_series_map(
+    raw: dict[str, Any], script_path: str
+) -> tuple[dict[str, list[Any]] | None, Diagnostics | None]:
     series: dict[str, list[Any]] = {}
-    for key, values in result.items():
+    for key, values in raw.items():
         if values is None:
             series[str(key)] = []
         elif isinstance(values, list):
@@ -200,6 +212,65 @@ def _normalize_series(result: Any, script_path: str) -> tuple[dict[str, list[Any
                     file=script_path,
                 )
     return series, None
+
+
+def _normalize_result(
+    result: Any, script_path: str
+) -> tuple[
+    dict[str, list[Any]] | None,
+    list[str] | None,
+    list[Any] | None,
+    Diagnostics | None,
+]:
+    """
+    Accept legacy ``{plotKey: [...]}`` or envelope
+    ``{series: {...}, palette?: [...], drawings?: [...]}``.
+    """
+    if not isinstance(result, dict):
+        return None, None, None, Diagnostics(
+            message="calculate/update must return a dict of series",
+            file=script_path,
+        )
+
+    palette: list[str] | None = None
+    drawings: list[Any] | None = None
+    if _is_envelope(result):
+        raw_series = result.get("series")
+        if raw_series is None:
+            raw_series = {}
+        if not isinstance(raw_series, dict):
+            return None, None, None, Diagnostics(
+                message="envelope 'series' must be a dict of sequences",
+                file=script_path,
+            )
+        series, diag = _coerce_series_map(raw_series, script_path)
+        if diag is not None or series is None:
+            return None, None, None, diag
+
+        raw_palette = result.get("palette")
+        if raw_palette is not None:
+            if not isinstance(raw_palette, list) or not all(
+                isinstance(c, str) for c in raw_palette
+            ):
+                return None, None, None, Diagnostics(
+                    message="envelope 'palette' must be a list of strings",
+                    file=script_path,
+                )
+            palette = list(raw_palette)
+
+        raw_drawings = result.get("drawings")
+        if raw_drawings is not None:
+            if not isinstance(raw_drawings, list):
+                return None, None, None, Diagnostics(
+                    message="envelope 'drawings' must be a list",
+                    file=script_path,
+                )
+            drawings = list(raw_drawings)
+
+        return series, palette, drawings, None
+
+    series, diag = _coerce_series_map(result, script_path)
+    return series, None, None, diag
 
 
 def run_calculate(
@@ -275,7 +346,7 @@ def run_calculate(
             diagnostics=_diagnostics_from_exc(exc, script_path),
         )
 
-    series, diag = _normalize_series(result, script_path)
+    series, palette, drawings, diag = _normalize_result(result, script_path)
     if diag is not None or series is None:
         return CalculateResult(
             request_id=request_id,
@@ -298,4 +369,10 @@ def run_calculate(
             diagnostics=shape_diag,
         )
 
-    return CalculateResult(request_id=request_id, meta=meta, series=series)
+    return CalculateResult(
+        request_id=request_id,
+        meta=meta,
+        series=series,
+        palette=palette,
+        drawings=drawings,
+    )

@@ -14,6 +14,18 @@ class IndicatorProtocol(Protocol):
       META: dict
       calculate(bars, inputs) -> dict[str, list]
       update(bars, inputs, prev, from_index) -> dict  # optional
+
+    Return shapes (both legal):
+      Legacy:  {plotKey: [float|None, ...], ...}
+      Envelope: {
+        "series": {plotKey: [...], auxKey: [...]},
+        "palette": ["#rrggbb", ...],   # optional
+        "drawings": [...],             # optional; I5+
+      }
+
+    Optional third argument ``context`` (I6+):
+      calculate(bars, inputs, context) where context may include
+      symbol / timeframe / timezone. Runtime keeps two-arg calculate working.
     """
 
     META: dict[str, Any]

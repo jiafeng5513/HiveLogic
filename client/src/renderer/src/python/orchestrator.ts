@@ -237,7 +237,7 @@ function inputsFingerprint(inputs: Record<string, unknown>): string {
  * `getIndicatorSetup()` also returns layout `unrestoredIndicators` ghosts — do not remove/count those.
  */
 function listLiveInstances(chart: Chart, pluginId: string): string[] {
-  const anyChart = chart as Chart & {
+  const anyChart = chart as unknown as {
     indicatorEngine?: {
       getActiveIndicators?: () => Array<{ id: string; instanceId: string }>
     }
@@ -270,7 +270,7 @@ function listLiveInstances(chart: Chart, pluginId: string): string[] {
 
 /** Drop layout ghosts for this plugin so setup/autosave stop resurrecting empty duplicates. */
 function dropUnrestoredGhosts(chart: Chart, pluginId: string): void {
-  const anyChart = chart as Chart & {
+  const anyChart = chart as unknown as {
     unrestoredIndicators?: Array<{ id?: string; instanceId?: string }>
   }
   const list = anyChart.unrestoredIndicators
@@ -299,9 +299,54 @@ function paintInstance(
   }
 }
 
+/** Constant META.levels plus numeric values of META.levelsFrom input keys. */
+function resolveInstanceLevels(
+  meta: Record<string, unknown>,
+  params: Record<string, unknown>
+): number[] | null {
+  const levels: number[] = []
+  if (Array.isArray(meta.levels)) {
+    for (const value of meta.levels) {
+      if (typeof value === 'number' && Number.isFinite(value)) levels.push(value)
+    }
+  }
+  const fromKeys = Array.isArray(meta.levelsFrom) ? meta.levelsFrom : []
+  for (const key of fromKeys) {
+    if (typeof key !== 'string' || !key) continue
+    const raw = params[key]
+    const num = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN
+    if (Number.isFinite(num)) levels.push(num)
+  }
+  return levels.length ? levels : null
+}
+
+function applyLevelsFrom(
+  chart: Chart,
+  instanceId: string,
+  meta: Record<string, unknown>,
+  params: Record<string, unknown>
+): void {
+  const levels = resolveInstanceLevels(meta, params)
+  if (!levels) return
+  // Chart.indicatorEngine is private in TC typings; reach it via unknown.
+  const anyChart = chart as unknown as {
+    indicatorEngine?: { setLevels?: (id: string, levels: readonly number[] | null) => boolean }
+    setLevels?: (id: string, levels: readonly number[] | null) => boolean
+  }
+  try {
+    if (typeof anyChart.setLevels === 'function') {
+      anyChart.setLevels(instanceId, levels)
+      return
+    }
+    anyChart.indicatorEngine?.setLevels?.(instanceId, levels)
+  } catch {
+    // ignore — older TC builds without setLevels
+  }
+}
+
 /** Bars the engine actually feeds into calculate. */
 function engineBars(chart: Chart): OHLCBar[] {
-  const anyChart = chart as Chart & { indicatorBars?: () => OHLCBar[] }
+  const anyChart = chart as unknown as { indicatorBars?: () => OHLCBar[] }
   try {
     if (typeof anyChart.indicatorBars === 'function') {
       const bars = anyChart.indicatorBars()
@@ -332,7 +377,7 @@ async function ensureLookbackBars(
   if (needed <= 0) return { length: have0, shortfall: null, pages: 0 }
 
   const target = needed + LOOKBACK_VISIBLE_BUFFER
-  const anyChart = chart as Chart & {
+  const anyChart = chart as unknown as {
     loadMoreHistory?: () => Promise<number>
     hasMoreHistory?: () => boolean
     isLoadingHistory?: () => boolean
@@ -374,7 +419,7 @@ async function ensureLookbackBars(
 /** Ask the engine to recompute with the bars it uses for indicators (not a one-off getData snapshot). */
 function forceRecalculate(chart: Chart): void {
   const bars = engineBars(chart)
-  const anyChart = chart as Chart & {
+  const anyChart = chart as unknown as {
     indicatorEngine?: { recalculateAll?: (data: OHLCBar[]) => void }
   }
   try {
@@ -496,6 +541,17 @@ function applyToChart(
 
   forceRecalculate(chart)
   paintInstance(chart, instanceId, style)
+  try {
+    const params = sanitizeInputs(
+      chart.getIndicatorConfig(instanceId)?.params as Record<string, unknown>
+    )
+    applyLevelsFrom(chart, instanceId, cached.meta, {
+      ...plugin.descriptor.defaultConfig,
+      ...params
+    })
+  } catch {
+    // ignore
+  }
   // TC caps chip numbers at 3 — rewrite legend name with the full input list.
   try {
     const root = (chart as unknown as { container?: HTMLElement }).container
@@ -774,6 +830,7 @@ async function recalculateOnePythonIndicator(
       timeframe,
       barTimes: data.map((b) => b.time),
       series: result.series,
+      ...(Array.isArray(result.palette) ? { palette: result.palette.filter((c) => typeof c === 'string') } : {}),
       meta: result.meta,
       updatedAt: Date.now()
     }

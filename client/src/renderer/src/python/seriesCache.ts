@@ -5,6 +5,8 @@ export type CachedSeries = {
   timeframe: string
   barTimes: number[]
   series: Record<string, Array<number | null>>
+  /** Envelope palette (string colours indexed by paletteBy series). */
+  palette?: string[]
   meta: Record<string, unknown>
   updatedAt: number
 }

@@ -32,6 +32,18 @@ def calculate(bars, inputs):
     return {"sma": sma(closes, int(inputs.get("length", 20)))}
 ```
 
+返回值两种都合法：旧式 `{plotKey: [...]}`，或信封：
+
+```python
+return {
+    "series": {"hist": [...], "hist_color": [...]},  # 均与 bars 等长；辅助序列可不进 plots
+    "palette": ["#26a69a", "#ef5350"],               # 可选；paletteBy 下标
+    "drawings": [],                                  # 可选；I5+ 绘图对象
+}
+```
+
+`META.plots[]` 可选字段与 TradeCanvas 对齐：`kind`（默认 `line`）/ `shape` / `position` / `paletteBy` / `colorBy` / `width` / `opacity` / `lineStyle`。副图可设 `levels`、`levelsFrom`、`scale.zero`。输入 `kind` 接受 META 别名（`float`/`bool`/`string`/`enum`）与图表名（`number`/`boolean`/`text`/`choice`/`color`）。
+
 基础件：`sma` · `ema` · `rma` · `stdev` · `highest` · `lowest` · `true_range` · `change`。
 
 ## 进程与探测

@@ -38,3 +38,17 @@ def test_series_shape():
     diag = validate_series_shape({"sma": [1, 2]}, bar_count=3, meta=meta)
     assert diag is not None
     assert validate_series_shape({"sma": [1, 2, 3]}, bar_count=3, meta=meta) is None
+
+
+def test_plot_kind_and_input_aliases():
+    assert (
+        validate_meta(
+            {
+                "id": "x",
+                "inputs": {"n": {"default": 1, "kind": "number"}},
+                "plots": [{"key": "a", "kind": "histogram", "paletteBy": "c"}],
+            }
+        )
+        is None
+    )
+    assert validate_meta({"id": "x", "plots": [{"key": "a", "kind": "nope"}]}) is not None
