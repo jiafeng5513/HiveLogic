@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from 'electron'
+import { app } from 'electron'
 import { spawn, type ChildProcess } from 'child_process'
 import { existsSync } from 'fs'
 import { is } from '@electron-toolkit/utils'
@@ -10,7 +10,7 @@ import {
   type PythonRuntimeStatus,
   type PythonSdkProgressPayload
 } from '../shared/ipc'
-import { broadcastAppLog, feedLineBuffer } from './logBridge'
+import { broadcastAppLog, broadcastToRenderers, feedLineBuffer } from './logBridge'
 import {
   addExistingInterpreter,
   buildInterpreterEntries,
@@ -111,20 +111,11 @@ function emptyEnvInfo(): PythonEnvInfo {
 }
 
 function broadcast(): void {
-  const payload = getStatus()
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) {
-      win.webContents.send(IPC.pythonStatusEvent, payload)
-    }
-  }
+  broadcastToRenderers(IPC.pythonStatusEvent, getStatus())
 }
 
 function broadcastSdkProgress(payload: PythonSdkProgressPayload): void {
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) {
-      win.webContents.send(IPC.pythonSdkProgress, payload)
-    }
-  }
+  broadcastToRenderers(IPC.pythonSdkProgress, payload)
 }
 
 function setState(patch: Partial<RuntimeState>): void {

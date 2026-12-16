@@ -396,7 +396,13 @@ function startWatchingIndicators(workspacePath: string, win: BrowserWindow | nul
       if (Date.now() < until) return
       const target = win && !win.isDestroyed() ? win : BrowserWindow.getAllWindows()[0]
       if (!target || target.isDestroyed()) return
-      target.webContents.send(IPC.indicatorFileChanged, { path: full, event: String(_event) })
+      try {
+        const { webContents } = target
+        if (!webContents || webContents.isDestroyed()) return
+        webContents.send(IPC.indicatorFileChanged, { path: full, event: String(_event) })
+      } catch {
+        /* destroyed race */
+      }
     })
   } catch (error) {
     broadcastAppLog('main', `watch indicators failed: ${String(error)}`, 'error')

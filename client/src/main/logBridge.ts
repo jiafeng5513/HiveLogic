@@ -1,6 +1,20 @@
 import { BrowserWindow } from 'electron'
 import { IPC, type AppLogPayload, type LogLevel, type LogSource } from '../shared/ipc'
 
+/** Safe IPC fan-out: skip destroyed windows / webContents; never throw. */
+export function broadcastToRenderers(channel: string, payload: unknown): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    try {
+      if (win.isDestroyed()) continue
+      const { webContents } = win
+      if (!webContents || webContents.isDestroyed()) continue
+      webContents.send(channel, payload)
+    } catch {
+      /* window/webContents raced to destroy between checks and send */
+    }
+  }
+}
+
 /** Push a structured log line to all renderer windows (and keep terminal mirror). */
 export function broadcastAppLog(
   source: LogSource,
@@ -11,11 +25,7 @@ export function broadcastAppLog(
   if (!text) return
 
   const payload: AppLogPayload = { source, level, message: text }
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) {
-      win.webContents.send(IPC.appLogEvent, payload)
-    }
-  }
+  broadcastToRenderers(IPC.appLogEvent, payload)
 
   const line = `[${source}] ${text}`
   if (level === 'error') console.error(line)
