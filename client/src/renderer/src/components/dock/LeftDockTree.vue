@@ -2,6 +2,10 @@
 import { Splitpanes, Pane } from 'splitpanes'
 import LeftDockLeafView from './LeftDockLeaf.vue'
 import { leftDockStore, type LeftDockNode } from '../../stores/leftDock'
+import {
+  paneSizesFromSplitpanesEvent,
+  type SplitpanesResizePayload
+} from '../../utils/splitpanesEvent'
 
 defineOptions({ name: 'LeftDockTree' })
 
@@ -9,12 +13,11 @@ const props = defineProps<{
   node: LeftDockNode
 }>()
 
-function onResized(panes: { size: number }[]): void {
+function onResized(payload: SplitpanesResizePayload): void {
   if (props.node.type !== 'split') return
-  leftDockStore.setSplitSizes(
-    props.node.id,
-    panes.map((p) => p.size)
-  )
+  const sizes = paneSizesFromSplitpanesEvent(payload)
+  if (!sizes.length) return
+  leftDockStore.setSplitSizes(props.node.id, sizes)
 }
 </script>
 

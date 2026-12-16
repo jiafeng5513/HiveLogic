@@ -25,6 +25,10 @@ import { workspaceStore } from '../../stores/workspace'
 import { layoutStore } from '../../stores/layout'
 import { useWindowChrome } from '../../composables/useWindowChrome'
 import { schedulePythonRecalculate } from '../../python/orchestrator'
+import {
+  paneSizesFromSplitpanesEvent,
+  type SplitpanesResizePayload
+} from '../../utils/splitpanesEvent'
 
 const props = withDefaults(
   defineProps<{
@@ -158,11 +162,11 @@ function onTreeOpenFile(path: string): void {
   }
 }
 
-function onFileTreeSplit(panes: { size: number }[]): void {
-  if (!props.leaf.fileTreeOpen || panes.length < 2) return
-  if (panes[1]?.size != null) {
-    ideDockStore.setLeafFileTree(props.leaf.id, true, panes[1].size)
-  }
+function onFileTreeSplit(payload: SplitpanesResizePayload): void {
+  if (!props.leaf.fileTreeOpen) return
+  const sizes = paneSizesFromSplitpanesEvent(payload)
+  if (sizes.length < 2 || sizes[1] == null) return
+  ideDockStore.setLeafFileTree(props.leaf.id, true, sizes[1])
 }
 
 function onTabDragStart(ev: DragEvent, tab: DockTab): void {

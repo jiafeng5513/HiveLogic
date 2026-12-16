@@ -2,6 +2,10 @@
 import { Splitpanes, Pane } from 'splitpanes'
 import DockLeafView from './DockLeaf.vue'
 import { ideDockStore, type DockNode } from '../../stores/ideDock'
+import {
+  paneSizesFromSplitpanesEvent,
+  type SplitpanesResizePayload
+} from '../../utils/splitpanesEvent'
 
 defineOptions({ name: 'DockTree' })
 
@@ -11,12 +15,11 @@ const props = defineProps<{
   chromeHostLeafId?: string | null
 }>()
 
-function onResized(panes: { size: number }[]): void {
+function onResized(payload: SplitpanesResizePayload): void {
   if (props.node.type !== 'split') return
-  ideDockStore.setSplitSizes(
-    props.node.id,
-    panes.map((p) => p.size)
-  )
+  const sizes = paneSizesFromSplitpanesEvent(payload)
+  if (!sizes.length) return
+  ideDockStore.setSplitSizes(props.node.id, sizes)
 }
 </script>
 

@@ -15,6 +15,10 @@ import WindowControls from './WindowControls.vue'
 import { layoutStore } from '../stores/layout'
 import { tabsStore } from '../stores/tabs'
 import { useWindowChrome } from '../composables/useWindowChrome'
+import {
+  paneSizesFromSplitpanesEvent,
+  type SplitpanesResizePayload
+} from '../utils/splitpanesEvent'
 
 const { chrome } = useWindowChrome()
 
@@ -35,14 +39,15 @@ const showCenterControls = computed(
   () => !chrome.usesNativeControls && !layoutStore.state.rightOpen
 )
 
-function onMidResize(panes: { size: number }[]): void {
-  if (!panes?.length) return
+function onMidResize(payload: SplitpanesResizePayload): void {
+  const sizes = paneSizesFromSplitpanesEvent(payload)
+  if (!sizes.length) return
   const patch: { leftSize?: number; rightSize?: number } = {}
   if (layoutStore.state.leftOpen) {
-    patch.leftSize = panes[0]?.size
+    patch.leftSize = sizes[0]
   }
   if (layoutStore.state.rightOpen) {
-    patch.rightSize = panes[panes.length - 1]?.size
+    patch.rightSize = sizes[sizes.length - 1]
   }
   layoutStore.setPaneSizes(patch)
 }
