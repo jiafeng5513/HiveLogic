@@ -44,7 +44,7 @@ return {
 
 `META.plots[]` 可选字段与 TradeCanvas 对齐：`kind`（默认 `line`）/ `shape` / `position` / `paletteBy` / `colorBy` / `width` / `opacity` / `lineStyle`。副图可设 `levels`、`levelsFrom`、`scale.zero`。输入 `kind` 接受 META 别名（`float`/`bool`/`string`/`enum`）与图表名（`number`/`boolean`/`text`/`choice`/`color`）。
 
-基础件：`sma` · `ema` · `rma` · `stdev` · `highest` · `lowest` · `true_range` · `change`。
+基础件：`sma` · `ema` · `rma`（`seed="sma"|"zero"`）· `stdev` · `highest` · `lowest` · `true_range` · `change` · `atr` · `linreg` · `cross` / `crossover` / `crossunder` · `pivothigh` / `pivotlow` · `hl2` / `hlc3` / `ohlc4`。
 
 ## 进程与探测
 

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Literal
 
 from hivelogic.ta._util import as_float_list, empty_like
+
+RmaSeed = Literal["sma", "zero"]
 
 
 def sma(values: Sequence[float | int | None], period: int) -> list[float | None]:
@@ -86,15 +89,44 @@ def ema(values: Sequence[float | int | None], period: int) -> list[float | None]
     return out
 
 
-def rma(values: Sequence[float | int | None], period: int) -> list[float | None]:
+def rma(
+    values: Sequence[float | int | None],
+    period: int,
+    *,
+    seed: RmaSeed = "sma",
+) -> list[float | None]:
     """
-    Wilder RMA (used by RSI/ATR). Seed = SMA of first `period` values; then
-    prev = (prev * (period - 1) + x) / period.
+    Wilder RMA (used by RSI/ATR/ADX).
+
+    ``seed="sma"`` (default): seed = SMA of the first ``period`` finite values,
+    then ``prev = (prev * (period - 1) + x) / period``. Matches TradingView
+    ``ta.rma`` / Vegas — do not change the default.
+
+    ``seed="zero"``: start from 0 and use the sum-form Wilder step
+    ``prev = prev - prev/period + x`` (ADX / DI scripts that diverge from
+    SMA-seeded ``ta.rma``).
     """
+    if seed not in ("sma", "zero"):
+        raise ValueError(f"rma seed must be 'sma' or 'zero', got {seed!r}")
+
     xs = as_float_list(values)
     n = len(xs)
     out = empty_like(n)
     if n == 0 or period < 1:
+        return out
+
+    if seed == "zero":
+        prev = 0.0
+        started = False
+        for i, x in enumerate(xs):
+            if x is None:
+                out[i] = None
+                continue
+            prev = prev - prev / period + float(x)
+            out[i] = prev
+            started = True
+        if not started:
+            return out
         return out
 
     seed_vals: list[float] = []

@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from math import sqrt
 
 from hivelogic.ta._util import as_float_list, empty_like
+from hivelogic.ta.moving_averages import rma
 
 
 def stdev(values: Sequence[float | int | None], period: int) -> list[float | None]:
@@ -57,3 +58,13 @@ def true_range(
         if c is not None:
             prev_close = c
     return out
+
+
+def atr(
+    high: Sequence[float | int | None],
+    low: Sequence[float | int | None],
+    close: Sequence[float | int | None],
+    period: int,
+) -> list[float | None]:
+    """Average True Range: ``rma(true_range(...), period)`` with SMA seed (``ta.atr``)."""
+    return rma(true_range(high, low, close), period, seed="sma")
