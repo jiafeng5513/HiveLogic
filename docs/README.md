@@ -1,5 +1,7 @@
 # HiveLogic 文档
 
+**迷茫时先读[《产品理念 · 为什么要做这件事》](./strategy/产品理念.md)。** 决定是否扩展功能时看[功能边界](./strategy/1-功能边界.md)，安排下一步看[未完成清单](./implementation/05-未完成清单.md)。
+
 文档按职责分成两套目录，避免早期调研与当前落地计划混在一起。
 
 | 目录 | 职责 |
@@ -9,12 +11,12 @@
 
 ## 战略（strategy）
 
-按编号阅读。`0`–`4` 多为重启前调研与边界材料；`5` 起为重启后战略续写（以现网 Electron + TradeCanvas + Python 为准）。
+当前方向以产品理念和功能边界为准。早期调研保留当时背景。
 
 | 文档 | 说明 |
 | --- | --- |
 | [0-个人交易系统整理大纲.md](./strategy/0-个人交易系统整理大纲.md) | 早期整理骨架 |
-| [1-功能边界.md](./strategy/1-功能边界.md) | 功能边界（待补） |
+| [1-功能边界.md](./strategy/1-功能边界.md) | 研究流程、个人算法库与本期范围 |
 | [2-现有功能盘点.md](./strategy/2-现有功能盘点.md) | 重启前仓库功能盘点 |
 | [3-参考项目-大纲.md](./strategy/3-参考项目-大纲.md) | 参考项目对照总览（含 2026-12-14 Agent 向补记） |
 | [3-参考项目-*.md](./strategy/) | 各参考项目专文（含 [OpenBB](./strategy/3-参考项目-OpenBB.md)、[DeepSeek Harness](./strategy/3-参考项目-DeepSeekHarness.md)） |
@@ -36,5 +38,6 @@
 | [07-Python基础设施.md](./implementation/07-Python基础设施.md) | SDK / `ta` / 解释器选择与核心包向导（A/B 已验收） |
 | [08-bugfix.md](./implementation/08-bugfix.md) | 2026-12-14 已确认缺陷（已全部修复） |
 | [09-自定义指标能力对齐.md](./implementation/09-自定义指标能力对齐.md) | **Demo+ 计划**：自定义指标的画法、绘图对象、时段与对照样例 |
+| [10-策略回测.md](./implementation/10-策略回测.md) | 同一规则的图上确认、历史事件与模拟成交 |
 
 新文档：调研/边界进 `strategy/`；正在落地的共识、进度与子系统计划进 `implementation/`。交叉引用用相对路径。
