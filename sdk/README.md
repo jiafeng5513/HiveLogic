@@ -77,3 +77,27 @@ python -m hivelogic.doctor
 pip install -e ".[dev]"
 pytest
 ```
+
+## S0.1 · 独立验证个人算法
+
+在 sdk 安装开发环境后，进入仓库的 workspace 目录，用同一个解释器运行以下代码。示例使用从 UTC 纪元开始的四根人工小时线，as_of_ms 为观察截止时间，等于最后一根的收盘边界。
+
+```python
+from hivelogic import Bars
+from library.patterns import breakout_details
+
+hour = 3_600_000
+rows = [
+    dict(time=i * hour, open=c, high=c+1, low=c-1, close=c, volume=100)
+    for i, c in enumerate([98, 99, 97, 102])
+]
+bars = Bars(rows, exchange="binance", product="spot", symbol="BTCUSDT",
+            timeframe="1h", as_of_ms=4 * hour)
+details = breakout_details(bars)
+assert list(details.signal) == [None, None, None, True]
+assert details.resistance[-1] == 100
+```
+
+此阶段仅针对已收盘的连续现货 15m、1h 数据，实现切片、位移、浮点列大于比较、highest 与静态 Result。to_numpy() 返回独立的掩码数组。负位移仅用于事后标签。尚未接入桌面运行时、策略上下文或 Pandas 导出。
+
+在 sdk 目录执行 `python -m pytest -q`。如已安装 Pyright，用 `pyright -p tests/typing --pythonpath .venv/bin/python` 检查跨文件推断及预期的类型错误。

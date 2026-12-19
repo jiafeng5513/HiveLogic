@@ -1,0 +1,6 @@
+{
+  "include": ["breakout_types.py", "../../hivelogic/bars.py", "../../hivelogic/series.py", "../../hivelogic/ta/rolling.py", "../../../workspace/library"],
+  "extraPaths": ["../..", "../../../workspace"],
+  "pythonVersion": "3.11",
+  "reportUnnecessaryTypeIgnoreComment": "error"
+}

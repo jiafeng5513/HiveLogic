@@ -3,11 +3,23 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import overload
+
+from hivelogic.series import FloatSeries
 
 from hivelogic.ta._util import as_float_list, empty_like
 
 
-def highest(values: Sequence[float | int | None], period: int) -> list[float | None]:
+@overload
+def highest(values: FloatSeries, period: int) -> FloatSeries: ...
+@overload
+def highest(values: Sequence[float | int | None], period: int) -> list[float | None]: ...
+
+
+def highest(values: FloatSeries | Sequence[float | int | None], period: int) -> FloatSeries | list[float | None]:
+    if isinstance(values, FloatSeries):
+        return FloatSeries(highest(list(values), period), axis=values.axis)
+
     xs = as_float_list(values)
     n = len(xs)
     out = empty_like(n)
