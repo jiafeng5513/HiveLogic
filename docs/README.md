@@ -39,5 +39,7 @@
 | [08-bugfix.md](./implementation/08-bugfix.md) | 2026-12-14 已确认缺陷（已全部修复） |
 | [09-自定义指标能力对齐.md](./implementation/09-自定义指标能力对齐.md) | **Demo+ 计划**：自定义指标的画法、绘图对象、时段与对照样例 |
 | [10-策略回测.md](./implementation/10-策略回测.md) | 同一规则的图上确认、历史事件与模拟成交 |
+| [11-策略脚本调查](./implementation/11-策略脚本调查.md) | 八份社区策略的能力需求 |
+| [12-Python 个人算法库与策略基础架构设计](./implementation/12-Python个人算法库与策略基础架构设计.md) | 公共算法、时间约束、执行和复现 |
 
 新文档：调研/边界进 `strategy/`；正在落地的共识、进度与子系统计划进 `implementation/`。交叉引用用相对路径。
