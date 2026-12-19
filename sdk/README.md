@@ -101,3 +101,36 @@ assert details.resistance[-1] == 100
 此阶段仅针对已收盘的连续现货 15m、1h 数据，实现切片、位移、浮点列大于比较、highest 与静态 Result。to_numpy() 返回独立的掩码数组。负位移仅用于事后标签。尚未接入桌面运行时、策略上下文或 Pandas 导出。
 
 在 sdk 目录执行 `python -m pytest -q`。如已安装 Pyright，用 `pyright -p tests/typing --pythonpath .venv/bin/python` 检查跨文件推断及预期的类型错误。
+
+## S0.2 · 收盘决策与下一根开盘成交
+
+在 workspace 目录用安装了当前 SDK 的解释器运行以下人工样本。无需 Electron 或交易所连接。
+
+```python
+from decimal import Decimal
+from hivelogic import Bars
+from hivelogic.backtest import run
+from strategies import breakout
+
+hour = 3_600_000
+closes = [98, 99, 97, 100, 102, 104, 98, 100] + [100] * 11 + [110]
+rows = []
+for i, close in enumerate(closes):
+    opening = {5: 100, 7: 110}.get(i, close)
+    rows.append(dict(time=i * hour, open=opening, high=max(opening, close) + 1,
+                     low=min(opening, close) - 1, close=close, volume=100))
+
+bars = Bars(rows, exchange="binance", product="spot", symbol="BTCUSDT",
+            timeframe="1h", as_of_ms=20 * hour)
+result = run(bars, breakout, warmup=3, initial_cash=1001, fee_rate=0.001)
+for step in result.steps:
+    if step.intent or step.fill:
+        print(step.time // hour + 1, step.status, step.intent, step.fill)
+assert result.final_equity == Decimal("1098.90")
+```
+
+第 5 根收盘请求买入，第 6 根以 100 买入 10 单位，扣费 1。同根收盘再触发时记录 already_long。第 7 根收盘请求卖出，第 8 根按 110 卖出，扣费 1.1。第 20 根新意图记为 no_next_open。每个 step 的 fill 来自上一根决策，intent 来自本根收盘。time 是开盘标签，available_time 是本根收盘时间，两者均为 UTC 毫秒。
+
+- 策略提供同步 on_bar(ctx)，返回 ctx.enter_long、ctx.exit_long 创建的意图或 None。传入无状态模块或为每次运行新建的策略实例。账户金额与数量使用 Decimal，行情价格为 float。手续费与滑点按比例传入，买入加滑点，卖出减滑点。全仓现货允许小数数量，未模拟交易所精度、部分成交或盘口。末端持仓按收盘估值，不强平。
+- warmup 根仅作为历史供计算，不触发回调。ctx.compute(fn, ...) 等价于 fn(ctx.bars, ...)，并检查输出轴。cache=True 仅对纯函数和标量参数启用单次回调内复用。默认逐根重算，适用于小样本对账，长历史优化后置。
+- 用 hivelogic.backtest.check_prefixes(bars, fn) 比较全量与每个可见前缀，发现历史回写即报错。此检查仅覆盖给定样本。进程内运行可信脚本，不隔离外部数据访问或用户模块全局状态。

@@ -5,9 +5,12 @@ from typing import assert_type
 from library.patterns import Breakout, breakout_details, valid_breakout
 
 from hivelogic import Bars, BoolSeries, FloatSeries
+from hivelogic.backtest import Context
 
 
-def check(bars: Bars) -> None:
+def check(bars: Bars, ctx: Context) -> None:
+    assert_type(ctx.compute(breakout_details, period=3), Breakout)
+    assert_type(ctx.compute(valid_breakout), BoolSeries)
     result = breakout_details(bars)
     assert_type(result, Breakout)
     assert_type(result.signal, BoolSeries)
