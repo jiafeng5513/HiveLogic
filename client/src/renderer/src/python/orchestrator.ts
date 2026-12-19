@@ -6,11 +6,20 @@ import { chartHosts } from '../stores/chartHosts'
 import { bridgeFromCache, type PythonBridgeIndicator } from './bridgeIndicator'
 import { patchPythonLegendLabels } from './legendLabel'
 import {
+  clearSeriesCache,
   getSeriesCache,
   normalizeBarTime,
   setSeriesCache,
   type CachedSeries
 } from './seriesCache'
+
+let sourceEpoch = 0
+export function invalidateSources(): void {
+  sourceEpoch++
+  runGeneration++
+  clearSeriesCache()
+  schedulePythonRecalculate('fs-watch', 300)
+}
 
 let requestSeq = 0
 let runGeneration = 0
@@ -738,7 +747,24 @@ async function recalculateOnePythonIndicator(
   }
   if (generation !== runGeneration) return
 
-  const fp = `${barsFingerprint(data)}|${inputsFingerprint(inputs)}|lb=${lookback}`
+  const symbol =
+    widget?.getSymbol?.() || chart.getSymbol?.() || tabsStore.activeChartSymbol.value || 'UNKNOWN'
+  const timeframe = String(
+    widget?.getTimeframe?.() ||
+      (tabsStore.activeTab.value?.kind === 'chart'
+        ? tabsStore.activeTab.value.timeframe
+        : null) ||
+      '1h'
+  )
+  const tab = tabsStore.activeTab.value
+  if (tab?.kind !== 'chart') return
+  const { exchange, product } = tab
+  const identity = JSON.stringify([workspaceStore.workspacePath.value, exchange, product, symbol,
+    timeframe, inputsFingerprint(inputs), lookback, sourceEpoch])
+  const fingerprint = scriptPath.endsWith('breakout.py')
+    ? JSON.stringify(toBars(data))
+    : barsFingerprint(data)
+  const fp = `${fingerprint}|${identity}`
   const prevFp = getBarFingerprint(chart, scriptPath)
   const forceReasons = new Set([
     'symbol-change',
@@ -760,15 +786,6 @@ async function recalculateOnePythonIndicator(
     return
   }
 
-  const symbol =
-    widget?.getSymbol?.() || chart.getSymbol?.() || tabsStore.activeChartSymbol.value || 'UNKNOWN'
-  const timeframe = String(
-    widget?.getTimeframe?.() ||
-      (tabsStore.activeTab.value?.kind === 'chart'
-        ? tabsStore.activeTab.value.timeframe
-        : null) ||
-      '1h'
-  )
   // Exchange timezone when the chart knows it; otherwise UTC (crypto default).
   const anyChart = chart as unknown as {
     getSymbolInfo?: () => { timeZone?: string } | null
@@ -779,8 +796,7 @@ async function recalculateOnePythonIndicator(
   const requestId = nextRequestId()
   const beforeStats = await window.api.pythonGetStats().catch(() => ({ calculateCount: -1 }))
 
-  const scriptIdHint = scriptIdByPath.get(scriptPath) || stemScriptId(scriptPath)
-  const prevCached = getSeriesCache(scriptIdHint, symbol, timeframe)
+  const prevCached = getSeriesCache(chart, scriptPath, identity)
   const tip =
     reason === 'data-update' || reason.startsWith('data-update')
       ? resolveUpdateWindow(data, prevCached)
@@ -795,10 +811,13 @@ async function recalculateOnePythonIndicator(
       forceReload: tip ? false : true,
       fromIndex: tip?.fromIndex,
       prevSeries: tip?.prevSeries,
-      context: { symbol, timeframe, timezone }
+      context: { exchange, product, symbol, timeframe, timezone, asOfMs: Date.now() }
     })
 
+    if (generation !== runGeneration || resolveActiveChart().chart !== chart ||
+        (widget?.getSymbol?.() || symbol) !== symbol || String(widget?.getTimeframe?.() || timeframe) !== timeframe) return
     if (result.diagnostics) {
+      if (scriptPath.endsWith('breakout.py')) unloadPythonIndicator(scriptPath)
       const file = result.diagnostics.file || scriptPath
       const line = result.diagnostics.line ?? null
       const loc = line != null ? `:${line}` : ''
@@ -845,7 +864,7 @@ async function recalculateOnePythonIndicator(
       meta: result.meta,
       updatedAt: Date.now()
     }
-    setSeriesCache(cached)
+    setSeriesCache(chart, identity, cached)
     setBarFingerprint(chart, scriptPath, fp)
     const instanceId = applyToChart(chart, cached, plotKey, historyShortfall)
 

@@ -1,0 +1,205 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import type { Chart } from '@tradecanvas/chart'
+import type { StudyReport, StudyRequest } from '@shared/ipc'
+import { chartHosts } from '../stores/chartHosts'
+import { tabsStore } from '../stores/tabs'
+import { workspaceStore } from '../stores/workspace'
+import { studyRequest } from '../stores/study'
+import { normalizeBarTime } from '../python/seriesCache'
+
+const open = ref(false)
+const busy = ref(false)
+const error = ref('')
+const period = ref(3)
+const filter = ref('all')
+const ledger = ref(false)
+const report = shallowRef<StudyReport>()
+const snapshot = shallowRef<StudyRequest>()
+let target: Chart | undefined
+let markers: string[] = []
+let generation = 0
+let refresh: number | undefined
+let monitor: number | undefined
+let unsubscribe: (() => void) | undefined
+
+const rows = computed(() => (report.value?.events ?? []).filter(e =>
+  filter.value === 'all' || (filter.value === 'negative' && e.forward !== null && e.forward < 0)
+  || (filter.value === 'skipped' && e.fillTime === null)))
+const stamp = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ')
+const number = (v: number | string) => Number(v).toLocaleString('en-US', { maximumSignificantDigits: 9 })
+
+function capture() {
+  const tab = tabsStore.activeTab.value
+  if (tab?.kind !== 'chart') throw new Error('请先打开一张现货图表')
+  const host = chartHosts.get(tab.id)
+  const widget = host?.getActiveWidget?.()
+  const chart = host?.getActiveChart?.() ?? widget?.getChart()
+  if (!chart) throw new Error('等待图表加载后再运行')
+  const symbol = widget?.getSymbol() || chart.getSymbol() || tab.symbol
+  const timeframe = String(widget?.getTimeframe() || tab.timeframe)
+  if (tab.product !== 'spot' || !['15m','1h'].includes(timeframe))
+    throw new Error('请选择现货 15m 或 1h 图表')
+  const asOfMs = Date.now()
+  const interval = timeframe === '1h' ? 3600000 : 900000
+  const bars = chart.getData().slice(-301)
+    .map(b => ({ time: normalizeBarTime(b.time), open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume }))
+    .filter(b => b.time + interval <= asOfMs).slice(-300)
+  const request: StudyRequest = {
+    workspace: workspaceStore.workspacePath.value, symbol, exchange: tab.exchange,
+    product: tab.product, timeframe, period: period.value, asOfMs, bars
+  }
+  return { chart, request }
+}
+
+function invalidate(message = '') {
+  generation++
+  window.clearTimeout(refresh)
+  window.clearInterval(monitor)
+  busy.value = false
+  for (const id of markers) {
+    try { target?.removeSignalMarker(id) } catch { /* closed chart */ }
+  }
+  markers = []
+  target = undefined
+  report.value = undefined
+  snapshot.value = undefined
+  error.value = message
+}
+function close() {
+  invalidate()
+  unsubscribe?.()
+  unsubscribe = undefined
+  open.value = false
+}
+function current() {
+  try {
+    const { chart, request } = capture()
+    const prev = snapshot.value
+    if (chart === target && prev &&
+        JSON.stringify({ ...request, asOfMs: prev.asOfMs }) === JSON.stringify(prev)) return true
+  } catch { /* chart switched or removed */ }
+  invalidate('图表、参数或已收盘行情已改变，请重新运行')
+  return false
+}
+function locate(time: number) {
+  if (current()) target?.goToTime(time)
+}
+async function run() {
+  invalidate()
+  const token = generation
+  try {
+    const { chart, request } = capture()
+    if (!Number.isInteger(period.value) || period.value < 1 || period.value > 100)
+      throw new Error('突破周期应为 1–100 的整数')
+    if (request.bars.length <= period.value) throw new Error('已收盘行情不足，请先补充历史')
+    target = chart
+    snapshot.value = request
+    busy.value = true
+    monitor = window.setInterval(current, 1000)
+    const result = await window.api.pythonStudy(request)
+    if (token !== generation || !current()) return
+    report.value = result
+    for (const e of result.events) {
+      markers.push(chart.addSignalMarker({ time: e.time, price: e.close, direction: 'neutral',
+        color: '#e7ae4b', label: '突破', confidence: 1, source: 'HiveLogic S1' }))
+    }
+    for (const f of result.fills) {
+      const buy = f.side === 'buy'
+      markers.push(chart.addSignalMarker({ time: f.time, price: Number(f.price),
+        direction: buy ? 'long' : 'short', label: buy ? '模拟买入' : '模拟卖出',
+        confidence: 1, source: 'HiveLogic S1' }))
+    }
+  } catch (e) {
+    if (token === generation) invalidate(String(e))
+  } finally {
+    if (token === generation) busy.value = false
+  }
+}
+
+watch(studyRequest, () => {
+  open.value = true
+  ledger.value = false
+  filter.value = 'all'
+  unsubscribe ??= window.api.onIndicatorFileChanged(({ event, path }) => {
+    if (event !== 'source' && !path.endsWith('breakout.py')) return
+    invalidate('源码已更新，正在重新计算…')
+    refresh = window.setTimeout(run, 400)
+  })
+  void run()
+})
+watch(period, () => { if (open.value) invalidate('参数已变更，请重新运行') })
+watch([() => tabsStore.state.activeTabId, workspaceStore.workspacePath], close)
+onBeforeUnmount(close)
+</script>
+
+<template>
+  <section v-if="open" class="study">
+    <header>
+      <strong>突破回放</strong>
+      <span v-if="snapshot">{{ snapshot.exchange }} · {{ snapshot.symbol }} · {{ snapshot.timeframe }}</span>
+      <label>周期 <input v-model.number="period" type="number" min="1" max="100" /></label>
+      <button :disabled="busy" @click="run">{{ busy ? '核对中…' : '重新运行' }}</button>
+      <button class="end" aria-label="关闭回放" @click="close">×</button>
+    </header>
+    <pre v-if="error">{{ error }}</pre>
+    <template v-if="snapshot && report">
+      <div class="caption">
+        UTC · {{ stamp(snapshot.bars[0].time) }} — {{ stamp(snapshot.bars[snapshot.bars.length-1].time) }}
+        · 已收盘 {{ snapshot.bars.length }} 根（含预热 {{ snapshot.period }}） · 版本 {{ report.revision.slice(0,8) }}
+      </div>
+      <nav>
+        <button :class="{ selected: !ledger }" @click="ledger = false">突破 {{ report.events.length }}</button>
+        <button :class="{ selected: ledger }" @click="ledger = true">成交 {{ report.fills.length }}</button>
+        <template v-if="!ledger">
+          <select v-model="filter"><option value="all">全部</option><option value="negative">反例 · 后续下跌</option><option value="skipped">未成交</option></select>
+          涨 {{ report.outcomes.up }} · 平 {{ report.outcomes.flat }} · 跌 {{ report.outcomes.down }} · 不足 {{ report.outcomes.incomplete }}
+        </template>
+        <span v-else>初始 1,001 · 双边各 0.1% · 零滑点 · 期末权益 {{ number(report.equity) }}</span>
+      </nav>
+      <div class="scroll">
+        <table v-if="!ledger">
+          <thead><tr><th>事件开盘 ↗</th><th>收盘确认 ↗</th><th>前高</th><th>收盘</th><th title="确认收盘至第 5 根收盘，不含成本，窗口可能重叠">后 5 根涨跌</th><th>模拟买入</th></tr></thead>
+          <tbody>
+            <tr v-for="e in rows" :key="e.time">
+              <td><button @click="locate(e.time)">{{ stamp(e.time) }}</button></td>
+              <td><button @click="locate(e.time)">{{ stamp(e.available).slice(11) }}</button></td>
+              <td>{{ number(e.threshold) }}</td><td>{{ number(e.close) }}</td>
+              <td>{{ e.forward === null ? '样本不足' : (e.forward*100).toFixed(2)+'%' }}</td>
+              <td><button v-if="e.fillTime !== null" @click="locate(e.fillTime)">{{ stamp(e.fillTime).slice(11) }} ↗</button>
+                <span v-else>{{ e.status === 'already_long' ? '已有持仓' : '无下一根' }}</span></td>
+            </tr>
+          </tbody>
+        </table>
+        <table v-else>
+          <thead><tr><th>成交时间 ↗</th><th>决策来源 ↗</th><th>成交价</th><th>数量</th><th>费用</th><th>剩余现金</th></tr></thead>
+          <tbody><tr v-for="f in report.fills" :key="f.time">
+            <td><button @click="locate(f.time)">{{ stamp(f.time) }} {{ f.side === 'buy' ? '买' : '卖' }}</button></td>
+            <td><button @click="locate(f.signalTime)">{{ f.reason }}</button></td>
+            <td>{{ number(f.price) }}</td><td>{{ number(f.quantity) }}</td><td>{{ number(f.fee) }}</td><td>{{ number(f.cash) }}</td>
+          </tr></tbody>
+        </table>
+        <div v-if="!(ledger ? report.fills.length : rows.length)" class="empty">当前范围没有符合条件的记录</div>
+      </div>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.study { flex: none; display: flex; flex-direction: column; max-height: 36vh; overflow: auto; border-top: 1px solid var(--border); background: var(--bg-panel); color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums }
+header, nav { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 6px 12px }
+header strong { color: var(--text-strong) }
+button, input, select { background: var(--bg-active); border: 1px solid var(--border-soft); border-radius: 4px; padding: 3px 7px; color: inherit; font: inherit }
+input { width: 54px }
+button, select { cursor: pointer }
+button:hover, .selected { color: var(--accent); background: var(--bg-hover) }
+.end { margin-left: auto; font-size: 15px }
+.caption, .empty { padding: 3px 12px; color: var(--text-muted) }
+pre { margin: 0; white-space: pre-wrap; padding: 6px 12px; color: var(--text-strong) }
+.scroll { min-height: 0; overflow: auto }
+table { width: 100%; text-align: right; white-space: nowrap; border-collapse: collapse }
+th, td { padding: 4px 10px; border-bottom: 1px solid var(--border-soft) }
+th { position: sticky; top: 0; background: var(--bg-elevated); color: var(--text-muted); font-weight: normal }
+td button { border: none; padding: 2px; background: none; color: var(--accent) }
+tr:hover { background: var(--bg-hover) }
+</style>

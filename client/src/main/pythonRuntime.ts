@@ -57,7 +57,7 @@ export type PythonCalculateRequest = {
   forceReload?: boolean
   fromIndex?: number
   prevSeries?: Record<string, Array<number | null>>
-  context?: { symbol?: string; timeframe?: string; timezone?: string }
+  context?: { exchange?: string; product?: string; asOfMs?: number; symbol?: string; timeframe?: string; timezone?: string }
 }
 
 export type PythonCalculateResponse = {

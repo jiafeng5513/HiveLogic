@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { Splitpanes, Pane } from 'splitpanes'
 import GlobalMenu from './GlobalMenu.vue'
+import StudyPanel from './StudyPanel.vue'
 import TabBar from './TabBar.vue'
 import PanelToggle from './PanelToggle.vue'
 import LeftSidebar from './LeftSidebar.vue'
@@ -144,6 +145,7 @@ const centerSize = computed(() => {
                 </div>
               </template>
             </div>
+            <StudyPanel />
           </div>
         </Pane>
 

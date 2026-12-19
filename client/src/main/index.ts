@@ -1,3 +1,5 @@
+import { runStudy } from './study'
+import type { StudyRequest } from '../shared/ipc'
 import { app, shell, BrowserWindow, ipcMain, dialog, nativeImage, screen } from 'electron'
 import { join, basename, resolve, dirname } from 'path'
 import {
@@ -370,12 +372,15 @@ function toWorkspaceResult(dir: string): WorkspaceResult {
   return { path: dir, name: basename(dir) }
 }
 
+let studyWatcher: FSWatcher | null = null
 let indicatorWatcher: FSWatcher | null = null
 let watchedIndicatorsDir: string | null = null
 /** Paths we wrote ourselves — ignore fs.watch echo briefly. */
 const selfWriteIgnoreUntil = new Map<string, number>()
 
 function stopWatchingIndicators(): void {
+  studyWatcher?.close()
+  studyWatcher = null
   indicatorWatcher?.close()
   indicatorWatcher = null
   watchedIndicatorsDir = null
@@ -407,6 +412,16 @@ function startWatchingIndicators(workspacePath: string, win: BrowserWindow | nul
   } catch (error) {
     broadcastAppLog('main', `watch indicators failed: ${String(error)}`, 'error')
     stopWatchingIndicators()
+  }
+  try {
+    studyWatcher = watch(workspacePath, { persistent: false, recursive: true }, (_, filename) => {
+      if (!filename || !win || win.isDestroyed() || win.webContents.isDestroyed()) return
+      const rel = String(filename).replaceAll('\\', '/')
+      if (!/^(library|research|strategies)\/.*\.py$/.test(rel) && rel !== 'indicators/breakout.py') return
+      win.webContents.send(IPC.indicatorFileChanged, { path: join(workspacePath, rel), event: 'source' })
+    })
+  } catch (error) {
+    broadcastAppLog('main', `工作区监听失败: ${String(error)}`, 'error')
   }
 }
 
@@ -640,6 +655,11 @@ function registerIpc(): void {
   ipcMain.handle(IPC.pythonStart, async () => startPythonRuntime())
   ipcMain.handle(IPC.pythonStop, async () => stopPythonRuntime())
   ipcMain.handle(IPC.pythonGetStats, async () => pythonGetStats())
+  ipcMain.handle(IPC.pythonStudy, (_event, body: StudyRequest) => {
+    if (!watchedIndicatorsDir || resolve(body.workspace, 'indicators') !== watchedIndicatorsDir)
+      throw new Error('工作区已切换，请重新打开研究')
+    return runStudy(body)
+  })
   ipcMain.handle(IPC.pythonCalculate, async (_event, body: PythonCalculateRequest) =>
     pythonCalculate(body)
   )

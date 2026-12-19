@@ -1,3 +1,4 @@
+import type { StudyRequest, StudyReport } from '../shared/ipc'
 import type { ElectronAPI } from '@electron-toolkit/preload'
 import type {
   IndicatorFile,
@@ -44,6 +45,7 @@ export type HiveLogicApi = {
   pythonStart: () => Promise<PythonStatusPayload>
   pythonStop: () => Promise<PythonStatusPayload>
   pythonGetStats: () => Promise<{ calculateCount: number }>
+  pythonStudy: (body: StudyRequest) => Promise<StudyReport>
   pythonCalculate: (body: PythonCalculateRequest) => Promise<PythonCalculateResponse>
   pythonReadMeta: (body: PythonReadMetaRequest) => Promise<PythonReadMetaResponse>
   pythonProbeEnv: () => Promise<PythonEnvInfo>

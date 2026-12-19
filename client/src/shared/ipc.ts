@@ -18,6 +18,7 @@ export const IPC = {
   pythonGetStatus: 'python:getStatus',
   pythonStart: 'python:start',
   pythonStop: 'python:stop',
+  pythonStudy: 'python:study',
   pythonCalculate: 'python:calculate',
   pythonReadMeta: 'python:readMeta',
   pythonGetStats: 'python:getStats',
@@ -203,7 +204,7 @@ export type PythonCalculateRequest = {
   fromIndex?: number
   prevSeries?: Record<string, Array<number | null>>
   /** Chart symbol / timeframe / exchange timezone for scripts that accept context. */
-  context?: { symbol?: string; timeframe?: string; timezone?: string }
+  context?: { exchange?: string; product?: string; asOfMs?: number; symbol?: string; timeframe?: string; timezone?: string }
 }
 
 export type PythonCalculateResponse = {
@@ -268,4 +269,40 @@ export type WorkspaceTreeNode = {
   path: string
   kind: 'file' | 'dir'
   children?: readonly WorkspaceTreeNode[]
+}
+
+export type StudyRequest = {
+  workspace: string
+  exchange: string
+  product: string
+  symbol: string
+  timeframe: string
+  period: number
+  asOfMs: number
+  bars: PythonOhlcBar[]
+}
+
+export type StudyReport = {
+  revision: string
+  outcomes: { up: number; flat: number; down: number; incomplete: number }
+  equity: string
+  events: Array<{
+    time: number
+    available: number
+    close: number
+    threshold: number
+    forward: number | null
+    fillTime: number | null
+    status: 'queued' | 'already_long' | 'no_next_open'
+  }>
+  fills: Array<{
+    time: number
+    signalTime: number
+    side: 'buy' | 'sell'
+    reason: string
+    quantity: string
+    price: string
+    fee: string
+    cash: string
+  }>
 }

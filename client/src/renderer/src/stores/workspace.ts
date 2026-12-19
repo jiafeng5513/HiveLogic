@@ -13,7 +13,7 @@ import { ideDockStore } from './ideDock'
 import { leftDockStore } from './leftDock'
 import { chartStore } from './chart'
 import { exportGridTracks, hydrateGridTracks } from '../utils/gridTrackResize'
-import { schedulePythonRecalculate } from '../python/orchestrator'
+import { invalidateSources, schedulePythonRecalculate } from '../python/orchestrator'
 import {
   clearMigratedLocalStorageKeys,
   clearWorkspaceUiPersist,
@@ -235,6 +235,10 @@ async function startIndicatorWatch(workspacePath: string): Promise<void> {
     return
   }
   unsubscribeIndicatorWatch = window.api.onIndicatorFileChanged((payload) => {
+    if (payload.event === 'source') {
+      invalidateSources()
+      return
+    }
     const active = state.activeIndicatorPath
     if (!active || normPath(active) !== normPath(payload.path)) return
     layoutStore.appendLog(`[watch] 外部变更 ${payload.path}`)

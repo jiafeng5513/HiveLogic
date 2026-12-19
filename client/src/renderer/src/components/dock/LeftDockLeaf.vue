@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { studyRequest } from '../../stores/study'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ParamsPanel from '../ParamsPanel.vue'
 import {
@@ -336,6 +337,8 @@ onBeforeUnmount(() => {
           @click="selectStrategy(file.path)"
         >
           {{ file.name }}
+          <button v-if="file.name === 'breakout.py'" class="study-btn"
+            title="以当前图表已收盘行情核对事件与成交" @click.stop="studyRequest++">事件回放</button>
         </li>
       </ul>
 
@@ -382,6 +385,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.study-btn { margin-left: auto; color: var(--accent); background: var(--bg-active); padding: 2px 5px; border-radius: 4px; cursor: pointer; border: 0; white-space: nowrap; }
 .dock-leaf {
   height: 100%;
   min-height: 0;

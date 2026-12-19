@@ -13,22 +13,8 @@ export type CachedSeries = {
   updatedAt: number
 }
 
-type CacheStore = {
-  byKey: Map<string, CachedSeries>
-  latestByScript: Map<string, CachedSeries>
-}
-
-/** Survive Vite HMR / duplicate-module copies so bridge calculate always sees orchestrator writes. */
-function store(): CacheStore {
-  const g = globalThis as typeof globalThis & { __hivelogicSeriesCache?: CacheStore }
-  if (!g.__hivelogicSeriesCache) {
-    g.__hivelogicSeriesCache = {
-      byKey: new Map(),
-      latestByScript: new Map()
-    }
-  }
-  return g.__hivelogicSeriesCache
-}
+// Incremental state belongs to a specific chart, script, market and parameter set.
+let cache = new WeakMap<object, Map<string, { identity: string; data: CachedSeries }>>()
 
 export function normalizeTimeframe(timeframe: string): string {
   return String(timeframe || '')
@@ -41,44 +27,22 @@ export function normalizeBarTime(time: number): number {
   return time > 0 && time < 1e11 ? Math.round(time * 1000) : time
 }
 
-export function cacheKey(scriptId: string, symbol: string, timeframe: string): string {
-  return `${scriptId}::${symbol}::${normalizeTimeframe(timeframe)}`
+export function setSeriesCache(chart: object, identity: string, entry: CachedSeries): void {
+  let scripts = cache.get(chart)
+  if (!scripts) {
+    scripts = new Map()
+    cache.set(chart, scripts)
+  }
+  scripts.set(entry.scriptPath, { identity, data: entry })
 }
 
-export function setSeriesCache(entry: CachedSeries): void {
-  const normalized: CachedSeries = {
-    ...entry,
-    timeframe: normalizeTimeframe(entry.timeframe),
-    barTimes: entry.barTimes.map(normalizeBarTime)
-  }
-  const s = store()
-  s.byKey.set(cacheKey(normalized.scriptId, normalized.symbol, normalized.timeframe), normalized)
-  s.latestByScript.set(normalized.scriptId, normalized)
-}
-
-export function getSeriesCache(
-  scriptId: string,
-  symbol?: string,
-  timeframe?: string
-): CachedSeries | undefined {
-  const s = store()
-  if (symbol != null && timeframe != null) {
-    const exact = s.byKey.get(cacheKey(scriptId, symbol, timeframe))
-    if (exact) return exact
-  }
-  const latest = s.latestByScript.get(scriptId)
-  if (!latest) return undefined
-  if (symbol && latest.symbol !== symbol) {
-    // Still return latest for P1 — better a line than nothing when symbol strings differ.
-    return latest
-  }
-  return latest
+export function getSeriesCache(chart: object, path: string, identity: string): CachedSeries | undefined {
+  const entry = cache.get(chart)?.get(path)
+  return entry?.identity === identity ? entry.data : undefined
 }
 
 export function clearSeriesCache(): void {
-  const s = store()
-  s.byKey.clear()
-  s.latestByScript.clear()
+  cache = new WeakMap()
 }
 
 /**

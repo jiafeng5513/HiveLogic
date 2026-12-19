@@ -1,3 +1,4 @@
+import type { StudyRequest, StudyReport } from '../shared/ipc'
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import {
@@ -57,6 +58,7 @@ const api = {
   pythonStop: (): Promise<PythonStatusPayload> => ipcRenderer.invoke(IPC.pythonStop),
   pythonGetStats: (): Promise<{ calculateCount: number }> =>
     ipcRenderer.invoke(IPC.pythonGetStats),
+  pythonStudy: (body: StudyRequest): Promise<StudyReport> => ipcRenderer.invoke(IPC.pythonStudy, body),
   pythonCalculate: (body: PythonCalculateRequest): Promise<PythonCalculateResponse> =>
     ipcRenderer.invoke(IPC.pythonCalculate, body),
   pythonReadMeta: (body: PythonReadMetaRequest): Promise<PythonReadMetaResponse> =>

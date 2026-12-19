@@ -65,6 +65,13 @@ def _diagnostics_from_exc(exc: BaseException, script_path: str) -> Diagnostics:
     return Diagnostics(message=f"{type(exc).__name__}: {exc}", file=file, line=line)
 
 
+def invalidate_scripts() -> None:
+    """Drop entry points holding imported functions from an old library."""
+    for previous in _modules.values():
+        sys.modules.pop(previous.__name__, None)
+    _modules.clear()
+
+
 def load_script(script_path: str, *, force_reload: bool = True) -> ModuleType:
     path = Path(script_path).resolve()
     if not path.is_file():

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 import uvicorn
@@ -13,10 +16,13 @@ from pydantic import BaseModel, Field
 from hivelogic import __version__
 from hivelogic.runtime import (
     get_calculate_count,
+    invalidate_scripts,
     reset_calculate_count,
     run_calculate,
     run_read_meta,
 )
+
+from .workspace import bind_library, workspace_lock
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = int(os.environ.get("HIVELOGIC_PYTHON_PORT", "18765"))
@@ -67,31 +73,40 @@ def stats_reset() -> dict[str, int]:
     return {"calculateCount": get_calculate_count()}
 
 
+def _prepare_workspace(script: str) -> None:
+    path = Path(script).resolve()
+    if path.parent.name == "indicators" and bind_library(path.parent.parent):
+        invalidate_scripts()
+
+
 @app.post("/v1/meta")
 def meta(body: MetaRequest) -> dict[str, Any]:
-    """Load META + effective lookback without running calculate (H1)."""
-    return run_read_meta(
-        script_path=body.scriptPath,
-        inputs=body.inputs,
-        force_reload=body.forceReload,
-    )
+    with workspace_lock:
+        _prepare_workspace(body.scriptPath)
+        return run_read_meta(
+            script_path=body.scriptPath,
+            inputs=body.inputs,
+            force_reload=body.forceReload,
+        )
 
 
 @app.post("/v1/calculate")
 def calculate(body: CalculateRequest) -> dict[str, Any]:
-    result = run_calculate(
-        request_id=body.requestId,
-        script_path=body.scriptPath,
-        bars=body.bars,
-        inputs=body.inputs,
-        force_reload=body.forceReload,
-        from_index=body.fromIndex,
-        prev_series=body.prevSeries,
-        context=body.context,
-    )
-    payload = result.to_dict()
-    payload["calculateCount"] = get_calculate_count()
-    return payload
+    with workspace_lock:
+        _prepare_workspace(body.scriptPath)
+        result = run_calculate(
+            request_id=body.requestId,
+            script_path=body.scriptPath,
+            bars=body.bars,
+            inputs=body.inputs,
+            force_reload=body.forceReload,
+            from_index=body.fromIndex,
+            prev_series=body.prevSeries,
+            context=body.context,
+        )
+        payload = result.to_dict()
+        payload["calculateCount"] = get_calculate_count()
+        return payload
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -99,13 +114,16 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--host", default=DEFAULT_HOST)
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     args = parser.parse_args(argv)
-    uvicorn.run(
-        "hivelogic.server:app",
-        host=args.host,
-        port=args.port,
-        log_level="info",
-        factory=False,
-    )
+    with TemporaryDirectory() as directory:
+        sys.pycache_prefix = directory
+        sys.dont_write_bytecode = True
+        uvicorn.run(
+            "hivelogic.server:app",
+            host=args.host,
+            port=args.port,
+            log_level="info",
+            factory=False,
+        )
 
 
 if __name__ == "__main__":
