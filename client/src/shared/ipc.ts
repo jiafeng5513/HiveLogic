@@ -283,6 +283,7 @@ export type StudyRequest = {
 }
 
 export type StudyReport = {
+  performance: StudyPerformance
   revision: string
   outcomes: { up: number; flat: number; down: number; incomplete: number }
   equity: string
@@ -305,4 +306,42 @@ export type StudyReport = {
     fee: string
     cash: string
   }>
+}
+
+export type StudyPerformance = {
+  initial: string
+  feeRate: string
+  slippage: string
+  fees: string
+  slipCost: string
+  net: string
+  returnRate: string
+  benchmark: string | null
+  realized: string
+  unrealized: string
+  openTime: number | null
+  maxDrawdown: string
+  drawdownAmount: string
+  peakTime: number | null
+  troughTime: number | null
+  wins: number
+  losses: number
+  flat: number
+  winRate: string | null
+  avgWin: string | null
+  avgLoss: string | null
+  payoff: string | null
+  profitFactor: string | null
+  avgBars: string | null
+  trades: Array<{
+    entryTime: number
+    exitTime: number
+    entry: string
+    exit: string
+    bars: number
+    fees: string
+    pnl: string
+    returnRate: string
+  }>
+  curve: Array<{ time: number; equity: string; drawdown: string }>
 }

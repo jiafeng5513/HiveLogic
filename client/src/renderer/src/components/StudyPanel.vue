@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import StudyOverview from './StudyOverview.vue'
 import type { Chart } from '@tradecanvas/chart'
 import type { StudyReport, StudyRequest } from '@shared/ipc'
 import { chartHosts } from '../stores/chartHosts'
@@ -13,7 +14,21 @@ const busy = ref(false)
 const error = ref('')
 const period = ref(3)
 const filter = ref('all')
-const ledger = ref(false)
+const view = ref<'overview' | 'trades' | 'fills' | 'events'>('overview')
+const showEvents = ref(false)
+const showFills = ref(true)
+const zone = ref<string | number | null>(null)
+const zoneLabel = computed(() => {
+  const z = zone.value
+  if (typeof z !== 'number') return z ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+  const minutes = Math.abs(z) % 60
+  return 'UTC' + (z < 0 ? '−' : '+') + Math.floor(Math.abs(z) / 60)
+    + (minutes ? ':' + String(minutes).padStart(2, '0') : '')
+})
+const clock = computed(() => new Intl.DateTimeFormat('sv-SE', {
+  timeZone: typeof zone.value === 'number' ? 'UTC' : zone.value ?? undefined,
+  year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+}))
 const report = shallowRef<StudyReport>()
 const snapshot = shallowRef<StudyRequest>()
 let target: Chart | undefined
@@ -26,7 +41,7 @@ let unsubscribe: (() => void) | undefined
 const rows = computed(() => (report.value?.events ?? []).filter(e =>
   filter.value === 'all' || (filter.value === 'negative' && e.forward !== null && e.forward < 0)
   || (filter.value === 'skipped' && e.fillTime === null)))
-const stamp = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ')
+const stamp = (ms: number) => clock.value.format(ms + (typeof zone.value === 'number' ? zone.value * 60000 : 0))
 const number = (v: number | string) => Number(v).toLocaleString('en-US', { maximumSignificantDigits: 9 })
 
 function capture() {
@@ -52,15 +67,37 @@ function capture() {
   return { chart, request }
 }
 
+function clearMarkers() {
+  for (const id of markers) {
+    try { target?.removeSignalMarker(id) } catch { /* closed chart */ }
+  }
+  markers = []
+}
+function drawMarkers() {
+  clearMarkers()
+  if (!target || !report.value) return
+  const fills = showFills.value ? report.value.fills : []
+  const occupied = new Set(fills.map(f => f.time))
+  if (showEvents.value) {
+    for (const e of report.value.events) {
+      if (occupied.has(e.time)) continue
+      markers.push(target.addSignalMarker({ time: e.time, price: e.close, direction: 'neutral',
+        color: '#e7ae4b', confidence: 1, source: 'HiveLogic S1' }))
+    }
+  }
+  for (const f of fills) {
+    markers.push(target.addSignalMarker({ time: f.time, price: Number(f.price),
+      direction: f.side === 'buy' ? 'long' : 'short', confidence: 1, source: 'HiveLogic S1' }))
+  }
+}
+watch([showEvents, showFills], drawMarkers)
+
 function invalidate(message = '') {
   generation++
   window.clearTimeout(refresh)
   window.clearInterval(monitor)
   busy.value = false
-  for (const id of markers) {
-    try { target?.removeSignalMarker(id) } catch { /* closed chart */ }
-  }
-  markers = []
+  clearMarkers()
   target = undefined
   report.value = undefined
   snapshot.value = undefined
@@ -75,6 +112,7 @@ function close() {
 function current() {
   try {
     const { chart, request } = capture()
+    zone.value = chart.getEffectiveTimeZone()
     const prev = snapshot.value
     if (chart === target && prev &&
         JSON.stringify({ ...request, asOfMs: prev.asOfMs }) === JSON.stringify(prev)) return true
@@ -99,17 +137,9 @@ async function run() {
     monitor = window.setInterval(current, 1000)
     const result = await window.api.pythonStudy(request)
     if (token !== generation || !current()) return
+    if (!result.performance) throw new Error('请更新 Python SDK 后再运行基础回测报告')
     report.value = result
-    for (const e of result.events) {
-      markers.push(chart.addSignalMarker({ time: e.time, price: e.close, direction: 'neutral',
-        color: '#e7ae4b', label: '突破', confidence: 1, source: 'HiveLogic S1' }))
-    }
-    for (const f of result.fills) {
-      const buy = f.side === 'buy'
-      markers.push(chart.addSignalMarker({ time: f.time, price: Number(f.price),
-        direction: buy ? 'long' : 'short', label: buy ? '模拟买入' : '模拟卖出',
-        confidence: 1, source: 'HiveLogic S1' }))
-    }
+    drawMarkers()
   } catch (e) {
     if (token === generation) invalidate(String(e))
   } finally {
@@ -119,7 +149,7 @@ async function run() {
 
 watch(studyRequest, () => {
   open.value = true
-  ledger.value = false
+  view.value = 'overview'
   filter.value = 'all'
   unsubscribe ??= window.api.onIndicatorFileChanged(({ event, path }) => {
     if (event !== 'source' && !path.endsWith('breakout.py')) return
@@ -136,37 +166,54 @@ onBeforeUnmount(close)
 <template>
   <section v-if="open" class="study">
     <header>
-      <strong>突破回放</strong>
+      <strong>突破回测</strong>
       <span v-if="snapshot">{{ snapshot.exchange }} · {{ snapshot.symbol }} · {{ snapshot.timeframe }}</span>
       <label>周期 <input v-model.number="period" type="number" min="1" max="100" /></label>
       <button :disabled="busy" @click="run">{{ busy ? '核对中…' : '重新运行' }}</button>
+      <template v-if="report">
+        <label title="金色圆点。同根有成交时优先显示成交箭头。已加载收盘突破指标时建议关闭"><input type="checkbox" v-model="showEvents" />事件点</label>
+        <label title="绿色向上为模拟买入，红色向下为模拟卖出"><input type="checkbox" v-model="showFills" />成交箭头</label>
+      </template>
       <button class="end" aria-label="关闭回放" @click="close">×</button>
     </header>
     <pre v-if="error">{{ error }}</pre>
     <template v-if="snapshot && report">
       <div class="caption">
-        UTC · {{ stamp(snapshot.bars[0].time) }} — {{ stamp(snapshot.bars[snapshot.bars.length-1].time) }}
+        {{ zoneLabel }} · {{ stamp(snapshot.bars[0].time) }} — {{ stamp(report.performance.curve[report.performance.curve.length - 1].time) }}
         · 已收盘 {{ snapshot.bars.length }} 根（含预热 {{ snapshot.period }}） · 版本 {{ report.revision.slice(0,8) }}
       </div>
       <nav>
-        <button :class="{ selected: !ledger }" @click="ledger = false">突破 {{ report.events.length }}</button>
-        <button :class="{ selected: ledger }" @click="ledger = true">成交 {{ report.fills.length }}</button>
-        <template v-if="!ledger">
+        <button :class="{ selected: view === 'overview' }" @click="view = 'overview'">绩效概览</button>
+        <button :class="{ selected: view === 'trades' }" @click="view = 'trades'">交易记录 {{ report.performance.trades.length }}</button>
+        <button :class="{ selected: view === 'fills' }" @click="view = 'fills'">成交明细 {{ report.fills.length }}</button>
+        <button :class="{ selected: view === 'events' }" @click="view = 'events'">突破事件 {{ report.events.length }}</button>
+        <template v-if="view === 'events'">
           <select v-model="filter"><option value="all">全部</option><option value="negative">反例 · 后续下跌</option><option value="skipped">未成交</option></select>
           涨 {{ report.outcomes.up }} · 平 {{ report.outcomes.flat }} · 跌 {{ report.outcomes.down }} · 不足 {{ report.outcomes.incomplete }}
         </template>
-        <span v-else>初始 1,001 · 双边各 0.1% · 零滑点 · 期末权益 {{ number(report.equity) }}</span>
+        <span v-if="view === 'trades'">仅统计已平仓交易 · {{ report.performance.openTime === null ? '期末空仓' : '另有 1 笔未平仓' }}</span>
       </nav>
-      <div class="scroll">
-        <table v-if="!ledger">
+      <div class="scroll" :key="view">
+        <StudyOverview v-if="view === 'overview'" :stats="report.performance" :equity="report.equity"
+          :start="snapshot.bars[snapshot.period].time" :stamp="stamp" @locate="locate" />
+        <table v-else-if="view === 'trades'">
+          <thead><tr><th>买入时间 ↗</th><th>卖出时间 ↗</th><th>买入价</th><th>卖出价</th><th>持仓根数</th><th>手续费</th><th>净损益</th><th>净收益率</th></tr></thead>
+          <tbody><tr v-for="t in report.performance.trades" :key="t.entryTime">
+            <td><button @click="locate(t.entryTime)">{{ stamp(t.entryTime) }}</button></td>
+            <td><button @click="locate(t.exitTime)">{{ stamp(t.exitTime) }}</button></td>
+            <td>{{ number(t.entry) }}</td><td>{{ number(t.exit) }}</td><td>{{ t.bars }}</td>
+            <td>{{ number(t.fees) }}</td><td>{{ number(t.pnl) }}</td><td>{{ (Number(t.returnRate)*100).toFixed(2) }}%</td>
+          </tr></tbody>
+        </table>
+        <table v-else-if="view === 'events'">
           <thead><tr><th>事件开盘 ↗</th><th>收盘确认 ↗</th><th>前高</th><th>收盘</th><th title="确认收盘至第 5 根收盘，不含成本，窗口可能重叠">后 5 根涨跌</th><th>模拟买入</th></tr></thead>
           <tbody>
             <tr v-for="e in rows" :key="e.time">
               <td><button @click="locate(e.time)">{{ stamp(e.time) }}</button></td>
-              <td><button @click="locate(e.time)">{{ stamp(e.available).slice(11) }}</button></td>
+              <td><button @click="locate(e.time)">{{ stamp(e.available) }}</button></td>
               <td>{{ number(e.threshold) }}</td><td>{{ number(e.close) }}</td>
               <td>{{ e.forward === null ? '样本不足' : (e.forward*100).toFixed(2)+'%' }}</td>
-              <td><button v-if="e.fillTime !== null" @click="locate(e.fillTime)">{{ stamp(e.fillTime).slice(11) }} ↗</button>
+              <td><button v-if="e.fillTime !== null" @click="locate(e.fillTime)">{{ stamp(e.fillTime) }} ↗</button>
                 <span v-else>{{ e.status === 'already_long' ? '已有持仓' : '无下一根' }}</span></td>
             </tr>
           </tbody>
@@ -179,18 +226,19 @@ onBeforeUnmount(close)
             <td>{{ number(f.price) }}</td><td>{{ number(f.quantity) }}</td><td>{{ number(f.fee) }}</td><td>{{ number(f.cash) }}</td>
           </tr></tbody>
         </table>
-        <div v-if="!(ledger ? report.fills.length : rows.length)" class="empty">当前范围没有符合条件的记录</div>
+        <div v-if="(view === 'events' && !rows.length) || (view === 'trades' && !report.performance.trades.length) || (view === 'fills' && !report.fills.length)" class="empty">当前范围没有符合条件的记录</div>
       </div>
     </template>
   </section>
 </template>
 
 <style scoped>
-.study { flex: none; display: flex; flex-direction: column; max-height: 36vh; overflow: auto; border-top: 1px solid var(--border); background: var(--bg-panel); color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums }
+.study { flex: none; display: flex; flex-direction: column; max-height: 42vh; overflow: auto; border-top: 1px solid var(--border); background: var(--bg-panel); color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums }
 header, nav { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 6px 12px }
 header strong { color: var(--text-strong) }
 button, input, select { background: var(--bg-active); border: 1px solid var(--border-soft); border-radius: 4px; padding: 3px 7px; color: inherit; font: inherit }
-input { width: 54px }
+input[type=number] { width: 54px }
+input[type=checkbox] { vertical-align: middle; accent-color: var(--accent) }
 button, select { cursor: pointer }
 button:hover, .selected { color: var(--accent); background: var(--bg-hover) }
 .end { margin-left: auto; font-size: 15px }

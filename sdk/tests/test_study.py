@@ -134,3 +134,69 @@ assert hits()==[4,5,6,8], hits()
         timeout=15,
     )
     assert proc.returncode == 0, proc.stderr
+
+
+def test_performance_round_trip(request_data):
+    p = invoke(request_data)["performance"]
+    assert (p["wins"], p["losses"], p["flat"]) == (1, 0, 0)
+    assert Decimal(p["winRate"]) == 1 and p["profitFactor"] is None
+    assert Decimal(p["fees"]) == Decimal("2.1")
+    assert Decimal(p["net"]) == Decimal(p["realized"]) == Decimal("97.9")
+    assert float(p["benchmark"]) == pytest.approx(99 / 1001)
+    assert float(p["returnRate"]) == pytest.approx(97.9 / 1001)
+    assert float(p["maxDrawdown"]) == pytest.approx(60 / 1040)
+    assert Decimal(p["drawdownAmount"]) == 60
+    assert (p["peakTime"], p["troughTime"]) == (6 * HOUR, 7 * HOUR)
+    assert len(p["curve"]) == 17 and p["curve"][-1]["time"] == 20 * HOUR
+    (trade,) = p["trades"]
+    assert trade["bars"] == 2 and trade["pnl"] == p["net"]
+    assert trade["fees"] == p["fees"]
+
+
+@pytest.mark.parametrize("size", [4, 5, 6, 7])
+def test_no_closed_trades(request_data, size):
+    request_data["bars"] = request_data["bars"][:size]
+    p = invoke(request_data)["performance"]
+    assert p["trades"] == [] and p["winRate"] is None
+    assert p["avgBars"] is None and p["payoff"] is None
+    assert Decimal(p["realized"]) == 0
+    expected = {6: 39, 7: -21}.get(size, 0)
+    assert Decimal(p["net"]) == Decimal(p["unrealized"]) == expected
+    assert p["openTime"] == (5 * HOUR if size >= 6 else None)
+    if size < 7:
+        assert p["peakTime"] is None and Decimal(p["maxDrawdown"]) == 0
+
+
+def test_mixed_trades_and_slippage(request_data):
+    from hivelogic import Bars
+    from hivelogic.backtest import run
+    from hivelogic.performance import performance
+
+    class Alternate:
+        def on_bar(self, ctx):
+            if ctx.position.active:
+                return ctx.exit_long(reason="sell")
+            return ctx.enter_long(reason="buy")
+
+    rows = request_data["bars"][:7]
+    for row, price in zip(rows, [100, 100, 120, 120, 110, 110, 110], strict=True):
+        row.update(open=price, high=price, low=price, close=price)
+    bars = Bars(
+        rows,
+        as_of_ms=7 * HOUR,
+        symbol="BTCUSDT",
+        exchange="binance",
+        timeframe="1h",
+        product="spot",
+    )
+    replay = run(bars, Alternate(), initial_cash=1000, fee_rate=0)
+    p = performance(replay, bars)
+    assert (p["wins"], p["losses"], p["flat"]) == (1, 1, 1)
+    assert float(p["winRate"]) == pytest.approx(1 / 3)
+    assert Decimal(p["profitFactor"]) == Decimal(p["payoff"]) == 2
+    assert Decimal(p["avgLoss"]) == -100 and Decimal(p["avgWin"]) == 200
+    replay = run(bars[:3], Alternate(), initial_cash=1010, fee_rate=0, slippage=0.01)
+    p = performance(replay, bars[:3])
+    assert Decimal(p["slipCost"]) == 22
+    assert Decimal(p["net"]) == 178
+    assert float(p["maxDrawdown"]) == pytest.approx(10 / 1010)

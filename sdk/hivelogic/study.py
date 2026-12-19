@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 from .backtest import check_prefixes, run
 from .bars import Bars
+from .performance import performance
 from .protocol import StrategyProtocol
 from .runtime import load_script, run_calculate
 from .workspace import bind_library, version
@@ -85,6 +86,7 @@ def study(root: Path, request: dict) -> dict:
         "outcomes": outcomes,
         "events": events,
         "equity": str(replay.final_equity),
+        "performance": performance(replay, bars),
         "fills": [
             {
                 "time": f.time,

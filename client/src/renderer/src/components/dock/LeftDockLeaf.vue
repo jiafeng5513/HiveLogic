@@ -338,7 +338,7 @@ onBeforeUnmount(() => {
         >
           {{ file.name }}
           <button v-if="file.name === 'breakout.py'" class="study-btn"
-            title="以当前图表已收盘行情核对事件与成交" @click.stop="studyRequest++">事件回放</button>
+            title="用当前图表已收盘行情查看绩效、交易、成交与突破事件" @click.stop="studyRequest++">基础回测</button>
         </li>
       </ul>
 
