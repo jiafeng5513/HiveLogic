@@ -271,7 +271,10 @@ export type WorkspaceTreeNode = {
   children?: readonly WorkspaceTreeNode[]
 }
 
+export type HistoryRange = { start: number; end: number }
+
 export type StudyRequest = {
+  history?: HistoryRange
   workspace: string
   exchange: string
   product: string
@@ -283,6 +286,7 @@ export type StudyRequest = {
 }
 
 export type StudyReport = {
+  snapshotId?: string
   performance: StudyPerformance
   revision: string
   outcomes: { up: number; flat: number; down: number; incomplete: number }

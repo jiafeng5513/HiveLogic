@@ -118,5 +118,5 @@ export function binanceAdapterEndpoints(product: ProductKind): {
   }
 }
 
-export const OKX_REST = 'https://www.okx.com'
+export { OKX_REST } from '../../../shared/okxCandles'
 export const OKX_WS = 'wss://ws.okx.com:8443/ws/v5/public'

@@ -13,6 +13,13 @@ const open = ref(false)
 const busy = ref(false)
 const error = ref('')
 const period = ref(3)
+const local = ref(false)
+const count = ref(720)
+const offset = ref(0)
+const startTime = computed(() => {
+  const s = snapshot.value
+  return s ? s.history?.start ?? s.bars[s.period].time : 0
+})
 const filter = ref('all')
 const view = ref<'overview' | 'trades' | 'fills' | 'events'>('overview')
 const showEvents = ref(false)
@@ -57,12 +64,20 @@ function capture() {
     throw new Error('请选择现货 15m 或 1h 图表')
   const asOfMs = Date.now()
   const interval = timeframe === '1h' ? 3600000 : 900000
-  const bars = chart.getData().slice(-301)
+  let history: StudyRequest['history']
+  if (local.value) {
+    if (tab.exchange !== 'okx') throw new Error('本地历史目前支持 OKX 现货，请切换到 OKX 或选择图表行情')
+    if (!Number.isInteger(count.value) || count.value < 1 || count.value > 1000 ||
+        !Number.isSafeInteger(offset.value) || offset.value < 0) throw new Error('统计根数应为 1–1000，向前偏移应为非负整数')
+    const end = (Math.floor(asOfMs / interval) - offset.value) * interval
+    history = snapshot.value?.history ?? { start: end - count.value * interval, end }
+  }
+  const bars = history ? [] : chart.getData().slice(-301)
     .map(b => ({ time: normalizeBarTime(b.time), open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume }))
     .filter(b => b.time + interval <= asOfMs).slice(-300)
   const request: StudyRequest = {
     workspace: workspaceStore.workspacePath.value, symbol, exchange: tab.exchange,
-    product: tab.product, timeframe, period: period.value, asOfMs, bars
+    product: tab.product, timeframe, period: period.value, asOfMs, bars, history
   }
   return { chart, request }
 }
@@ -130,7 +145,7 @@ async function run() {
     const { chart, request } = capture()
     if (!Number.isInteger(period.value) || period.value < 1 || period.value > 100)
       throw new Error('突破周期应为 1–100 的整数')
-    if (request.bars.length <= period.value) throw new Error('已收盘行情不足，请先补充历史')
+    if (!request.history && request.bars.length <= period.value) throw new Error('已收盘行情不足，请先补充历史')
     target = chart
     snapshot.value = request
     busy.value = true
@@ -138,6 +153,7 @@ async function run() {
     const result = await window.api.pythonStudy(request)
     if (token !== generation || !current()) return
     if (!result.performance) throw new Error('请更新 Python SDK 后再运行基础回测报告')
+    if (request.history && !result.snapshotId) throw new Error('本地历史快照未确认，请更新 SDK')
     report.value = result
     drawMarkers()
   } catch (e) {
@@ -158,7 +174,7 @@ watch(studyRequest, () => {
   })
   void run()
 })
-watch(period, () => { if (open.value) invalidate('参数已变更，请重新运行') })
+watch([period, local, count, offset], () => { if (open.value) invalidate('参数已变更，请重新运行') })
 watch([() => tabsStore.state.activeTabId, workspaceStore.workspacePath], close)
 onBeforeUnmount(close)
 </script>
@@ -168,8 +184,15 @@ onBeforeUnmount(close)
     <header>
       <strong>突破回测</strong>
       <span v-if="snapshot">{{ snapshot.exchange }} · {{ snapshot.symbol }} · {{ snapshot.timeframe }}</span>
+      <select v-model="local" aria-label="行情来源" :disabled="busy">
+        <option :value="false">图表行情</option><option :value="true">本地历史 · OKX</option>
+      </select>
+      <template v-if="local">
+        <label>统计 <input v-model.number="count" type="number" min="1" max="1000" /> 根</label>
+        <label title="0 表示截至最近一根收盘，向前偏移可研究更早的区间">向前偏移 <input v-model.number="offset" type="number" min="0" /> 根</label>
+      </template>
       <label>周期 <input v-model.number="period" type="number" min="1" max="100" /></label>
-      <button :disabled="busy" @click="run">{{ busy ? '核对中…' : '重新运行' }}</button>
+      <button :disabled="busy" @click="run">{{ busy ? (local ? '补齐历史并核对…' : '核对中…') : '重新运行' }}</button>
       <template v-if="report">
         <label title="金色圆点。同根有成交时优先显示成交箭头。已加载收盘突破指标时建议关闭"><input type="checkbox" v-model="showEvents" />事件点</label>
         <label title="绿色向上为模拟买入，红色向下为模拟卖出"><input type="checkbox" v-model="showFills" />成交箭头</label>
@@ -179,8 +202,9 @@ onBeforeUnmount(close)
     <pre v-if="error">{{ error }}</pre>
     <template v-if="snapshot && report">
       <div class="caption">
-        {{ zoneLabel }} · {{ stamp(snapshot.bars[0].time) }} — {{ stamp(report.performance.curve[report.performance.curve.length - 1].time) }}
-        · 已收盘 {{ snapshot.bars.length }} 根（含预热 {{ snapshot.period }}） · 版本 {{ report.revision.slice(0,8) }}
+        {{ zoneLabel }} · {{ stamp(startTime) }} — {{ stamp(report.performance.curve[report.performance.curve.length - 1].time) }}
+        · 统计 {{ report.performance.curve.length }} 根 · 另预热 {{ snapshot.period }} 根 · 版本 {{ report.revision.slice(0,8) }}
+        <span v-if="report.snapshotId" :title="report.snapshotId"> · 行情快照 {{ report.snapshotId.slice(0,12) }}</span>
       </div>
       <nav>
         <button :class="{ selected: view === 'overview' }" @click="view = 'overview'">绩效概览</button>
@@ -195,7 +219,7 @@ onBeforeUnmount(close)
       </nav>
       <div class="scroll" :key="view">
         <StudyOverview v-if="view === 'overview'" :stats="report.performance" :equity="report.equity"
-          :start="snapshot.bars[snapshot.period].time" :stamp="stamp" @locate="locate" />
+          :start="startTime" :stamp="stamp" @locate="locate" />
         <table v-else-if="view === 'trades'">
           <thead><tr><th>买入时间 ↗</th><th>卖出时间 ↗</th><th>买入价</th><th>卖出价</th><th>持仓根数</th><th>手续费</th><th>净损益</th><th>净收益率</th></tr></thead>
           <tbody><tr v-for="t in report.performance.trades" :key="t.entryTime">

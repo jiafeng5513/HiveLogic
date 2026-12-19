@@ -1,4 +1,4 @@
-"""One-shot S1 study runner. Input is a bounded snapshot of a trusted chart."""
+"""One-shot study runner for chart samples and local history snapshots."""
 
 import json
 import sys
@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 from .backtest import check_prefixes, run
 from .bars import Bars
+from .history import read_snapshot
 from .performance import performance
 from .protocol import StrategyProtocol
 from .runtime import load_script, run_calculate
@@ -17,15 +18,35 @@ from .workspace import bind_library, version
 
 def study(root: Path, request: dict) -> dict:
     period = request["period"]
-    rows = request["bars"]
-    if (
-        type(period) is not int
-        or not 1 <= period <= 100
-        or not period < len(rows) <= 300
-    ):
-        raise ValueError("周期应为 1–100，已收盘样本应多于预热根数且不超过 300 根")
     market = {k: request[k] for k in ("exchange", "product", "symbol", "timeframe")}
+    if type(period) is not int or not 1 <= period <= 100:
+        raise ValueError("预热周期应为 1–100")
+    data = None
+    snapshot = request.get("snapshot")
+    if snapshot:
+        data = read_snapshot(Path(snapshot["path"]), snapshot["id"])
+        market["symbol"] = market["symbol"].upper()
+        expected = {**market, "period": period, **request["history"]}
+        if any(data[k] != v for k, v in expected.items()):
+            raise ValueError("快照与回测请求不匹配")
+        rows = data["bars"]
+        limit = 1000 + period
+    else:
+        if request.get("history"):
+            raise ValueError("缺少本地行情快照")
+        rows = request["bars"]
+        limit = 300
+    if not period < len(rows) <= limit:
+        raise ValueError(f"已收盘样本应多于预热根数且不超过 {limit} 根")
     bars = Bars(rows, as_of_ms=request["asOfMs"], **market)
+    if data is not None:
+        interval = 3600000 if bars.timeframe == "1h" else 900000
+        if (
+            bars[0].time != data["first"]
+            or bars[period].time != data["start"]
+            or bars[-1].time + interval != data["end"]
+        ):
+            raise ValueError("快照覆盖范围或预热不足")
     entries = tuple(
         root / folder / "breakout.py"
         for folder in ("indicators", "research", "strategies")
@@ -82,6 +103,7 @@ def study(root: Path, request: dict) -> dict:
     if version(root, entries) != revision:
         raise RuntimeError("工作区代码已改变，请重新运行")
     return {
+        **({"snapshotId": snapshot["id"]} if snapshot else {}),
         "revision": revision,
         "outcomes": outcomes,
         "events": events,

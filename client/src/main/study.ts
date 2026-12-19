@@ -2,7 +2,7 @@ import { spawn } from 'child_process'
 import type { StudyReport, StudyRequest } from '../shared/ipc'
 import { getStatus } from './pythonRuntime'
 
-export function runStudy(request: StudyRequest): Promise<StudyReport> {
+export function runStudy(request: StudyRequest, snapshot?: { id: string; path: string }): Promise<StudyReport> {
   const env = getStatus().env
   if (!env.gateOpen || !env.selectedPython) throw new Error('请先配置 Python SDK')
   if (!Array.isArray(request.bars) || request.bars.length > 300) throw new Error('最多 300 根')
@@ -23,6 +23,6 @@ export function runStudy(request: StudyRequest): Promise<StudyReport> {
       if (code !== 0) return reject(new Error(error || '研究进程超时或中断'))
       try { resolve(JSON.parse(output)) } catch { reject(new Error('研究报告格式错误')) }
     })
-    proc.stdin.end(JSON.stringify(request))
+    proc.stdin.end(JSON.stringify({ ...request, snapshot }))
   })
 }

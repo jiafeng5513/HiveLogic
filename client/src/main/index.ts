@@ -1,3 +1,4 @@
+import { prepareHistory } from './history'
 import { runStudy } from './study'
 import type { StudyRequest } from '../shared/ipc'
 import { app, shell, BrowserWindow, ipcMain, dialog, nativeImage, screen } from 'electron'
@@ -655,10 +656,14 @@ function registerIpc(): void {
   ipcMain.handle(IPC.pythonStart, async () => startPythonRuntime())
   ipcMain.handle(IPC.pythonStop, async () => stopPythonRuntime())
   ipcMain.handle(IPC.pythonGetStats, async () => pythonGetStats())
-  ipcMain.handle(IPC.pythonStudy, (_event, body: StudyRequest) => {
+  ipcMain.handle(IPC.pythonStudy, async (_event, body: StudyRequest) => {
     if (!watchedIndicatorsDir || resolve(body.workspace, 'indicators') !== watchedIndicatorsDir)
       throw new Error('工作区已切换，请重新打开研究')
-    return runStudy(body)
+    const snapshot = body.history
+      ? await prepareHistory(join(app.getPath('userData'), 'history.sqlite'), body)
+      : undefined
+    if (resolve(body.workspace, 'indicators') !== watchedIndicatorsDir) throw new Error('工作区已切换')
+    return runStudy(body, snapshot)
   })
   ipcMain.handle(IPC.pythonCalculate, async (_event, body: PythonCalculateRequest) =>
     pythonCalculate(body)
