@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, shallowRef, triggerRef, watch } from 'vue'
 import { type TimeFrame } from '@tradecanvas/chart'
 import { createChartAdapter } from '../market/createChartAdapter'
 import { applyHivelogicTcwChrome, HIVELOGIC_DARK_THEME } from '../market/chartTheme'
@@ -70,6 +70,7 @@ const host = ref<HTMLDivElement | null>(null)
 const sharedToolbar = ref<HTMLDivElement | null>(null)
 const sharedSidebar = ref<HTMLDivElement | null>(null)
 const sharedStatusbar = ref<HTMLDivElement | null>(null)
+const studyCell = shallowRef(0)
 const gridRef = shallowRef<ChartWidgetGrid | null>(null)
 let syncingFromGrid = false
 let freshnessTimer: number | undefined
@@ -522,10 +523,12 @@ function bindActiveWidget(widget: ChartWidget): void {
     const symbol = active.getSymbol()
     const tf = String(active.getTimeframe())
     if (symbol && symbol !== lastSymbol) {
+      triggerRef(studyCell)
       lastSymbol = symbol
       onSymbol(symbol)
     }
     if (tf && tf !== lastTf) {
+      triggerRef(studyCell)
       lastTf = tf
       onTf(tf)
     }
@@ -868,6 +871,9 @@ function createGrid(): void {
   // even if ChartWidgetGrid construction is slow.
   chartHosts.register(props.tabId, {
     kind: 'grid',
+    activeCell: () => studyCell.value,
+    activateCell: index => gridRef.value?.setActive(index),
+    widgetAt: index => gridRef.value?.getWidget(index) ?? null,
     setLayout: applyShellLayout,
     getLayout: () => gridRef.value?.getLayout() ?? null,
     getActiveWidget: () => {
@@ -962,6 +968,7 @@ function createGrid(): void {
       persistLayouts: { keyPrefix: `tcw:grid:${props.tabId}:${index}:` }
     })),
     onActiveChange: (index, widget) => {
+      studyCell.value = index
       bindActiveWidget(widget)
       syncActiveChrome(index)
       const symbol = widget.getSymbol()
@@ -993,6 +1000,7 @@ function createGrid(): void {
   })
 
   gridRef.value = grid
+  studyCell.value = grid.getActiveIndex()
 
   try {
     const active = grid.getActiveWidget()

@@ -1,15 +1,19 @@
+import { shallowReactive } from 'vue'
 import type { Chart } from '@tradecanvas/chart'
 import type { ChartWidget, GridLayout } from '@tradecanvas/chart/widget'
 
 export type ChartHostApi = {
   kind: 'grid' | 'single'
+  activeCell?: () => number
+  activateCell?: (index: number) => void
+  widgetAt?: (index: number) => ChartWidget | null
   setLayout?: (layout: GridLayout) => void
   getLayout?: () => GridLayout | null
   getActiveWidget?: () => ChartWidget | null
   getActiveChart?: () => Chart | null
 }
 
-const hosts = new Map<string, ChartHostApi>()
+const hosts = shallowReactive(new Map<string, ChartHostApi>())
 
 export const chartHosts = {
   register(tabId: string, api: ChartHostApi): void {

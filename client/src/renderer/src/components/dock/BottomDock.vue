@@ -1,12 +1,57 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { studyRequest } from '../../stores/study'
+import { studyRequest, activeSource, sourceKey, returnToSource, type StudySource, type StudyInputs } from '../../stores/study'
 import { tabsStore } from '../../stores/tabs'
 import { workspaceStore } from '../../stores/workspace'
 import StudyPanel from '../StudyPanel.vue'
 
 const host = ref<HTMLElement>()
-const opened = ref(false)
+type Item = {
+  id: number
+  source: StudySource
+  pinned: boolean
+  archived: boolean
+  ready: boolean
+  inputs?: StudyInputs
+}
+let serial = 0
+const items = ref<Item[]>([])
+const revision = ref(0)
+const last = new Map<string, number>()
+const source = computed(activeSource)
+const key = computed(() => source.value ? sourceKey(source.value) : '')
+const visible = computed(() => items.value.filter(i => i.pinned || i.archived || sourceKey(i.source) === key.value))
+const selected = ref<number>()
+const current = computed(() => visible.value.find(i => i.id === selected.value))
+const opened = computed(() => !!current.value)
+const notice = ref('')
+
+function select(item?: Item) {
+  selected.value = item?.id
+  if (item) last.set(key.value, item.id)
+  if (!item || collapsed.value) restore()
+}
+function follow() {
+  const list = visible.value
+  select(list.find(i => i.id === last.get(key.value))
+    ?? list.find(i => !i.pinned && !i.archived) ?? list.at(-1))
+}
+function working(k: string) {
+  return items.value.find(i => !i.pinned && !i.archived && sourceKey(i.source) === k)
+}
+function pin(item: Item) {
+  if (item.pinned && !tabsStore.chartTabs.value.some(t => t.id === item.source.tabId)) {
+    reveal(item)
+  }
+  if (item.pinned) item.archived = !!working(sourceKey(item.source))
+  item.pinned = !item.pinned
+  if (!item.pinned && !item.archived && sourceKey(item.source) !== key.value) follow()
+}
+function reveal(item: Item) {
+  restore()
+  if (sourceKey(item.source) !== key.value) item.source = returnToSource(item.source)
+  select(item)
+}
 const mode = ref<'normal' | 'collapsed' | 'maximized'>('normal')
 const collapsed = computed(() => mode.value === 'collapsed')
 const maximized = computed(() => mode.value === 'maximized')
@@ -33,16 +78,51 @@ function toggleMax() {
   mode.value = maximized.value ? 'normal' : 'maximized'
 }
 function close() {
-  opened.value = false
-  restore()
+  for (const [k, id] of last) {
+    if (id === selected.value) last.delete(k)
+  }
+  items.value = items.value.filter(i => i.id !== selected.value)
+  follow()
 }
-watch(studyRequest, () => {
-  opened.value = true
-  if (collapsed.value) restore()
+// A single IPC subscription serves all mounted reports, including hidden charts.
+watch(() => items.value.length > 0, (retained, _, cleanup) => {
+  if (!retained) return
+  cleanup(window.api.onIndicatorFileChanged(({ event, path }) => {
+    if (event === 'source' || path.endsWith('breakout.py')) revision.value++
+  }))
 })
-watch(() => tabsStore.state.activeTabId, close)
+watch(studyRequest, () => {
+  const src = activeSource()
+  if (!src) {
+    notice.value = '请先打开一张现货图表'
+    return
+  }
+  notice.value = ''
+  let item = working(sourceKey(src))
+  if (!item) {
+    const inputs = current.value && sourceKey(current.value.source) === sourceKey(src)
+      ? current.value.inputs : undefined
+    item = { id: ++serial, source: src, pinned: false, archived: false, ready: false, inputs }
+    items.value.push(item)
+  }
+  select(item)
+})
+watch(selected, () => {
+  host.value?.querySelector('.chosen')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+}, { flush: 'post' })
+watch(key, () => {
+  notice.value = ''
+  follow()
+})
+watch(() => tabsStore.chartTabs.value.map(t => t.id), ids => {
+  items.value = items.value.filter(i => i.pinned || i.archived || ids.includes(i.source.tabId))
+  if (!current.value) follow()
+})
 watch(workspaceStore.workspacePath, () => {
-  close()
+  items.value = []
+  last.clear()
+  notice.value = ''
+  select()
   preferred.value = undefined
 })
 
@@ -75,6 +155,7 @@ function adjust(event: KeyboardEvent) {
     <div class="document" :inert="maximized">
       <slot />
     </div>
+    <div v-if="notice" role="status">{{ notice }}</div>
     <div v-show="opened" class="reserve" :style="{ height: collapsed ? '32px' : height + 'px' }">
       <section class="bottom" :class="{ maximized }" aria-label="底部面板">
         <div v-if="mode === 'normal'" class="handle" role="separator" tabindex="0"
@@ -83,12 +164,23 @@ function adjust(event: KeyboardEvent) {
           @pointerdown="begin" @pointermove="move" @lostpointercapture="stopDrag"
           @keydown="adjust" />
         <div class="bar">
-          <button class="tab" :aria-expanded="!collapsed" aria-controls="study-body"
-            @click="collapsed && restore()" @dblclick="toggleMax">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2v12h12M4 10l3-4 3 2 4-6" /></svg>
-            突破回测
-          </button>
+          <div class="tabs">
+            <button v-for="item in visible" :key="item.id" class="tab"
+              :class="{ chosen: current === item }" :aria-pressed="current === item"
+              aria-controls="study-body" @click="select(item)" @dblclick="toggleMax">
+              {{ item.pinned ? '已固定 · ' : item.archived ? '只读 · ' : '' }}突破回测 #{{ item.id }}
+              · {{ item.source.exchange }} {{ item.source.product }} {{ item.source.symbol }} {{ item.source.timeframe }}
+            </button>
+          </div>
           <div class="space" title="双击最大化或还原" @dblclick="toggleMax" />
+          <button v-if="current?.pinned && sourceKey(current.source) === key" class="pin"
+            title="打开来源图格的活动报告，保留固定结果" @click="studyRequest++">
+            {{ working(key) ? '查看活动报告' : '新建回测' }}
+          </button>
+          <button v-if="current" class="pin" :disabled="!current.ready"
+            title="固定结果只在本次会话内保留" @click="pin(current)">
+            {{ current.pinned ? '取消固定' : '固定' }}
+          </button>
           <button :title="collapsed ? '展开底部面板' : '折叠底部面板'" :aria-expanded="!collapsed"
             @click="mode = collapsed ? 'normal' : 'collapsed'">
             <svg viewBox="0 0 16 16" aria-hidden="true"><path :d="collapsed ? 'M3 10l5-5 5 5' : 'M3 6l5 5 5-5'" /></svg>
@@ -103,7 +195,11 @@ function adjust(event: KeyboardEvent) {
           </button>
         </div>
         <div v-show="!collapsed" id="study-body">
-          <StudyPanel :active="opened" @reveal-chart="restore" />
+          <StudyPanel v-for="item in items" :key="item.id" v-show="current === item"
+            :active="current === item && sourceKey(item.source) === key"
+            :source="item.source" :revision="revision" :initial="item.inputs" @inputs="item.inputs = $event"
+            :frozen="item.pinned || item.archived"
+            @ready="item.ready = $event" @reveal-chart="reveal(item)" />
         </div>
       </section>
     </div>
@@ -125,7 +221,12 @@ function adjust(event: KeyboardEvent) {
 button { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 24px; border: 0; border-radius: 4px; padding: 0; color: inherit; background: transparent; cursor: pointer }
 button:hover { color: var(--text-strong); background: var(--bg-hover) }
 svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round }
-.tab { height: 100%; width: auto; gap: 6px; padding: 0 12px; border-radius: 0; font-family: inherit; font-size: 12px; font-weight: 600; color: var(--text-strong); box-shadow: inset 0 -2px var(--accent) }
+.tabs { display: flex; overflow-x: auto; min-width: 0; height: 100%; scrollbar-width: thin }
+.bar > button { flex: none }
+.pin { width: auto; padding-inline: 6px; font-size: 12px }
+.pin:disabled { opacity: .45; cursor: default }
+.tab { flex: none; white-space: nowrap; height: 100%; width: auto; gap: 6px; padding: 0 12px; border-radius: 0; font-family: inherit; font-size: 12px; font-weight: 600; color: inherit }
+.chosen { color: var(--text-strong); box-shadow: inset 0 -2px var(--accent) }
 .tab svg { color: var(--accent) }
 #study-body { flex: 1; min-height: 0 }
 </style>
