@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import MoveMenu from './dock/MoveMenu.vue'
+import { activeDocument, activateDocument, documents, startTransfer } from './dock/placement'
 import { tabsStore } from '../stores/tabs'
 
 const scrollEl = ref<HTMLElement | null>(null)
@@ -94,7 +96,7 @@ onBeforeUnmount(() => {
 })
 
 watch(
-  () => [tabsStore.state.tabs.length, tabsStore.state.activeTabId] as const,
+  () => [tabsStore.state.tabs.length, tabsStore.state.activeTabId, documents.size, activeDocument.value] as const,
   async () => {
     await nextTick()
     updateScrollState()
@@ -124,20 +126,30 @@ watch(
             :key="tab.id"
             class="tab"
             :class="{
-              active: tab.id === tabsStore.state.activeTabId,
+              active: !activeDocument && tab.id === tabsStore.state.activeTabId,
               settings: tab.kind === 'settings',
               newtab: tab.kind === 'newtab',
               screener: tab.kind === 'screener'
             }"
             type="button"
             role="tab"
-            :aria-selected="tab.id === tabsStore.state.activeTabId"
-            @click="tabsStore.setActive(tab.id)"
+            :aria-selected="!activeDocument && tab.id === tabsStore.state.activeTabId"
+            @click="activateDocument(''); tabsStore.setActive(tab.id)"
             @mousedown="onMiddleClick($event, tab.id)"
           >
             <span class="title">{{ tab.title }}</span>
             <span class="close" title="关闭" @click.stop="tabsStore.closeTab(tab.id)">×</span>
           </button>
+          <div v-for="view in documents.values()" :key="view.id" class="tab extra"
+            :class="{ active: activeDocument === view.id }" role="tab" tabindex="0"
+            :aria-selected="activeDocument === view.id" :title="view.title" draggable="true"
+            @dragstart="startTransfer($event, view.home, view.restore)"
+            @click="activateDocument(view.id)" @keydown.enter.self="activateDocument(view.id)"
+            @auxclick.middle.prevent="view.close()">
+            <span class="title">{{ view.title }}</span>
+            <MoveMenu v-if="view.home === 'bottom'" to="bottom" @move="view.restore()" />
+            <span class="close" title="关闭" @click.stop="view.close()">×</span>
+          </div>
         </div>
       </div>
       <div
@@ -262,6 +274,7 @@ watch(
   -webkit-app-region: drag;
 }
 
+.tab.extra { max-width: 300px; cursor: pointer; box-sizing: border-box; font-size: 13px }
 .tab {
   position: relative;
   display: inline-flex;

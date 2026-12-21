@@ -6,6 +6,8 @@ import type {
   WorkspaceResult,
   WorkspaceTreeNode
 } from '../../../shared/ipc'
+import { exportDockLayout, hydrateDockLayout } from './dockLayout'
+import { resetPlacement } from '../components/dock/placement'
 import { tabsStore } from './tabs'
 import { layoutsStore } from './layouts'
 import { layoutStore } from './layout'
@@ -87,6 +89,7 @@ function buildLocalPayload(): WorkspaceLocalFile {
   return {
     version: LOCAL_CONFIG_VERSION,
     workbench: layoutStore.exportWorkbench(),
+    dock: exportDockLayout(root ?? ''),
     leftDockTree: leftDockStore.exportTree(),
     ideDockTree: root && ideRaw ? rewriteIdeDockPaths(ideRaw, root, 'toRel') : ideRaw,
     tabs: tabsStore.exportSession(),
@@ -101,16 +104,18 @@ function buildLocalPayload(): WorkspaceLocalFile {
 
 function applyLocalConfig(root: string, data: WorkspaceLocalFile | null): void {
   withUiPersistSuppressed(() => {
+    resetPlacement()
     layoutStore.hydrateWorkbench(data?.workbench ?? null)
     if (data?.leftDockTree != null) leftDockStore.hydrateFromDisk(data.leftDockTree)
     else leftDockStore.resetForWorkspace()
 
-    if (data?.ideDockTree != null) {
-      ideDockStore.hydrateFromDisk(rewriteIdeDockPaths(data.ideDockTree, root, 'toAbs'))
+    if (data?.ideDockTree !== undefined) {
+      ideDockStore.hydrateFromDisk(data.ideDockTree)
     } else {
       ideDockStore.resetForWorkspace()
     }
 
+    hydrateDockLayout(data?.dock)
     layoutsStore.bootstrapWorkspace(root, data?.chartLayouts ?? null)
     tabsStore.bootstrapWorkspace(root, data?.tabs ?? null)
 
@@ -186,6 +191,7 @@ async function refreshWorkspaceLists(): Promise<void> {
     window.api.listStrategies(root),
     window.api.listWorkspaceTree(root)
   ])
+  if (state.current?.path !== root) return
   state.indicators = indicators
   state.strategies = strategies
   state.workspaceTree = tree
@@ -248,15 +254,10 @@ async function startIndicatorWatch(workspacePath: string): Promise<void> {
   })
 }
 
+let openGeneration = 0
 async function openWorkspace(ws: WorkspaceResult): Promise<void> {
-  // Flush previous workspace before switching.
-  if (state.current?.path && state.current.path !== ws.path) {
-    await flushWorkspaceUiPersist()
-    clearWorkspaceUiPersist()
-  }
-
-  state.current = ws
-  remember(ws)
+  const token = ++openGeneration
+  if (state.current?.path === ws.path) return
   await window.api.ensureDemoIndicator(ws.path)
 
   let disk = await readWorkspaceLocalFile(ws.path)
@@ -266,10 +267,21 @@ async function openWorkspace(ws: WorkspaceResult): Promise<void> {
     migrated = !!disk
   }
 
+  if (disk?.ideDockTree) {
+    const tree = rewriteIdeDockPaths(disk.ideDockTree, ws.path, 'toAbs')
+    disk.ideDockTree = await ideDockStore.checkedTree(tree)
+  }
+  if (token !== openGeneration) return
+  if (state.current) await flushWorkspaceUiPersist()
+  if (token !== openGeneration) return
+  clearWorkspaceUiPersist()
+  state.current = ws
+  remember(ws)
   configureWorkspaceUiPersist(ws.path, buildLocalPayload)
   applyLocalConfig(ws.path, disk)
 
   await refreshWorkspaceLists()
+  if (token !== openGeneration) return
   // Chart indicator can be active without forcing an IdeDock editor tab.
   if (!state.activeEditorPath && state.activeIndicatorPath) {
     syncActiveEditor(state.activeIndicatorPath)
@@ -301,12 +313,14 @@ async function pickCreate(): Promise<boolean> {
 }
 
 function closeWorkspace(): void {
+  openGeneration++
   unsubscribeIndicatorWatch?.()
   unsubscribeIndicatorWatch = null
   void window.api.unwatchIndicators().catch(() => undefined)
-  void flushWorkspaceUiPersist().finally(() => {
-    clearWorkspaceUiPersist()
-  })
+  void flushWorkspaceUiPersist()
+  clearWorkspaceUiPersist()
+  resetPlacement()
+  hydrateDockLayout()
   tabsStore.clearWorkspaceSession()
   layoutsStore.clearWorkspace()
   withUiPersistSuppressed(() => {
@@ -402,9 +416,10 @@ function syncActiveEditor(path: string): void {
 }
 
 function openEditorFile(path: string): void {
+  const right = ideDockStore.opensOnRight(ideDockStore.fileTabId(path))
   syncActiveEditor(path)
   ideDockStore.openFileTab(path)
-  layoutStore.ensureRightOpen()
+  if (right) layoutStore.ensureRightOpen()
 }
 
 /** Drop a file from workspace tab list only (IdeDock already removed its tab). */

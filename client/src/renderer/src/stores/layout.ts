@@ -300,7 +300,7 @@ function focusIdeEditor(): void {
 }
 
 function focusIdeLogs(): void {
-  state.rightOpen = true
+  if (ideDockStore.opensOnRight('logs')) state.rightOpen = true
   ideDockStore.openBuiltin('logs')
   persistWorkbench()
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { dockLayout, locations, setPreference, type ViewKind } from '../stores/dockLayout'
 import { workspaceStore } from '../stores/workspace'
 import type {
   PythonEnvInfo,
@@ -15,11 +16,14 @@ type NewKind = 'venv' | 'conda' | 'uv'
 type ExistingKind = 'python' | 'venv' | 'conda' | 'uv'
 
 const SECTIONS: { id: SectionId; title: string; hint: string }[] = [
-  { id: 'workspace', title: '工作区', hint: '当前打开的目录' },
+  { id: 'workspace', title: '工作区', hint: '目录与视图打开位置' },
   { id: 'python', title: 'Python 环境', hint: '解释器与 hivelogic' },
   { id: 'appearance', title: '外观', hint: '即将提供' },
   { id: 'shortcuts', title: '快捷键', hint: '即将提供' }
 ]
+
+const viewLabels: Record<ViewKind, string> = { study: '回测报告', editor: '文件编辑器', logs: '日志' }
+const zoneLabels = { main: '主标签页', bottom: '底部面板', right: '右栏' }
 
 const KIND_LABEL: Record<PythonInterpreterKind, string> = {
   python: 'Python',
@@ -730,6 +734,22 @@ onUnmounted(() => {
       <div v-show="activeSection === 'workspace'" class="pane-body">
         <p class="lead">当前打开的工作区路径（本机）。</p>
         <code class="block">{{ workspaceStore.workspacePath.value || '—' }}</code>
+        <section class="dock-options" aria-label="视图打开位置">
+          <h2>视图打开位置</h2>
+          <p class="muted">{{ workspaceStore.workspacePath.value
+            ? '仅影响新打开的视图。选择「记住上次位置」后，按最近一次手动移动的位置打开。'
+            : '打开工作区后可单独设置此工作区的布局。' }}</p>
+          <label v-for="(label, kind) in viewLabels" :key="kind">
+            {{ label }}
+            <select :aria-label="label + '打开位置'" :disabled="!workspaceStore.workspacePath.value"
+              :value="dockLayout.preferences[kind]"
+              @change="setPreference(kind, ($event.target as HTMLSelectElement).value)">
+              <option v-for="zone in locations[kind]" :key="zone" :value="zone">{{ zoneLabels[zone] }}</option>
+              <option value="last">记住上次位置</option>
+            </select>
+          </label>
+          <p class="muted">重启后恢复文件标签、日志位置和底部面板布局。回测报告仅保留在本次会话中。</p>
+        </section>
       </div>
 
       <div v-show="activeSection === 'python'" id="python-env" class="pane-body wide">
@@ -1253,6 +1273,13 @@ onUnmounted(() => {
   max-width: none;
 }
 
+.dock-options { max-width: 560px; margin-top: 28px; font-size: 13px }
+.dock-options h2 { font-size: 15px; font-weight: 600 }
+.dock-options p { line-height: 1.6 }
+.dock-options label { display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--border-soft) }
+.dock-options select { width: min(180px, 100%); font: inherit; color: var(--text-strong);
+  background: var(--bg-elevated); padding: 6px 8px; border: 1px solid var(--border-soft); border-radius: 5px }
 .pane-body.wide {
   max-width: none;
 }

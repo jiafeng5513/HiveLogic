@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Splitpanes, Pane } from 'splitpanes'
-import CodeEditor, { type MdViewMode } from '../CodeEditor.vue'
-import LogsPane from '../LogsPane.vue'
+import type { MdViewMode } from '../CodeEditor.vue'
+import MoveMenu from './MoveMenu.vue'
+import { editors, previews, startTransfer, vOutlet } from './placement'
+import { moveOut } from './idePlacement'
 import AgentPanel from '../AgentPanel.vue'
 import WorkspaceTree from '../WorkspaceTree.vue'
 import WindowControls from '../WindowControls.vue'
@@ -45,8 +47,10 @@ const showWindowControls = computed(() => props.chromeHost && !chrome.usesNative
 
 const plusOpen = ref(false)
 const plusRoot = ref<HTMLElement | null>(null)
-const codeEditorRef = ref<InstanceType<typeof CodeEditor> | null>(null)
-const mdViewMode = ref<MdViewMode>('preview')
+const codeEditorRef = computed(() => editors.get(props.leaf.activeTabId ?? ''))
+const mdViewMode = computed<MdViewMode>(() =>
+  isMarkdownActive.value && (previews.get(props.leaf.activeTabId ?? '') ?? true) ? 'preview' : 'source'
+)
 const bodyRef = ref<HTMLElement | null>(null)
 const dropPos = computed((): DropPosition | null => {
   const h = dockDropHighlight.value
@@ -91,10 +95,8 @@ const addableItems = computed(() => {
 })
 
 watch(activeEditorPath, (path) => {
-  if (path && /\.md$/i.test(path)) mdViewMode.value = 'preview'
-  else mdViewMode.value = 'source'
   if (path) workspaceStore.syncActiveEditor(path)
-})
+}, { immediate: true })
 
 function selectTab(tab: DockTab): void {
   ideDockStore.activateTab(props.leaf.id, tab.id)
@@ -103,6 +105,7 @@ function selectTab(tab: DockTab): void {
 
 function closeTab(tab: DockTab, ev?: Event): void {
   ev?.stopPropagation()
+  if (editors.get(tab.id)?.canClose() === false) return
   const tree = ideDockStore.closeTab(props.leaf.id, tab.id)
   if (tab.kind === 'editor') workspaceStore.forgetEditorTab(tab.path)
   if (!tree) layoutStore.closeRightToEmpty()
@@ -135,7 +138,7 @@ function onPlusPick(id: (typeof DOCK_ADDABLE)[number]['id']): void {
 }
 
 function setMdViewMode(mode: MdViewMode): void {
-  mdViewMode.value = mode
+  if (activeTab.value) previews.set(activeTab.value.id, mode === 'preview')
   if (mode === 'source') void nextTick(() => codeEditorRef.value?.focus())
 }
 
@@ -147,7 +150,7 @@ function onToggleFileTree(): void {
 
 async function onSearchClick(): Promise<void> {
   if (isMarkdownActive.value && mdViewMode.value === 'preview') {
-    mdViewMode.value = 'source'
+    setMdViewMode('source')
     await nextTick()
   }
   codeEditorRef.value?.triggerFind()
@@ -172,10 +175,12 @@ function onFileTreeSplit(payload: SplitpanesResizePayload): void {
 function onTabDragStart(ev: DragEvent, tab: DockTab): void {
   if (!ev.dataTransfer) return
   ensureDockDragCleanup()
+  if (tab.kind === 'logs' || (tab.kind === 'editor' && tab.path)) {
+    startTransfer(ev, tab.kind === 'logs' ? 'bottom' : 'main', () => moveOut(tab))
+  }
   clearDockDropHighlight()
   const payload = JSON.stringify({ leafId: props.leaf.id, tabId: tab.id })
   ev.dataTransfer.setData(DRAG_MIME, payload)
-  ev.dataTransfer.setData('text/plain', payload)
   ev.dataTransfer.effectAllowed = 'move'
 }
 
@@ -184,7 +189,7 @@ function onTabDragEnd(): void {
 }
 
 function parseDrag(ev: DragEvent): { leafId: string; tabId: string } | null {
-  const raw = ev.dataTransfer?.getData(DRAG_MIME) || ev.dataTransfer?.getData('text/plain')
+  const raw = ev.dataTransfer?.getData(DRAG_MIME)
   if (!raw) return null
   try {
     const parsed = JSON.parse(raw) as { leafId: string; tabId: string }
@@ -211,7 +216,7 @@ function hitPosition(ev: DragEvent): DropPosition {
 
 function isDockDrag(ev: DragEvent): boolean {
   const types = [...((ev.dataTransfer?.types as string[]) || [])]
-  return types.includes(DRAG_MIME) || types.includes('text/plain')
+  return types.includes(DRAG_MIME)
 }
 
 function onBodyDragOver(ev: DragEvent): void {
@@ -303,6 +308,7 @@ onBeforeUnmount(() => {
         @drop="onTabBarDrop($event, tab.id)"
       >
         <span class="tab-label">{{ dockTabLabel(tab) }}</span>
+        <MoveMenu v-if="tab.kind === 'logs'" to="bottom" @move="moveOut(tab)" />
         <span class="tab-close" title="关闭" @click="closeTab(tab, $event)">×</span>
       </button>
 
@@ -418,19 +424,12 @@ onBeforeUnmount(() => {
         <AgentPanel />
       </template>
       <template v-else-if="activeTab?.kind === 'logs'">
-        <div class="logs-host">
-          <LogsPane />
-        </div>
+        <div v-outlet="'logs'" class="logs-host" />
       </template>
       <template v-else-if="activeTab?.kind === 'editor'">
         <Splitpanes class="editor-split" @resized="onFileTreeSplit">
           <Pane :size="editorPaneSize" :min-size="35">
-            <CodeEditor
-              v-if="activeEditorPath"
-              ref="codeEditorRef"
-              :path="activeEditorPath"
-              :md-view-mode="mdViewMode"
-            />
+            <div v-if="activeEditorPath" :key="activeTab.id" v-outlet="activeTab.id" class="logs-host" />
             <div v-else class="empty muted">从右侧文件树打开文件</div>
           </Pane>
           <Pane v-if="leaf.fileTreeOpen" :size="fileTreeSize" :min-size="16">

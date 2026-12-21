@@ -266,7 +266,7 @@ onBeforeUnmount(() => invalidate())
     <header>
       <span v-if="snapshot">{{ snapshot.exchange }} · {{ snapshot.symbol }} · {{ snapshot.timeframe }}</span>
       <span v-if="frozen">只读 · 仅本次会话 · {{ local ? '本地历史' : '图表行情' }} · 周期 {{ period }}</span>
-      <template v-else>
+      <template v-else-if="active">
         <select v-model="local" aria-label="行情来源" :disabled="busy">
           <option :value="false">图表行情</option><option :value="true">本地历史 · OKX</option>
         </select>
@@ -277,6 +277,7 @@ onBeforeUnmount(() => invalidate())
         <label>周期 <input v-model.number="period" type="number" min="1" max="100" /></label>
         <button :disabled="busy" @click="run">{{ busy ? (local ? '补齐历史并核对…' : '核对中…') : '重新运行' }}</button>
       </template>
+      <button v-else @click="emit('revealChart')">返回来源图格后可重新运行</button>
       <template v-if="focusedTime !== undefined">
         <span class="focus-label" role="status">仅看{{ focusedTrade ? '交易 #' + focusedTrade : '未平仓买入' }} · 蓝色为选中点</span>
         <button @click="clearFocus">退出聚焦</button>

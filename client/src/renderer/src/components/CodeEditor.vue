@@ -22,6 +22,13 @@ const host = ref<HTMLDivElement | null>(null)
 let editor: monaco.editor.IStandaloneCodeEditor | null = null
 let saveTimer: number | undefined
 let suppressSave = false
+let dirty = false
+let editVersion = 0
+let saveQueue = Promise.resolve()
+function canClose() {
+  if (!dirty) return true
+  return window.confirm('文件仍有未保存的更改。关闭可能丢失这些修改，继续关闭？')
+}
 const currentPath = ref<string | null>(null)
 const sourceText = ref('')
 
@@ -69,7 +76,10 @@ async function loadActiveFile(opts?: { quiet?: boolean }): Promise<void> {
     return
   }
   try {
+    const version = editVersion
     const text = await window.api.readTextFile(path)
+    if (!editor || dirty || version !== editVersion) return
+    if (currentPath.value === path && editor.getValue() === text) return
     currentPath.value = path
     sourceText.value = text
     suppressSave = true
@@ -88,44 +98,54 @@ async function loadActiveFile(opts?: { quiet?: boolean }): Promise<void> {
 function scheduleSave(): void {
   if (suppressSave || !editor || !currentPath.value) return
   if (saveTimer) window.clearTimeout(saveTimer)
-  saveTimer = window.setTimeout(async () => {
-    if (!editor || !currentPath.value) return
-    try {
-      const value = editor.getValue()
-      sourceText.value = value
-      await window.api.writeTextFile(currentPath.value, value)
-      layoutStore.appendLog(`已保存 ${currentPath.value}`)
-      const n = currentPath.value.replace(/\\/g, '/').toLowerCase()
-      if (n.includes('/indicators/') && n.endsWith('.py')) {
-        await recalculateActivePythonIndicator('editor-save')
+  dirty = true
+  const version = ++editVersion
+  saveTimer = window.setTimeout(() => {
+    saveTimer = undefined
+    const path = currentPath.value
+    if (!path || !editor) return
+    const value = editor.getValue()
+    saveQueue = saveQueue.then(async () => {
+      try {
+        await window.api.writeTextFile(path, value)
+        if (version === editVersion) dirty = false
+        layoutStore.appendLog(`已保存 ${path}`)
+        const n = path.replace(/\\/g, '/').toLowerCase()
+        if (editor && n.includes('/indicators/') && n.endsWith('.py')) {
+          await recalculateActivePythonIndicator('editor-save')
+        }
+      } catch (error) {
+        layoutStore.appendLog(`保存失败: ${String(error)}`)
       }
-    } catch (error) {
-      layoutStore.appendLog(`保存失败: ${String(error)}`)
-    }
+    })
   }, 500)
 }
 
-function sameScriptPath(a: string | null | undefined, b: string | null | undefined): boolean {
-  if (!a || !b) return false
-  const norm = (p: string) => p.replace(/\\/g, '/').toLowerCase()
-  return norm(a) === norm(b) || norm(a).endsWith('/' + norm(b).split('/').pop()!)
+let viewState: monaco.editor.ICodeEditorViewState | null = null
+function remember() {
+  if (editor) viewState = editor.saveViewState()
+}
+function layout() {
+  editor?.layout()
+  if (editor && host.value?.isConnected && viewState) {
+    editor.restoreViewState(viewState)
+    viewState = null
+  }
 }
 
-async function revealLocation(file: string | null, line: number | null): Promise<void> {
-  if (!editor) return
-  if (file && !sameScriptPath(file, workspaceStore.state.activeEditorPath)) {
-    workspaceStore.openEditorFile(file)
-    await loadActiveFile({ quiet: true })
-  }
-  layoutStore.focusIdeEditor()
+async function applyReveal() {
+  const reveal = layoutStore.state.editorReveal
+  if (!editor || !currentPath.value || !reveal) return
+  const target = reveal.file ?? workspaceStore.state.activeEditorPath
+  if (currentPath.value.replace(/\\/g, '/') !== target?.replace(/\\/g, '/')) return
   await nextTick()
-  if (line != null && line >= 1) {
-    editor.revealLineInCenter(line)
-    editor.setPosition({ lineNumber: line, column: 1 })
-    editor.focus()
-  } else {
-    editor.focus()
+  if (!editor || !host.value?.isConnected || layoutStore.state.editorReveal !== reveal) return
+  if (reveal.line && reveal.line >= 1) {
+    editor.revealLineInCenter(reveal.line)
+    editor.setPosition({ lineNumber: reveal.line, column: 1 })
   }
+  editor.focus()
+  layoutStore.clearEditorReveal()
 }
 
 function triggerFind(): void {
@@ -158,6 +178,7 @@ onMounted(async () => {
     scheduleSave()
   })
   await loadActiveFile()
+  await applyReveal()
 })
 
 watch(
@@ -170,19 +191,11 @@ watch(
 watch(
   () => workspaceStore.state.activeFileEpoch,
   () => {
-    void loadActiveFile({ quiet: true })
+    if (props.path === workspaceStore.state.activeIndicatorPath && !dirty) void loadActiveFile({ quiet: true })
   }
 )
 
-watch(
-  () => layoutStore.state.editorReveal,
-  (reveal) => {
-    if (!reveal) return
-    void revealLocation(reveal.file, reveal.line).finally(() => {
-      layoutStore.clearEditorReveal()
-    })
-  }
-)
+watch(() => layoutStore.state.editorReveal, applyReveal, { flush: 'post' })
 
 watch(
   () => props.mdViewMode,
@@ -202,6 +215,9 @@ onBeforeUnmount(() => {
 })
 
 defineExpose({
+  canClose,
+  layout,
+  remember,
   currentPath,
   isMarkdown,
   focus,

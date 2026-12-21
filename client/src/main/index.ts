@@ -596,6 +596,24 @@ function registerIpc(): void {
     return toWorkspaceResult(dir)
   })
 
+  ipcMain.on(IPC.saveLayoutOnExit, (event, root: string, json: string) => {
+    try {
+      const dir = join(root, '.hivelogic')
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'local.json'), json, 'utf-8')
+      event.returnValue = true
+    } catch (error) {
+      console.error('Failed to save workspace layout on exit', error)
+      event.returnValue = false
+    }
+  })
+
+  ipcMain.handle(IPC.existingFiles, (_event, paths: string[]) =>
+    paths.filter(path => {
+      try { return statSync(path).isFile() } catch { return false }
+    })
+  )
+
   ipcMain.handle(IPC.readTextFile, async (_event, filePath: string): Promise<string> => {
     return readFileSync(filePath, 'utf-8')
   })

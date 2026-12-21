@@ -4,13 +4,12 @@ import DockTree from './dock/DockTree.vue'
 import WindowControls from './WindowControls.vue'
 import PanelToggle from './PanelToggle.vue'
 import { layoutStore } from '../stores/layout'
-import { ideDockStore, topRightLeafId, type DockNode } from '../stores/ideDock'
+import { ideDockStore, topRightLeafId } from '../stores/ideDock'
 import { useWindowChrome } from '../composables/useWindowChrome'
 
 const { chrome } = useWindowChrome()
 const showWindowControls = computed(() => !chrome.usesNativeControls)
-/** readonly(store) widens tabs to readonly arrays; cast back for the renderer. */
-const tree = computed(() => ideDockStore.state.tree as DockNode | null)
+const tree = computed(ideDockStore.rightTree)
 const chromeHostLeafId = computed(() => (tree.value ? topRightLeafId(tree.value) : null))
 </script>
 

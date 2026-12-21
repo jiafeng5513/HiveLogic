@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted } from 'vue'
+import { savePendingLayoutOnExit } from './utils/workspaceUiPersist'
 import WelcomeView from './components/WelcomeView.vue'
 import Workbench from './components/Workbench.vue'
 import { workspaceStore } from './stores/workspace'
@@ -12,6 +13,7 @@ let unsubAppLog: (() => void) | null = null
 let unsubSdkProgress: (() => void) | null = null
 
 onMounted(() => {
+  window.addEventListener('beforeunload', savePendingLayoutOnExit)
   void nextTick(() => {
     window.api.notifyUiReady()
   })
@@ -42,6 +44,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('beforeunload', savePendingLayoutOnExit)
   unsubAppLog?.()
   unsubSdkProgress?.()
   unsubAppLog = null

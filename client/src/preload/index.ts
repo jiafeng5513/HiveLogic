@@ -33,6 +33,10 @@ const api = {
     ipcRenderer.invoke(IPC.workspaceExists, workspacePath),
   getDefaultWorkspace: (): Promise<WorkspaceResult | null> =>
     ipcRenderer.invoke(IPC.getDefaultWorkspace),
+  // Only used during unload, when the renderer cannot wait for an asynchronous reply.
+  saveLayoutOnExit: (root: string, json: string): boolean =>
+    ipcRenderer.sendSync(IPC.saveLayoutOnExit, root, json),
+  existingFiles: (paths: string[]): Promise<string[]> => ipcRenderer.invoke(IPC.existingFiles, paths),
   readTextFile: (filePath: string): Promise<string> =>
     ipcRenderer.invoke(IPC.readTextFile, filePath),
   writeTextFile: (filePath: string, content: string): Promise<void> =>

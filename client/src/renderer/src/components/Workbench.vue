@@ -2,6 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { Splitpanes, Pane } from 'splitpanes'
 import GlobalMenu from './GlobalMenu.vue'
+import DropTarget from './dock/DropTarget.vue'
+import DockSurfaces from './dock/DockSurfaces.vue'
 import BottomDock from './dock/BottomDock.vue'
 import TabBar from './TabBar.vue'
 import PanelToggle from './PanelToggle.vue'
@@ -90,6 +92,8 @@ const centerSize = computed(() => {
 
         <Pane :size="centerSize" :min-size="30">
           <div class="col center-col">
+            <DropTarget zone="main" />
+            <DropTarget zone="bottom" />
             <div
               class="col-chrome center-chrome"
               :style="{
@@ -155,11 +159,14 @@ const centerSize = computed(() => {
         </Pane>
       </Splitpanes>
     </div>
+    <DropTarget zone="right" />
+    <DockSurfaces />
     <StatusBar />
   </div>
 </template>
 
 <style scoped>
+.workbench, .center-col { position: relative }
 .workbench {
   display: flex;
   flex-direction: column;

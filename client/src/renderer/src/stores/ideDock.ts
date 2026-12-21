@@ -1,3 +1,5 @@
+import { focusMoved, documents, bottomLogs } from '../components/dock/placement'
+import { initialZone } from './dockLayout'
 import { reactive, readonly } from 'vue'
 import { requestWorkspaceUiPersist } from '../utils/workspaceUiPersist'
 
@@ -213,6 +215,17 @@ function prune(node: DockNode): DockNode | null {
   }
 }
 
+// Project the session layout without mutating the saved right-hand tree.
+function rightTree(): DockNode | null {
+  if (!state.tree) return null
+  const tree = cloneNode(state.tree)
+  for (const leaf of collectLeaves(tree)) {
+    leaf.tabs = leaf.tabs.filter(tab => !documents.has(tab.id) && !(tab.id === 'logs' && bottomLogs.value))
+    ensureActive(leaf)
+  }
+  return prune(tree)
+}
+
 function isDockTab(raw: unknown): raw is DockTab {
   if (!raw || typeof raw !== 'object') return false
   const t = raw as DockTab
@@ -278,10 +291,31 @@ function notify(): void {
   for (const fn of listeners) fn()
 }
 
+// Validate before mounting editors so deleted paths never start an asynchronous read.
+async function checkedTree(raw: unknown): Promise<DockNode | null> {
+  const tree = hydrateNode(raw)
+  if (!tree) return null
+  const leaves = collectLeaves(tree)
+  const paths = leaves.flatMap(leaf => leaf.tabs.flatMap(tab =>
+    tab.kind === 'editor' && tab.path ? [tab.path] : []))
+  const existing = new Set(paths.length ? await window.api.existingFiles(paths) : [])
+  const seen = new Set<string>()
+  for (const leaf of leaves) {
+    leaf.tabs = leaf.tabs.filter(tab => {
+      if (tab.kind === 'editor' && tab.path && !existing.has(tab.path)) return false
+      if (seen.has(tab.id)) return false
+      seen.add(tab.id)
+      return true
+    })
+    ensureActive(leaf)
+  }
+  return prune(tree)
+}
+
 /** Replace tree from disk / migration (caller suppresses persist). */
 function hydrateFromDisk(raw: unknown): void {
   const parsed = hydrateNode(raw)
-  state.tree = parsed ?? createDefaultDockTree()
+  state.tree = raw === null ? null : parsed ?? createDefaultDockTree()
   for (const fn of listeners) fn()
 }
 
@@ -352,6 +386,7 @@ function removeTabEverywhere(root: DockNode, tabId: string): void {
 }
 
 function addBuiltinToLeaf(leafId: string, kind: BuiltinDockKind): void {
+  if (focusMoved(kind)) return
   replaceRoot((root) => {
     removeTabEverywhere(root, kind)
     const leaf = findLeaf(root, leafId)
@@ -363,6 +398,7 @@ function addBuiltinToLeaf(leafId: string, kind: BuiltinDockKind): void {
 }
 
 function openFileInLeaf(leafId: string, path: string, opts?: { fileTree?: boolean }): void {
+  if (focusMoved(fileTabId(path))) return
   if (!path) return
   const tab = editorTab(path)
   replaceRoot((root) => {
@@ -413,6 +449,7 @@ function openFileView(leafId: string, opts?: { fileTree?: boolean; path?: string
 
 /** Open/focus a file tab in a sensible leaf; create default tree if empty. */
 function openFileTab(path: string, opts?: { fileTree?: boolean }): void {
+  if (focusMoved(fileTabId(path))) return
   if (!state.tree) {
     const leaf = createLeaf([editorTab(path)])
     if (opts?.fileTree) leaf.fileTreeOpen = true
@@ -449,6 +486,7 @@ function openFileTab(path: string, opts?: { fileTree?: boolean }): void {
 }
 
 function openBuiltin(kind: BuiltinDockKind): void {
+  if (focusMoved(kind)) return
   if (!state.tree) {
     resetToDefault()
   }
@@ -625,7 +663,14 @@ function onChange(fn: TreeListener): () => void {
   return () => listeners.delete(fn)
 }
 
+function opensOnRight(id: string): boolean {
+  if (documents.has(id) || (id === 'logs' && bottomLogs.value)) return false
+  if (state.tree && findTabLocation(state.tree, id)) return true
+  return initialZone(id === 'logs' ? 'logs' : 'editor') === 'right'
+}
+
 export const ideDockStore = {
+  opensOnRight,
   state: readonly(state),
   isEmpty: isEmptyDock,
   resetToDefault,
@@ -651,7 +696,9 @@ export const ideDockStore = {
   dockTabLabel,
   createDefaultDockTree,
   topRightLeafId,
+  checkedTree,
   hydrateFromDisk,
   resetForWorkspace,
-  exportTree
+  exportTree,
+  rightTree
 }

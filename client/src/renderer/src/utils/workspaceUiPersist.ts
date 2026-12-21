@@ -1,3 +1,4 @@
+import type { DockLayout } from '../stores/dockLayout'
 /**
  * W1: persist workbench / docks / tabs / chart layouts / enabled indicators
  * into `<workspace>/.hivelogic/local.json` (gitignored), replacing localStorage.
@@ -26,6 +27,7 @@ export type PersistedWorkbenchSlice = {
 
 export type WorkspaceLocalFile = {
   version: typeof LOCAL_CONFIG_VERSION
+  dock?: DockLayout
   workbench?: PersistedWorkbenchSlice
   leftDockTree?: unknown
   ideDockTree?: unknown
@@ -48,6 +50,7 @@ let workspaceRoot: string | null = null
 let buildPayload: PayloadBuilder | null = null
 let suppress = 0
 let timer: ReturnType<typeof setTimeout> | null = null
+let pendingWrite: symbol | undefined
 let writeChain: Promise<void> = Promise.resolve()
 
 const FLUSH_MS = 280
@@ -79,6 +82,7 @@ export function clearWorkspaceUiPersist(): void {
     clearTimeout(timer)
     timer = null
   }
+  pendingWrite = undefined
   workspaceRoot = null
   buildPayload = null
 }
@@ -100,16 +104,30 @@ export async function flushWorkspaceUiPersist(): Promise<void> {
   }
   const root = workspaceRoot
   const payload = buildPayload()
+  const ticket = Symbol()
+  pendingWrite = ticket
   writeChain = writeChain
     .then(async () => {
       await ensureWorkspaceMarker(root)
       const path = localConfigPath(root)
       await window.api.writeTextFile(path, `${JSON.stringify(payload, null, 2)}\n`)
+      if (pendingWrite === ticket) pendingWrite = undefined
     })
     .catch((err) => {
       console.error('[workspaceUiPersist] write failed', err)
     })
   await writeChain
+}
+
+// A trailing timer or an in-flight marker check can outlive the renderer.
+export function savePendingLayoutOnExit(): void {
+  if (!workspaceRoot || !buildPayload || (!timer && !pendingWrite)) return
+  const json = JSON.stringify(buildPayload(), null, 2) + '\n'
+  if (window.api.saveLayoutOnExit(workspaceRoot, json)) {
+    if (timer) clearTimeout(timer)
+    timer = null
+    pendingWrite = undefined
+  }
 }
 
 async function ensureWorkspaceMarker(root: string): Promise<void> {
@@ -247,7 +265,8 @@ export function rewriteIdeDockPaths(
           : 'file:'
       return { ...t, path: nextPath, id }
     })
-    return { ...node, tabs }
+    const activeIndex = node.tabs.findIndex(t => t?.id === node.activeTabId)
+    return { ...node, tabs, activeTabId: tabs[activeIndex]?.id ?? node.activeTabId }
   }
   if (node.type === 'split' && Array.isArray(node.children)) {
     return {

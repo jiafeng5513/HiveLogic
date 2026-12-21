@@ -17,4 +17,4 @@ Release 仍恢复上次工作区，否则进起始页；「新建工作区」会
 
 在 client 目录运行 `npm run typecheck` 检查主进程、预加载、构建配置和 Vue 渲染进程。运行 `npm run build` 验证打包。
 
-`npm run test:dock` 在 Node 和 jsdom 中挂载底部 Dock 与回测组件，模拟图表、行情和窗口尺寸变化，检查折叠、最大化、交易聚焦和标记清理。无需启动 Electron 或访问交易所。实际像素布局、原生拖动和图表绘制仍需在可启动桌面窗口的环境中按[计划 13](../docs/implementation/13-工作区布局与Dock系统改造.md)验收。
+`npm run test:dock` 在 Node 和 jsdom 中挂载底部 Dock 与回测组件，模拟图表、行情和窗口尺寸变化，检查折叠、最大化、交易聚焦、跨图恢复、固定报告、跨区移动和布局恢复。编辑器测试使用模拟 Monaco，验证同一实例、视图状态恢复调用和延迟保存。无需启动 Electron 或访问交易所。实际像素布局、原生拖动和图表绘制仍需在可启动桌面窗口的环境中按[计划 13](../docs/implementation/13-工作区布局与Dock系统改造.md)验收。

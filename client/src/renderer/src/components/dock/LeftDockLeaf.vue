@@ -121,8 +121,6 @@ function watchlistLabel(item: WatchlistItem): string {
 
 function selectIndicator(path: string): void {
   workspaceStore.setActiveIndicator(path)
-  layoutStore.setMode('code')
-  layoutStore.focusIdeEditor()
   if (workspaceStore.isIndicatorEnabled(path)) {
     schedulePythonRecalculate('select-indicator', 200)
   }
@@ -142,8 +140,6 @@ function onToggleIndicator(path: string, ev: Event): void {
 
 function selectStrategy(path: string): void {
   workspaceStore.openEditorFile(path)
-  layoutStore.setMode('code')
-  layoutStore.focusIdeEditor()
 }
 
 function onTabDragStart(ev: DragEvent, tab: LeftDockTab): void {
