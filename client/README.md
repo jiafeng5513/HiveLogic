@@ -12,3 +12,9 @@ npm run dev
 
 开发态启动优先打开仓库根目录的 [`../workspace`](../workspace)（覆盖上次工作区；可用 `HIVELOGIC_WORKSPACE` 覆盖）。  
 Release 仍恢复上次工作区，否则进起始页；「新建工作区」会从同一模板复制参考内容。主图默认通过 Binance 公开行情加载 `BTCUSDT` / `1h`。
+
+## 客户端检查
+
+在 client 目录运行 `npm run typecheck` 检查主进程、预加载、构建配置和 Vue 渲染进程。运行 `npm run build` 验证打包。
+
+`npm run test:dock` 在 Node 和 jsdom 中挂载底部 Dock 与回测组件，模拟图表、行情和窗口尺寸变化，检查折叠、最大化、交易聚焦和标记清理。无需启动 Electron 或访问交易所。实际像素布局、原生拖动和图表绘制仍需在可启动桌面窗口的环境中按[计划 13](../docs/implementation/13-工作区布局与Dock系统改造.md)验收。

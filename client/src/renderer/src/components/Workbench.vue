@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { Splitpanes, Pane } from 'splitpanes'
 import GlobalMenu from './GlobalMenu.vue'
-import StudyPanel from './StudyPanel.vue'
+import BottomDock from './dock/BottomDock.vue'
 import TabBar from './TabBar.vue'
 import PanelToggle from './PanelToggle.vue'
 import LeftSidebar from './LeftSidebar.vue'
@@ -116,36 +116,37 @@ const centerSize = computed(() => {
                 <WindowControls v-if="showCenterControls" />
               </div>
             </div>
-            <div class="col-body tab-stage">
-              <div v-show="activeKind === 'settings'" class="stage-layer">
-                <SettingsTab />
-              </div>
-              <div v-if="activeNewTabId" v-show="activeKind === 'newtab'" class="stage-layer">
-                <NewTabPage :tab-id="activeNewTabId" />
-              </div>
-              <div v-if="screenerAlive" v-show="activeKind === 'screener'" class="stage-layer">
-                <ScreenerPage />
-              </div>
-              <template v-for="tab in tabsStore.chartTabs.value" :key="tab.id">
-                <div
-                  v-if="tabsStore.isChartAlive(tab.id)"
-                  v-show="activeKind === 'chart' && tab.id === tabsStore.state.activeTabId"
-                  class="stage-layer"
-                >
-                  <GridChartPanel
-                    :tab-id="tab.id"
-                    :symbol="tab.symbol"
-                    :exchange="tab.exchange || 'binance'"
-                    :product="tab.product || tab.market || 'spot'"
-                    :timeframe="tab.timeframe"
-                    :grid-layout="tab.gridLayout || '1x1'"
-                    :layout-id="tab.layoutId"
-                    :active="tab.id === tabsStore.state.activeTabId"
-                  />
+            <BottomDock>
+              <div class="col-body tab-stage">
+                <div v-show="activeKind === 'settings'" class="stage-layer">
+                  <SettingsTab />
                 </div>
-              </template>
-            </div>
-            <StudyPanel />
+                <div v-if="activeNewTabId" v-show="activeKind === 'newtab'" class="stage-layer">
+                  <NewTabPage :tab-id="activeNewTabId" />
+                </div>
+                <div v-if="screenerAlive" v-show="activeKind === 'screener'" class="stage-layer">
+                  <ScreenerPage />
+                </div>
+                <template v-for="tab in tabsStore.chartTabs.value" :key="tab.id">
+                  <div
+                    v-if="tabsStore.isChartAlive(tab.id)"
+                    v-show="activeKind === 'chart' && tab.id === tabsStore.state.activeTabId"
+                    class="stage-layer"
+                  >
+                    <GridChartPanel
+                      :tab-id="tab.id"
+                      :symbol="tab.symbol"
+                      :exchange="tab.exchange || 'binance'"
+                      :product="tab.product || tab.market || 'spot'"
+                      :timeframe="tab.timeframe"
+                      :grid-layout="tab.gridLayout || '1x1'"
+                      :layout-id="tab.layoutId"
+                      :active="tab.id === tabsStore.state.activeTabId"
+                    />
+                  </div>
+                </template>
+              </div>
+            </BottomDock>
           </div>
         </Pane>
 

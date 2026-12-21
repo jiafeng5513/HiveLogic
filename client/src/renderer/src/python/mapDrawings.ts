@@ -2,7 +2,7 @@
  * Map Python envelope drawings (time + value) onto TradeCanvas IndicatorDrawing
  * points (bar index + value). Unmatched times are dropped — never snap to nearest.
  */
-import type { DataSeries, IndicatorDrawing, IndicatorPoint } from '@tradecanvas/chart'
+import type { DataSeries, IndicatorDrawing, IndicatorPoint, IndicatorTableCell } from '@tradecanvas/chart'
 import { normalizeBarTime } from './seriesCache'
 
 type TimePoint = { time: number; value: number }
@@ -176,7 +176,7 @@ export function mapDrawingsToBars(
         dropped += 1
         continue
       }
-      const cells = []
+      const cells: IndicatorTableCell[] = []
       for (const cell of cellsRaw) {
         const c = asRecord(cell)
         if (!c) continue

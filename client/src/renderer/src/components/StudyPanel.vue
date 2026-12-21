@@ -6,10 +6,10 @@ import type { StudyReport, StudyRequest } from '@shared/ipc'
 import { chartHosts } from '../stores/chartHosts'
 import { tabsStore } from '../stores/tabs'
 import { workspaceStore } from '../stores/workspace'
-import { studyRequest } from '../stores/study'
 import { normalizeBarTime } from '../python/seriesCache'
 
-const open = ref(false)
+const props = defineProps<{ active: boolean }>()
+const emit = defineEmits<{ revealChart: [] }>()
 const busy = ref(false)
 const error = ref('')
 const period = ref(3)
@@ -38,6 +38,19 @@ const clock = computed(() => new Intl.DateTimeFormat('sv-SE', {
 }))
 const report = shallowRef<StudyReport>()
 const snapshot = shallowRef<StudyRequest>()
+const focusedTime = ref<number>()
+const locationHint = ref('')
+// Match actual fills, never the decision candle or the nearest visible bar.
+const tradeByTime = computed(() => {
+  const index = new Map<number, number>()
+  report.value?.performance.trades.forEach((trade, i) => {
+    index.set(trade.entryTime, i + 1)
+    index.set(trade.exitTime, i + 1)
+  })
+  return index
+})
+const focusedTrade = computed(() => focusedTime.value === undefined
+  ? undefined : tradeByTime.value.get(focusedTime.value))
 let target: Chart | undefined
 let markers: string[] = []
 let generation = 0
@@ -91,6 +104,25 @@ function clearMarkers() {
 function drawMarkers() {
   clearMarkers()
   if (!target || !report.value) return
+  if (focusedTime.value !== undefined) {
+    const id = focusedTrade.value
+    const loaded = new Set(target.getData().map(b => normalizeBarTime(b.time)))
+    for (const f of report.value.fills) {
+      const active = f.time === focusedTime.value
+      if (!active && (id === undefined || tradeByTime.value.get(f.time) !== id)) continue
+      if (!loaded.has(f.time)) {
+        locationHint.value = '部分成交超出已加载行情'
+        continue
+      }
+      const buy = f.side === 'buy'
+      markers.push(target.addSignalMarker({
+        time: f.time, price: Number(f.price), direction: buy ? 'long' : 'short',
+        color: active ? '#459aff' : undefined, confidence: 1, source: 'HiveLogic S1',
+        label: (id === undefined ? '持仓' : '#' + id) + (buy ? ' 买' : ' 卖')
+      }))
+    }
+    return
+  }
   const fills = showFills.value ? report.value.fills : []
   const occupied = new Set(fills.map(f => f.time))
   if (showEvents.value) {
@@ -106,12 +138,19 @@ function drawMarkers() {
   }
 }
 watch([showEvents, showFills], drawMarkers)
+function clearFocus() {
+  focusedTime.value = undefined
+  locationHint.value = ''
+  drawMarkers()
+}
 
 function invalidate(message = '') {
   generation++
   window.clearTimeout(refresh)
   window.clearInterval(monitor)
   busy.value = false
+  focusedTime.value = undefined
+  locationHint.value = ''
   clearMarkers()
   target = undefined
   report.value = undefined
@@ -122,7 +161,6 @@ function close() {
   invalidate()
   unsubscribe?.()
   unsubscribe = undefined
-  open.value = false
 }
 function current() {
   try {
@@ -135,8 +173,21 @@ function current() {
   invalidate('图表、参数或已收盘行情已改变，请重新运行')
   return false
 }
-function locate(time: number) {
-  if (current()) target?.goToTime(time)
+function locate(time: number, focusFill = false) {
+  if (!current() || !target) return
+  // goToTime clamps out-of-range timestamps to the first or last loaded bar.
+  if (!target.getData().some(b => normalizeBarTime(b.time) === time)) {
+    clearFocus()
+    locationHint.value = stamp(time) + ' 的 K 线尚未加载，请先补充图表历史'
+    return
+  }
+  if (focusFill) {
+    focusedTime.value = time
+    locationHint.value = ''
+    drawMarkers()
+  } else if (focusedTime.value !== undefined || locationHint.value) clearFocus()
+  emit('revealChart')
+  target.goToTime(time)
 }
 async function run() {
   invalidate()
@@ -163,8 +214,8 @@ async function run() {
   }
 }
 
-watch(studyRequest, () => {
-  open.value = true
+watch(() => props.active, active => {
+  if (!active) return close()
   view.value = 'overview'
   filter.value = 'all'
   unsubscribe ??= window.api.onIndicatorFileChanged(({ event, path }) => {
@@ -173,16 +224,14 @@ watch(studyRequest, () => {
     refresh = window.setTimeout(run, 400)
   })
   void run()
-})
-watch([period, local, count, offset], () => { if (open.value) invalidate('参数已变更，请重新运行') })
-watch([() => tabsStore.state.activeTabId, workspaceStore.workspacePath], close)
+}, { immediate: true })
+watch([period, local, count, offset], () => { invalidate('参数已变更，请重新运行') })
 onBeforeUnmount(close)
 </script>
 
 <template>
-  <section v-if="open" class="study">
+  <section v-if="active" class="study">
     <header>
-      <strong>突破回测</strong>
       <span v-if="snapshot">{{ snapshot.exchange }} · {{ snapshot.symbol }} · {{ snapshot.timeframe }}</span>
       <select v-model="local" aria-label="行情来源" :disabled="busy">
         <option :value="false">图表行情</option><option :value="true">本地历史 · OKX</option>
@@ -193,12 +242,16 @@ onBeforeUnmount(close)
       </template>
       <label>周期 <input v-model.number="period" type="number" min="1" max="100" /></label>
       <button :disabled="busy" @click="run">{{ busy ? (local ? '补齐历史并核对…' : '核对中…') : '重新运行' }}</button>
-      <template v-if="report">
+      <template v-if="focusedTime !== undefined">
+        <span class="focus-label" role="status">仅看{{ focusedTrade ? '交易 #' + focusedTrade : '未平仓买入' }} · 蓝色为选中点</span>
+        <button @click="clearFocus">退出聚焦</button>
+      </template>
+      <template v-else-if="report">
         <label title="金色圆点。同根有成交时优先显示成交箭头。已加载收盘突破指标时建议关闭"><input type="checkbox" v-model="showEvents" />事件点</label>
         <label title="绿色向上为模拟买入，红色向下为模拟卖出"><input type="checkbox" v-model="showFills" />成交箭头</label>
       </template>
-      <button class="end" aria-label="关闭回放" @click="close">×</button>
     </header>
+    <div v-if="locationHint" role="status" class="caption">{{ locationHint }}</div>
     <pre v-if="error">{{ error }}</pre>
     <template v-if="snapshot && report">
       <div class="caption">
@@ -221,10 +274,12 @@ onBeforeUnmount(close)
         <StudyOverview v-if="view === 'overview'" :stats="report.performance" :equity="report.equity"
           :start="startTime" :stamp="stamp" @locate="locate" />
         <table v-else-if="view === 'trades'">
-          <thead><tr><th>买入时间 ↗</th><th>卖出时间 ↗</th><th>买入价</th><th>卖出价</th><th>持仓根数</th><th>手续费</th><th>净损益</th><th>净收益率</th></tr></thead>
-          <tbody><tr v-for="t in report.performance.trades" :key="t.entryTime">
-            <td><button @click="locate(t.entryTime)">{{ stamp(t.entryTime) }}</button></td>
-            <td><button @click="locate(t.exitTime)">{{ stamp(t.exitTime) }}</button></td>
+          <thead><tr><th>编号</th><th>买入时间 ↗</th><th>卖出时间 ↗</th><th>买入价</th><th>卖出价</th><th>持仓根数</th><th>手续费</th><th>净损益</th><th>净收益率</th></tr></thead>
+          <tbody><tr v-for="(t, i) in report.performance.trades" :key="t.entryTime"
+            class="trade" :class="{ focused: focusedTrade === i + 1 }" @click="locate(t.entryTime, true)">
+            <td>#{{ i + 1 }}</td>
+            <td><button :aria-pressed="focusedTime === t.entryTime" @click.stop="locate(t.entryTime, true)">{{ stamp(t.entryTime) }}</button></td>
+            <td><button :aria-pressed="focusedTime === t.exitTime" @click.stop="locate(t.exitTime, true)">{{ stamp(t.exitTime) }}</button></td>
             <td>{{ number(t.entry) }}</td><td>{{ number(t.exit) }}</td><td>{{ t.bars }}</td>
             <td>{{ number(t.fees) }}</td><td>{{ number(t.pnl) }}</td><td>{{ (Number(t.returnRate)*100).toFixed(2) }}%</td>
           </tr></tbody>
@@ -237,15 +292,16 @@ onBeforeUnmount(close)
               <td><button @click="locate(e.time)">{{ stamp(e.available) }}</button></td>
               <td>{{ number(e.threshold) }}</td><td>{{ number(e.close) }}</td>
               <td>{{ e.forward === null ? '样本不足' : (e.forward*100).toFixed(2)+'%' }}</td>
-              <td><button v-if="e.fillTime !== null" @click="locate(e.fillTime)">{{ stamp(e.fillTime) }} ↗</button>
+              <td><button v-if="e.fillTime !== null" @click="locate(e.fillTime, true)">{{ stamp(e.fillTime) }} ↗</button>
                 <span v-else>{{ e.status === 'already_long' ? '已有持仓' : '无下一根' }}</span></td>
             </tr>
           </tbody>
         </table>
         <table v-else>
           <thead><tr><th>成交时间 ↗</th><th>决策来源 ↗</th><th>成交价</th><th>数量</th><th>费用</th><th>剩余现金</th></tr></thead>
-          <tbody><tr v-for="f in report.fills" :key="f.time">
-            <td><button @click="locate(f.time)">{{ stamp(f.time) }} {{ f.side === 'buy' ? '买' : '卖' }}</button></td>
+          <tbody><tr v-for="f in report.fills" :key="f.time"
+            :class="{ focused: focusedTime === f.time }">
+            <td><button @click="locate(f.time, true)">{{ stamp(f.time) }} {{ f.side === 'buy' ? '买' : '卖' }}</button></td>
             <td><button @click="locate(f.signalTime)">{{ f.reason }}</button></td>
             <td>{{ number(f.price) }}</td><td>{{ number(f.quantity) }}</td><td>{{ number(f.fee) }}</td><td>{{ number(f.cash) }}</td>
           </tr></tbody>
@@ -257,21 +313,25 @@ onBeforeUnmount(close)
 </template>
 
 <style scoped>
-.study { flex: none; display: flex; flex-direction: column; max-height: 42vh; overflow: auto; border-top: 1px solid var(--border); background: var(--bg-panel); color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums }
+.study { height: 100%; display: flex; flex-direction: column; overflow: auto; background: var(--bg-panel); color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums }
 header, nav { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 6px 12px }
-header strong { color: var(--text-strong) }
+header, nav, .caption { flex: none }
 button, input, select { background: var(--bg-active); border: 1px solid var(--border-soft); border-radius: 4px; padding: 3px 7px; color: inherit; font: inherit }
 input[type=number] { width: 54px }
 input[type=checkbox] { vertical-align: middle; accent-color: var(--accent) }
 button, select { cursor: pointer }
 button:hover, .selected { color: var(--accent); background: var(--bg-hover) }
-.end { margin-left: auto; font-size: 15px }
 .caption, .empty { padding: 3px 12px; color: var(--text-muted) }
 pre { margin: 0; white-space: pre-wrap; padding: 6px 12px; color: var(--text-strong) }
-.scroll { min-height: 0; overflow: auto }
+.scroll { flex: 1; min-height: 110px; overflow: auto }
 table { width: 100%; text-align: right; white-space: nowrap; border-collapse: collapse }
 th, td { padding: 4px 10px; border-bottom: 1px solid var(--border-soft) }
 th { position: sticky; top: 0; background: var(--bg-elevated); color: var(--text-muted); font-weight: normal }
 td button { border: none; padding: 2px; background: none; color: var(--accent) }
 tr:hover { background: var(--bg-hover) }
+.trade { cursor: pointer }
+.focus-label { color: var(--accent) }
+tr.focused { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 3px 0 var(--accent) }
+tr.focused td:first-child { color: var(--accent); font-weight: 600 }
+td button[aria-pressed=true] { background: var(--accent); color: white; padding-inline: 5px }
 </style>

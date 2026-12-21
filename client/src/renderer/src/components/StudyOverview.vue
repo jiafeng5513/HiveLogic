@@ -88,17 +88,17 @@ function inspect(event: MouseEvent) {
 </template>
 
 <style scoped>
-.overview { padding: 4px 12px 10px; color: var(--text-muted) }
+.overview { display: flex; flex-direction: column; box-sizing: border-box; min-height: 100%; padding: 4px 12px 10px; color: var(--text-muted) }
 .metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(205px,1fr)); gap: 10px }
 strong { display: block; margin: 3px 0; font-size: 17px; color: var(--text-strong) }
 .blue { color: var(--accent) }
 .positive { color: #21bb95 }
 .negative { color: #eb6969 }
 button { font: inherit; color: var(--accent); cursor: pointer; background: transparent; border: none; padding: 0 }
-.details { display: flex; flex-wrap: wrap; gap: 18px; margin: 10px 0; padding-top: 8px; border-top: 1px solid var(--border-soft) }
-.plot { flex: 2 1 320px; cursor: crosshair }
-svg { display: block; width: 100%; height: 88px; margin-top: 4px }
+.details { flex: 1 0 auto; display: flex; flex-wrap: wrap; gap: 18px; margin: 10px 0; padding-top: 8px; border-top: 1px solid var(--border-soft) }
+.plot { display: flex; flex-direction: column; flex: 2 1 320px; cursor: crosshair }
+svg { display: block; flex: 1 0 88px; width: 100%; height: 88px; margin-top: 4px }
 polyline { fill: none; stroke-width: 1.5; vector-effect: non-scaling-stroke }
-dl { flex: 1 1 240px; display: grid; grid-template-columns: 1fr auto; margin: 0; gap: 5px }
+dl { align-content: start; flex: 1 1 240px; display: grid; grid-template-columns: 1fr auto; margin: 0; gap: 5px }
 dd { text-align: right; margin: 0; color: var(--text) }
 </style>

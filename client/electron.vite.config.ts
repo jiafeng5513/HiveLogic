@@ -29,7 +29,6 @@ export default defineConfig({
     plugins: [
       vue(),
       monacoEditorPlugin({
-        languages: ['python', 'javascript', 'typescript'],
         customDistPath(_root, buildOutDir) {
           return join(buildOutDir, 'monacoeditorwork')
         }
