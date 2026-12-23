@@ -1,6 +1,7 @@
+import { createStrategy } from './createStrategy'
 import { prepareHistory } from './history'
-import { runStudy } from './study'
-import type { StudyRequest } from '../shared/ipc'
+import { StudyJobs } from './study'
+import type { StudyRequest, StudyTable } from '../shared/ipc'
 import { app, shell, BrowserWindow, ipcMain, dialog, nativeImage, screen } from 'electron'
 import { join, basename, resolve, dirname } from 'path'
 import {
@@ -674,15 +675,46 @@ function registerIpc(): void {
   ipcMain.handle(IPC.pythonStart, async () => startPythonRuntime())
   ipcMain.handle(IPC.pythonStop, async () => stopPythonRuntime())
   ipcMain.handle(IPC.pythonGetStats, async () => pythonGetStats())
-  ipcMain.handle(IPC.pythonStudy, async (_event, body: StudyRequest) => {
-    if (!watchedIndicatorsDir || resolve(body.workspace, 'indicators') !== watchedIndicatorsDir)
+  const sessions = new WeakMap<Electron.WebContents, StudyJobs>()
+  function studies(sender: Electron.WebContents) {
+    const existing = sessions.get(sender)
+    if (existing) return existing
+    const jobs = new StudyJobs(event => {
+      if (!sender.isDestroyed()) sender.send(IPC.studyProgress, event)
+    })
+    sessions.set(sender, jobs)
+    sender.once('destroyed', () => jobs.dispose())
+    sender.on('render-process-gone', () => jobs.dispose())
+    sender.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
+      if (mainFrame && !inPlace) jobs.dispose()
+    })
+    return jobs
+  }
+  function checkWorkspace(workspace: string) {
+    if (!watchedIndicatorsDir || resolve(workspace, 'indicators') !== watchedIndicatorsDir)
       throw new Error('工作区已切换，请重新打开研究')
-    const snapshot = body.history
-      ? await prepareHistory(join(app.getPath('userData'), 'history.sqlite'), body)
-      : undefined
-    if (resolve(body.workspace, 'indicators') !== watchedIndicatorsDir) throw new Error('工作区已切换')
-    return runStudy(body, snapshot)
+  }
+  ipcMain.handle(IPC.createStrategy, (_event, workspace: string, filename: string, source: string) => {
+    checkWorkspace(workspace)
+    return createStrategy(workspace, filename, source)
   })
+  ipcMain.handle(IPC.describeStrategy, ({ sender }, workspace: string, strategy: string, id: string) => {
+    checkWorkspace(workspace)
+    return studies(sender).describe(id, workspace, strategy)
+  })
+  ipcMain.handle(IPC.pythonStudy, ({ sender }, body: StudyRequest, id: string) => {
+    checkWorkspace(body.workspace)
+    return studies(sender).run(id, body, async (signal, progress) => {
+      const snapshot = body.history
+        ? await prepareHistory(join(app.getPath('userData'), 'history.sqlite'), body, undefined, signal, progress)
+        : undefined
+      checkWorkspace(body.workspace)
+      return snapshot
+    })
+  })
+  ipcMain.on(IPC.releaseStudy, ({ sender }, id: string) => sessions.get(sender)?.release(id))
+  ipcMain.handle(IPC.studyPage, ({ sender }, id: string, table: StudyTable, index: number) =>
+    studies(sender).page(id, table, index))
   ipcMain.handle(IPC.pythonCalculate, async (_event, body: PythonCalculateRequest) =>
     pythonCalculate(body)
   )

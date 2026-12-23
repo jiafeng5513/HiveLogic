@@ -1,21 +1,51 @@
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
+import type { StrategyDescription, StudyProgress, StrategyValues } from '@shared/ipc'
 
 import { chartHosts } from './chartHosts'
 import { tabsStore, type ChartTab } from './tabs'
 import { workspaceStore } from './workspace'
 
-export const studyRequest = ref(0)
-export type StudyInputs = { period: number; local: boolean; count: number; offset: number }
+export const studyRequest = ref<{ strategy: string; configureOnly?: boolean }>()
+export function requestStudy(strategy: string, configureOnly = false) {
+  studyRequest.value = { strategy, configureOnly }
+}
+export type StudyInputs = {
+  values: StrategyValues
+  local: boolean
+  count: number
+  offset: number
+  mode: 'full' | 'amount' | 'percent'
+  amount: number
+  percent: number
+  initialCash: number
+  feePercent: number
+  slipPercent: number
+}
+
+// The selected report owns the draft and job. A dock can detach at any time.
+export type StudyConfig = {
+  strategy: string
+  draft: StudyInputs
+  schema?: StrategyDescription
+  warmup: number
+  busy: boolean
+  status: string
+  progress?: StudyProgress
+  error: string
+  previous: boolean
+  run: () => void
+  cancel: () => void
+}
+export const activeConfig = shallowRef<StudyConfig>()
 
 export type StudySource = Pick<ChartTab, 'exchange' | 'product' | 'symbol' | 'timeframe'> & {
   workspace: string
   tabId: string
   cell: number
-  strategy: 'breakout'
 }
 
 export function sourceKey(s: StudySource) {
-  return JSON.stringify([s.workspace, s.tabId, s.cell, s.exchange, s.product, s.symbol, s.timeframe, s.strategy])
+  return JSON.stringify([s.workspace, s.tabId, s.cell, s.exchange, s.product, s.symbol, s.timeframe])
 }
 
 export function activeSource(): StudySource | undefined {
@@ -27,7 +57,7 @@ export function activeSource(): StudySource | undefined {
   return {
     workspace: workspaceStore.workspacePath.value, tabId: tab.id, cell: host?.activeCell?.() ?? 0,
     symbol: widget?.getSymbol() || host?.getActiveChart?.()?.getSymbol() || symbol,
-    timeframe: String(widget?.getTimeframe() || timeframe), product, exchange, strategy: 'breakout'
+    timeframe: String(widget?.getTimeframe() || timeframe), product, exchange
   }
 }
 

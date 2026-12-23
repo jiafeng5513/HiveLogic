@@ -200,3 +200,193 @@ def test_mixed_trades_and_slippage(request_data):
     assert Decimal(p["slipCost"]) == 22
     assert Decimal(p["net"]) == 178
     assert float(p["maxDrawdown"]) == pytest.approx(10 / 1010)
+
+
+def test_volume_strategy_without_indicator_or_research(tmp_path, request_data):
+    for folder in ("strategies", "library"):
+        shutil.copytree(ROOT / folder, tmp_path / folder)
+    name = "volume_breakout.py"
+    schema = invoke({"strategy": name, "describe": True}, tmp_path)
+    assert schema["warmup"] == "window"
+    assert schema["fields"]["ratio"]["default"] == 1.5
+    request_data.pop("period")
+    request_data["strategy"] = name
+    request_data["bars"][5]["volume"] = 200
+    report = invoke(request_data, tmp_path)
+    assert report["revision"] == schema["revision"]
+    assert report["inputs"] == {"window": 3, "ratio": 1.5}
+    assert report["warmup"] == 3
+    assert report["checkNames"] == ["价格突破", "放量确认", "跌破前低"]
+    skipped, rejected, confirmed, held = report["decisions"][:4]
+    assert skipped["checks"] == {"价格突破": False}
+    assert rejected["checks"] == {"价格突破": True, "放量确认": False}
+    assert rejected["side"] is None and rejected["reason"] is None
+    assert confirmed["checks"] == {"价格突破": True, "放量确认": True}
+    assert float(confirmed["observations"]["成交量倍数"]) == 2
+    assert held["checks"] == {"跌破前低": True}
+    # Only the second of three breakouts clears the volume threshold.
+    assert [f["signalTime"] for f in report["fills"]] == [5 * HOUR, 6 * HOUR]
+    assert report["fills"][0]["time"] == 6 * HOUR
+    quiet = invoke({**request_data, "inputs": {"ratio": 3, "window": 4}}, tmp_path)
+    assert not quiet["fills"]
+    assert quiet["warmup"] == 4 and len(quiet["performance"]["curve"]) == 16
+    for bar in request_data["bars"][:4]:
+        bar["volume"] = 0
+    missing = invoke(request_data, tmp_path)["decisions"][1]
+    assert missing["checks"]["放量确认"] is None
+    assert missing["observations"]["成交量倍数"] is None
+    assert missing["side"] is None
+
+
+def test_plain_script_no_other_workspace_files(tmp_path, request_data):
+    directory = tmp_path / "strategies"
+    directory.mkdir()
+    path = directory / "breakout.py"
+    request_data.update(strategy=path.name)
+    path.write_text("def on_bar(ctx):\n    assert not ctx.inputs\n")
+    plain = invoke(request_data, tmp_path)
+    assert plain["inputs"] == {} and plain["warmup"] == 0
+    assert not plain["fills"] and len(plain["performance"]["curve"]) == 20
+    path.write_text("def on_bar(): pass")
+    with pytest.raises(AssertionError, match="on_bar"):
+        invoke(request_data, tmp_path)
+    path.write_text("META = {'warmup': 2}\ndef on_bar(ctx): pass")
+    fixed = invoke(request_data, tmp_path)
+    assert fixed["revision"] != plain["revision"] and fixed["warmup"] == 2
+
+
+@pytest.mark.parametrize("name", ["../library/patterns.py", "/tmp/other.py", "x.txt"])
+def test_reject_non_strategy_paths(name, request_data):
+    with pytest.raises(AssertionError, match="strategies"):
+        invoke({**request_data, "strategy": name})
+
+
+@pytest.mark.parametrize("inputs", [{"ratio": -1}, {"window": True}, {"period": 2}])
+def test_reject_bad_parameters(inputs, request_data):
+    with pytest.raises(AssertionError, match="参数"):
+        invoke({**request_data, "strategy": "volume_breakout.py", "inputs": inputs})
+
+
+def test_public_module_error_and_repair(tmp_path, request_data):
+    for folder in ("library", "strategies"):
+        shutil.copytree(ROOT / folder, tmp_path / folder)
+    path = tmp_path / "library/patterns.py"
+    original = path.read_text()
+    path.write_text("raise ValueError('broken algorithm')")
+    data = {**request_data, "strategy": "breakout.py"}
+    with pytest.raises(AssertionError, match="patterns.py"):
+        invoke(data, tmp_path)
+    path.write_text(original)
+    assert Decimal(invoke(data, tmp_path)["equity"]) == Decimal("1098.9")
+
+
+def test_decisions_link_to_next_open_and_preserve_results(tmp_path, request_data):
+    for folder in ("strategies", "library"):
+        shutil.copytree(ROOT / folder, tmp_path / folder)
+    request_data.update(strategy="breakout.py")
+    report = invoke(request_data, tmp_path)
+    rows = report["decisions"]
+    assert len(rows) == 17
+    idle, buy, repeat, sell = rows[:4]
+    assert idle["checks"] == {"价格突破": False, "跌破前低": None}
+    assert idle["status"] == "idle" and idle["reason"] is None
+    assert float(buy["observations"]["前高"]) == 101
+    assert buy["status"] == "filled" and buy["time"] == 4 * HOUR
+    assert buy["available"] == buy["fillTime"] == 5 * HOUR
+    assert float(buy["fillPrice"]) == 100 and float(buy["cash"]) == 1001
+    assert float(repeat["quantity"]) == 10 and float(repeat["equity"]) == 1040
+    assert repeat["status"] == "already_long" and repeat["fillTime"] is None
+    assert sell["side"] == "sell" and sell["fillTime"] == 7 * HOUR
+    assert rows[-1]["status"] == "no_next_open" and rows[-1]["fillTime"] is None
+
+    path = tmp_path / "strategies/breakout.py"
+    path.write_text("".join(line for line in path.read_text().splitlines(True)
+                            if not line.strip().startswith(("ctx.check(", "ctx.observe("))))
+    plain = invoke(request_data, tmp_path)
+    assert plain["fills"] == report["fills"]
+    assert plain["performance"] == report["performance"]
+    assert plain["decisions"] == [dict(r, checks={}, observations={}) for r in rows]
+
+
+def test_sizing_source_and_gap_report(tmp_path, request_data):
+    directory = tmp_path / "strategies"
+    directory.mkdir()
+    path = directory / "entry.py"
+    path.write_text('def on_bar(ctx):\n    if len(ctx.bars) == 1:\n'
+                    '        return ctx.enter_long(quantity=10, reason="test")\n')
+    request_data.update(strategy=path.name, sizing={"percent": 0.3})
+    request_data["bars"][1].update(open=101, high=102)
+    rejected = invoke(request_data, tmp_path)
+    assert rejected["defaultSize"] == {"source": "default", "kind": "percent", "value": "0.3"}
+    first = rejected["decisions"][0]
+    assert first["status"] == "insufficient_cash"
+    assert first["sizing"] == {"source": "strategy", "kind": "quantity", "value": "10"}
+    assert first["rejectTime"] == HOUR and first["fillTime"] is None
+    assert Decimal(first["requiredCash"]) == Decimal("1011.01")
+    assert not rejected["fills"] and Decimal(rejected["performance"]["fees"]) == 0
+    assert Decimal(rejected["equity"]) == 1001
+    request_data["bars"][1].update(open=100)
+    accepted = invoke(request_data, tmp_path)
+    assert accepted["fills"][0]["sizing"] == first["sizing"]
+    assert accepted["decisions"][0]["rejectTime"] is None
+    assert Decimal(accepted["fills"][0]["cash"]) == 0
+
+
+def test_configured_cash_costs_and_slippage(request_data):
+    report = invoke({**request_data, "strategy": "breakout.py", "initialCash": 1011.01,
+                     "feeRate": 0.001, "slippage": 0.01})
+    buy, sell = report["fills"]
+    assert Decimal(buy["price"]) == 101 and Decimal(buy["quantity"]) == 10
+    assert Decimal(buy["fee"]) == Decimal("1.01")
+    assert Decimal(sell["price"]) == Decimal("108.9")
+    stats = report["performance"]
+    assert Decimal(stats["initial"]) == Decimal("1011.01")
+    assert Decimal(stats["slipCost"]) == 21
+    assert Decimal(report["equity"]) == Decimal("1087.911")
+    assert Decimal(stats["net"]) == Decimal("76.901")
+
+
+@pytest.mark.parametrize("setting", [
+    {"initialCash": 0}, {"feeRate": True}, {"feeRate": -0.1}, {"slippage": 1},
+])
+def test_invalid_account_config(request_data, setting):
+    with pytest.raises(AssertionError, match="ValueError"):
+        invoke({**request_data, **setting})
+
+
+def test_audit_links_and_check_index(request_data, tmp_path):
+    from hivelogic import __version__
+    from hivelogic.study import write_pages
+
+    request_data.update(strategy="volume_breakout.py")
+    request_data["bars"][4]["volume"] = 132
+    request_data["bars"][5]["volume"] = 200
+    report = invoke(request_data)
+    skipped = report["decisions"][1]
+    assert skipped["observations"]["成交量倍数"] == "1.32"
+    assert skipped["observations"]["放量阈值"] == "1.5"
+    assert skipped["side"] is None and skipped["execution"] is None
+    changed = invoke({**request_data, "inputs": {"ratio": 1.3}})
+    assert changed["decisions"][1]["side"] == "buy"
+    assert report["inputs"]["ratio"] == 1.5
+    assert report["runtime"]["sdk"] == __version__
+    assert report["runtime"]["firstBar"] == 0
+    assert report["runtime"]["strategyPath"] == str(ROOT / "strategies/volume_breakout.py")
+    buy, sell = report["fills"]
+    trade, = report["performance"]["trades"]
+    for side, decision, fill in [("entry", report["decisions"][2], buy),
+                                 ("exit", report["decisions"][3], sell)]:
+        assert decision["intentId"] == fill["intentId"] == trade[side + "IntentId"]
+        assert decision["reason"] == fill["reason"] == trade[side + "Reason"]
+        assert decision["time"] == fill["signalTime"] == trade[side + "SignalTime"]
+        assert decision["available"] == fill["time"] == trade[side + "Time"]
+        assert decision["fillPrice"] == fill["price"] == trade[side]
+        assert decision["execution"] == {
+            "open": fill["openPrice"], "quantity": fill["quantity"],
+            "fee": fill["fee"], "cash": fill["cash"],
+        }
+    assert buy["intentId"] != sell["intentId"]
+    assert report["decisions"][0]["intentId"] is None
+    write_pages(report, tmp_path, 2)
+    assert [r["states"] for r in report["decisionIndex"][:4]] == ["0--", "10-", "11-", "--1"]
+    assert report["decisionIndex"][2]["time"] == buy["signalTime"]

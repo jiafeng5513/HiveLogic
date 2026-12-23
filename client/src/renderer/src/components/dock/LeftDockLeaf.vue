@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { studyRequest } from '../../stores/study'
+import { requestStudy } from '../../stores/study'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import StudyConfigDock from '../StudyConfigDock.vue'
+import StrategyWizard from '../StrategyWizard.vue'
 import ParamsPanel from '../ParamsPanel.vue'
 import {
   LEFT_DOCK_ADDABLE,
@@ -87,7 +89,7 @@ function onPlusPick(id: LeftDockKind): void {
   closePlus()
   leftDockStore.addBuiltinToLeaf(props.leaf.id, id)
   layoutStore.ensureLeftOpen()
-  if (id === 'indicators' || id === 'strategies') {
+  if (id === 'indicators' || id === 'strategies' || id === 'backtest') {
     void workspaceStore.refreshWorkspaceLists()
   }
 }
@@ -136,6 +138,12 @@ function onToggleIndicator(path: string, ev: Event): void {
   } else {
     unloadPythonIndicator(path)
   }
+}
+
+const creatingStrategy = ref(false)
+function startStudy(strategy: string) {
+  requestStudy(strategy)
+  leftDockStore.openBuiltin('backtest')
 }
 
 function selectStrategy(path: string): void {
@@ -322,6 +330,11 @@ onBeforeUnmount(() => {
       </ul>
 
       <ul v-else-if="activeTab?.kind === 'strategies'" class="list panel-list">
+        <li class="list-item">
+          <button class="study-btn new-strategy" :disabled="!workspaceStore.state.current"
+            @click="creatingStrategy = true">＋ 新建策略</button>
+          <StrategyWizard v-if="creatingStrategy" @close="creatingStrategy = false" />
+        </li>
         <li v-if="!workspaceStore.state.strategies.length" class="muted empty">
           暂无策略文件（strategies/）
         </li>
@@ -332,9 +345,9 @@ onBeforeUnmount(() => {
           :class="{ active: file.path === workspaceStore.state.activeEditorPath }"
           @click="selectStrategy(file.path)"
         >
-          {{ file.name }}
-          <button v-if="file.name === 'breakout.py'" class="study-btn"
-            title="用当前图表已收盘行情查看绩效、交易、成交与突破事件" @click.stop="studyRequest++">基础回测</button>
+          <span class="indicator-name" :title="file.name">{{ file.name }}</span>
+          <button class="study-btn"
+            title="用当前图表已收盘行情运行此策略" @click.stop="startStudy(file.name)">基础回测</button>
         </li>
       </ul>
 
@@ -371,6 +384,7 @@ onBeforeUnmount(() => {
         </li>
       </ul>
 
+      <StudyConfigDock v-else-if="activeTab?.kind === 'backtest'" />
       <div v-else-if="activeTab?.kind === 'params'" class="params-host">
         <ParamsPanel embedded />
       </div>
@@ -382,6 +396,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .study-btn { margin-left: auto; color: var(--accent); background: var(--bg-active); padding: 2px 5px; border-radius: 4px; cursor: pointer; border: 0; white-space: nowrap; }
+.new-strategy { margin-left: 0; padding: 4px 8px }
 .dock-leaf {
   height: 100%;
   min-height: 0;
@@ -392,11 +407,13 @@ onBeforeUnmount(() => {
 }
 
 .leaf-tabs {
+  position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
-  height: 32px;
-  padding: 0 4px 0 6px;
+  min-height: 32px;
+  padding: 0 4px 2px 6px;
   flex-shrink: 0;
   border-bottom: 1px solid var(--border-soft);
   user-select: none;
@@ -452,7 +469,6 @@ onBeforeUnmount(() => {
 }
 
 .plus-wrap {
-  position: relative;
   flex-shrink: 0;
 }
 
@@ -475,7 +491,7 @@ onBeforeUnmount(() => {
 .plus-menu {
   position: absolute;
   top: calc(100% + 4px);
-  left: 0;
+  right: 4px;
   z-index: 40;
   min-width: 140px;
   padding: 4px;

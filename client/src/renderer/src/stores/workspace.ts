@@ -242,6 +242,10 @@ async function startIndicatorWatch(workspacePath: string): Promise<void> {
   }
   unsubscribeIndicatorWatch = window.api.onIndicatorFileChanged((payload) => {
     if (payload.event === 'source') {
+      if (isUnderDir(payload.path, 'strategies')) {
+        void refreshWorkspaceLists()
+        return
+      }
       invalidateSources()
       return
     }

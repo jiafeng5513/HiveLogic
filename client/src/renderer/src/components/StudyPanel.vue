@@ -1,28 +1,57 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, toRefs, watch } from 'vue'
 import StudyOverview from './StudyOverview.vue'
-import type { Chart } from '@tradecanvas/chart'
-import type { StudyReport, StudyRequest } from '@shared/ipc'
+import StudyRunInfo from './StudyRunInfo.vue'
+import { useDecisionReview } from './useDecisionReview'
+import { STUDY_PAGE_SIZE } from '@shared/ipc'
+import type { StudySizing, StudyTable, StudyPage, StudyProgress, StudyReport, StudyRequest, StrategyDescription } from '@shared/ipc'
 import { chartHosts } from '../stores/chartHosts'
-import { activeSource, sourceKey, type StudySource, type StudyInputs } from '../stores/study'
+import { activeConfig, activeSource, sourceKey, type StudySource, type StudyInputs } from '../stores/study'
+import { leftDockStore } from '../stores/leftDock'
+import { layoutStore } from '../stores/layout'
 import { workspaceStore } from '../stores/workspace'
 import { normalizeBarTime } from '../python/seriesCache'
 
-const props = defineProps<{ active: boolean; source: StudySource; frozen: boolean; revision: number; initial?: StudyInputs }>()
+const props = defineProps<{ active: boolean; source: StudySource; strategy: string; frozen: boolean; revision: number; configureOnly?: boolean; initial?: StudyInputs }>()
 const emit = defineEmits<{ revealChart: []; ready: [boolean]; inputs: [StudyInputs] }>()
-const busy = ref(false)
+const runningId = ref('')
+const resultId = ref('')
+const busy = computed(() => !!runningId.value)
+const status = ref('准备中')
+const progress = shallowRef<StudyProgress>()
+const previous = computed(() => !!report.value && status.value !== '已完成')
 const error = ref('')
-const period = ref(props.initial?.period ?? 3)
-const local = ref(props.initial?.local ?? false)
-const count = ref(props.initial?.count ?? 720)
-const offset = ref(props.initial?.offset ?? 0)
+const schema = shallowRef<StrategyDescription>()
+let runRevision = props.revision
+const draft = reactive<StudyInputs>({
+  local: false, count: 720, offset: 0, mode: 'full', amount: 500, percent: 50,
+  initialCash: 1001, feePercent: 0.1, slipPercent: 0,
+  ...props.initial, values: { ...props.initial?.values }
+})
+const { values, local, count, offset, mode, amount, percent } = toRefs(draft)
+function openConfig() {
+  layoutStore.ensureLeftOpen()
+  leftDockStore.openBuiltin('backtest')
+}
+const warmup = computed(() => {
+  const rule = schema.value?.warmup ?? 0
+  return typeof rule === 'string' ? Number(values.value[rule]) : rule
+})
+function sizingRequest(): StudyRequest['sizing'] {
+  if (mode.value === 'full') return {}
+  if (mode.value === 'amount') {
+    if (!Number.isFinite(amount.value) || amount.value <= 0) throw new Error('固定金额必须大于 0')
+    return { amount: amount.value }
+  }
+  if (!Number.isFinite(percent.value) || percent.value <= 0 || percent.value > 100)
+    throw new Error('资金比例须大于 0 且不超过 100%')
+  return { percent: percent.value / 100 }
+}
 const startTime = computed(() => {
   const s = snapshot.value
-  return s ? s.history?.start ?? s.bars[s.period].time : 0
+  return s ? s.history?.start ?? s.bars[s.warmup].time : 0
 })
-const filter = ref('all')
-const view = ref<'overview' | 'trades' | 'fills' | 'events'>('overview')
-const showEvents = ref(false)
+const view = ref<'overview' | 'info' | StudyTable>('overview')
 const showFills = ref(true)
 const zone = ref<string | number | null>(null)
 const zoneLabel = computed(() => {
@@ -38,32 +67,73 @@ const clock = computed(() => new Intl.DateTimeFormat('sv-SE', {
 }))
 const report = shallowRef<StudyReport>()
 const snapshot = shallowRef<StudyRequest>()
+const pageIndex = ref(0)
+const pageSize = STUDY_PAGE_SIZE
+const page = shallowRef<StudyPage>()
+const pageError = ref('')
+const reviewing = computed(() => view.value === 'decisions' && props.active)
+const review = useDecisionReview(report, reviewing, pageIndex, page)
+const { chart: target, table: decisionTable, filters, selected, locked, excluded } = review
+const totalRows = computed(() => ({
+  overview: 0, info: 0, trades: report.value?.tradeCount, fills: report.value?.fillCount,
+  decisions: review.matches.value.length
+})[view.value])
+const outcome = {
+  insufficient_cash: '拒绝 · 资金不足', idle: '—', filled: '已成交', already_long: '拒绝 · 已有持仓',
+  flat: '拒绝 · 空仓', no_next_open: '无下一根开盘'
+}
+const pages = computed(() => Math.ceil((totalRows.value ?? 0) / pageSize))
+watch([view, resultId], () => {
+  pageIndex.value = 0
+  review.follow()
+}, { flush: 'sync' })
+watch([view, resultId, pageIndex, review.matches], async ([table, id, index], _, cleanup) => {
+  let active = true
+  cleanup(() => { active = false })
+  page.value = undefined
+  pageError.value = ''
+  if (!id || table === 'overview' || table === 'info' || !totalRows.value) return
+  try {
+    const rows = table === 'decisions'
+      ? await review.readPage(id, index)
+      : await window.api.studyPage(id, table, index)
+    if (active) page.value = rows
+  } catch (e) {
+    if (active) pageError.value = String(e)
+  }
+})
 const focusedTime = ref<number>()
 const locationHint = ref('')
 // Match actual fills, never the decision candle or the nearest visible bar.
 const tradeByTime = computed(() => {
   const index = new Map<number, number>()
-  report.value?.performance.trades.forEach((trade, i) => {
-    index.set(trade.entryTime, i + 1)
-    index.set(trade.exitTime, i + 1)
+  // Long-only, one entry and one exit per completed trade. No detail page needed.
+  const data = report.value
+  if (data) data.markers.slice(0, data.tradeCount * 2).forEach((fill, i) => {
+    index.set(fill.time, Math.floor(i / 2) + 1)
   })
   return index
 })
 const focusedTrade = computed(() => focusedTime.value === undefined
   ? undefined : tradeByTime.value.get(focusedTime.value))
-let target: Chart | undefined
 let markers: string[] = []
-let generation = 0
+
 const stale = ref(false)
 let monitor: number | undefined
 
-const rows = computed(() => (report.value?.events ?? []).filter(e =>
-  filter.value === 'all' || (filter.value === 'negative' && e.forward !== null && e.forward < 0)
-  || (filter.value === 'skipped' && e.fillTime === null)))
 const stamp = (ms: number) => clock.value.format(ms + (typeof zone.value === 'number' ? zone.value * 60000 : 0))
 const number = (v: number | string) => Number(v).toLocaleString('en-US', { maximumSignificantDigits: 9 })
 
-function capture() {
+function sizeLabel(size: StudySizing) {
+  if (size.kind === 'full') return '全仓'
+  if (size.kind === 'percent') return '可用资金 ' + number(Number(size.value) * 100) + '%'
+  return (size.kind === 'quantity' ? '数量 ' : '含费金额 ') + number(size.value!)
+}
+function application(size: StudySizing) {
+  return (size.source === 'strategy' ? '策略指定 · ' : '默认 · ') + sizeLabel(size)
+}
+
+function capture(prior?: StudyRequest) {
   const tab = activeSource()
   if (!props.active || !tab || sourceKey(tab) !== sourceKey(props.source))
     throw new Error('请先返回来源图格')
@@ -76,37 +146,48 @@ function capture() {
   const asOfMs = Date.now()
   const interval = timeframe === '1h' ? 3600000 : 900000
   let history: StudyRequest['history']
-  if (local.value) {
+  if (prior?.history) history = prior.history
+  else if (!prior && local.value) {
     if (tab.exchange !== 'okx') throw new Error('本地历史目前支持 OKX 现货，请切换到 OKX 或选择图表行情')
     if (!Number.isInteger(count.value) || count.value < 1 || count.value > 1000 ||
         !Number.isSafeInteger(offset.value) || offset.value < 0) throw new Error('统计根数应为 1–1000，向前偏移应为非负整数')
     const end = (Math.floor(asOfMs / interval) - offset.value) * interval
-    history = snapshot.value?.history ?? { start: end - count.value * interval, end }
+    history = { start: end - count.value * interval, end }
   }
   const bars = history ? [] : chart.getData().slice(-301)
     .map(b => ({ time: normalizeBarTime(b.time), open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume }))
     .filter(b => b.time + interval <= asOfMs).slice(-300)
+  if (!prior) {
+    if (!Number.isFinite(draft.initialCash) || draft.initialCash <= 0) throw new Error('初始资金必须大于 0')
+    if ([draft.feePercent, draft.slipPercent].some(n => !Number.isFinite(n) || n < 0 || n >= 100))
+      throw new Error('单边费率和滑点须大于等于 0 且小于 100%')
+  }
   const request: StudyRequest = {
+    initialCash: prior?.initialCash ?? draft.initialCash,
+    feeRate: prior?.feeRate ?? draft.feePercent / 100,
+    slippage: prior?.slippage ?? draft.slipPercent / 100,
     workspace: workspaceStore.workspacePath.value, symbol, exchange: tab.exchange,
-    product: tab.product, timeframe, period: period.value, asOfMs, bars, history
+    product: tab.product, timeframe, asOfMs, bars, history,
+    sizing: prior ? prior.sizing : sizingRequest(),
+    strategy: props.strategy, inputs: { ...values.value }, warmup: warmup.value
   }
   return { chart, request }
 }
 
 function clearMarkers() {
   for (const id of markers) {
-    try { target?.removeSignalMarker(id) } catch { /* closed chart */ }
+    try { target.value?.removeSignalMarker(id) } catch { /* closed chart */ }
   }
   markers = []
 }
 function drawMarkers() {
   clearMarkers()
   const src = activeSource()
-  if (!props.active || !target || !report.value || !src || sourceKey(src) !== sourceKey(props.source)) return
+  if (!props.active || !target.value || !report.value || !src || sourceKey(src) !== sourceKey(props.source)) return
   if (focusedTime.value !== undefined) {
     const id = focusedTrade.value
-    const loaded = new Set(target.getData().map(b => normalizeBarTime(b.time)))
-    for (const f of report.value.fills) {
+    const loaded = new Set(target.value.getData().map(b => normalizeBarTime(b.time)))
+    for (const f of report.value.markers) {
       const active = f.time === focusedTime.value
       if (!active && (id === undefined || tradeByTime.value.get(f.time) !== id)) continue
       if (!loaded.has(f.time)) {
@@ -114,7 +195,7 @@ function drawMarkers() {
         continue
       }
       const buy = f.side === 'buy'
-      markers.push(target.addSignalMarker({
+      markers.push(target.value.addSignalMarker({
         time: f.time, price: Number(f.price), direction: buy ? 'long' : 'short',
         color: active ? '#459aff' : undefined, confidence: 1, source: 'HiveLogic S1',
         label: (id === undefined ? '持仓' : '#' + id) + (buy ? ' 买' : ' 卖')
@@ -122,48 +203,49 @@ function drawMarkers() {
     }
     return
   }
-  const fills = showFills.value ? report.value.fills : []
-  const occupied = new Set(fills.map(f => f.time))
-  if (showEvents.value) {
-    for (const e of report.value.events) {
-      if (occupied.has(e.time)) continue
-      markers.push(target.addSignalMarker({ time: e.time, price: e.close, direction: 'neutral',
-        color: '#e7ae4b', confidence: 1, source: 'HiveLogic S1' }))
-    }
-  }
+  const fills = showFills.value ? report.value.markers : []
   for (const f of fills) {
-    markers.push(target.addSignalMarker({ time: f.time, price: Number(f.price),
+    markers.push(target.value.addSignalMarker({ time: f.time, price: Number(f.price),
       direction: f.side === 'buy' ? 'long' : 'short', confidence: 1, source: 'HiveLogic S1' }))
   }
 }
-watch([showEvents, showFills], drawMarkers)
+watch(showFills, drawMarkers)
 function clearFocus() {
   focusedTime.value = undefined
   locationHint.value = ''
   drawMarkers()
 }
 
-function invalidate(message = '') {
-  generation++
-  stale.value = false
-  emit('ready', false)
-  window.clearInterval(monitor)
-  busy.value = false
-  focusedTime.value = undefined
-  locationHint.value = ''
-  clearMarkers()
-  target = undefined
-  report.value = undefined
-  snapshot.value = undefined
-  error.value = message
+function cancel() {
+  if (!runningId.value) return
+  window.api.releaseStudy(runningId.value)
+  runningId.value = ''
+  progress.value = undefined
+  status.value = '已取消'
+  emit('ready', !!report.value && !stale.value)
+}
+// Hidden controls (e.g. a fixed budget in full mode) do not affect the run.
+function effectiveSettings() {
+  return JSON.stringify([
+    draft.values, draft.local ? [draft.count, draft.offset] : null,
+    draft.mode, draft.mode === 'amount' ? draft.amount : draft.mode === 'percent' ? draft.percent : null,
+    draft.initialCash, draft.feePercent, draft.slipPercent
+  ])
+}
+let appliedSettings: string | undefined
+function dirty() {
+  if (stale.value) return
+  status.value = appliedSettings === effectiveSettings() ? '已完成' : '参数已修改'
+  error.value = ''
 }
 function detach() {
   window.clearInterval(monitor)
   clearMarkers()
-  target = undefined
+  target.value = undefined
 }
 function markStale(message: string) {
   stale.value = true
+  if (!busy.value) status.value = '需重新运行'
   error.value = message
   emit('ready', false)
   detach()
@@ -171,27 +253,26 @@ function markStale(message: string) {
 function current() {
   if (!props.active || !snapshot.value || stale.value) return false
   try {
-    const { chart, request } = capture()
+    const { chart, request } = capture(snapshot.value)
     const prev = snapshot.value
-    zone.value = chart.getEffectiveTimeZone()
     if (!chart.getData().length) {
       clearMarkers()
-      target = undefined
+      target.value = undefined
       return false
     }
-    if (!props.frozen && JSON.stringify({ ...request, asOfMs: prev.asOfMs }) !== JSON.stringify(prev)) {
+    if (!props.frozen && JSON.stringify(request.bars) !== JSON.stringify(prev.bars)) {
       markStale('已收盘行情已改变，以下为原结果，请重新运行')
       return false
     }
-    if (chart !== target) {
+    if (chart !== target.value) {
       clearMarkers()
-      target = chart
+      target.value = chart
       drawMarkers()
     }
     return true
   } catch {
     clearMarkers()
-    target = undefined
+    target.value = undefined
     return false
   }
 }
@@ -205,12 +286,12 @@ async function locate(time: number, focusFill = false) {
   if (stale.value) return
   emit('revealChart')
   await nextTick()
-  if (!current() || !target) {
+  if (!current() || !target.value) {
     locationHint.value = '来源图格或行情尚未就绪，请加载后再次定位'
     return
   }
   // goToTime clamps out-of-range timestamps to the first or last loaded bar.
-  if (!target.getData().some(b => normalizeBarTime(b.time) === time)) {
+  if (!target.value.getData().some(b => normalizeBarTime(b.time) === time)) {
     clearFocus()
     locationHint.value = stamp(time) + ' 的 K 线尚未加载，请先补充图表历史'
     return
@@ -220,129 +301,279 @@ async function locate(time: number, focusFill = false) {
     locationHint.value = ''
     drawMarkers()
   } else if (focusedTime.value !== undefined || locationHint.value) clearFocus()
-  target.goToTime(time)
+  target.value.goToTime(time)
 }
-async function run() {
-  if (props.frozen || !props.active) return
-  invalidate()
-  runRevision.value = props.revision
-  const token = generation
+function showDecision(time: number) {
+  if (view.value !== 'decisions') {
+    view.value = 'decisions'
+    review.reset()
+  }
+  review.select(time, true)
+  void locate(time)
+}
+function changePage(delta: number) {
+  review.follow()
+  pageIndex.value += delta
+}
+async function run(configureOnly = false) {
+  if (props.frozen || !props.active || busy.value) return
+  const id = crypto.randomUUID()
+  runningId.value = id
+  runRevision = props.revision
+  emit('ready', false)
+  status.value = '准备中'
+  error.value = ''
+  progress.value = undefined
+  const unsubscribe = window.api.onStudyProgress(event => {
+    if (id !== runningId.value || event.id !== id) return
+    progress.value = event
+    status.value = event.phase === 'history' ? '补齐历史' :
+      event.done === event.total ? '生成报告' : '运行中'
+  })
   try {
-    const { chart, request } = capture()
-    if (!Number.isInteger(period.value) || period.value < 1 || period.value > 100)
-      throw new Error('突破周期应为 1–100 的整数')
-    if (!request.history && request.bars.length <= period.value) throw new Error('已收盘行情不足，请先补充历史')
-    zone.value = chart.getEffectiveTimeZone()
-    emit('inputs', { period: period.value, local: local.value, count: count.value, offset: offset.value })
-    snapshot.value = request
-    busy.value = true
-    monitorSource()
-    const result = await window.api.pythonStudy(request)
-    if (token !== generation) return
+    const captured = configureOnly ? undefined : capture()
+    if (!schema.value || schemaRevision !== props.revision) {
+      const info = await window.api.describeStrategy(props.source.workspace, props.strategy, id)
+      if (id !== runningId.value) return
+      if (!info.fields) throw new Error('请更新 Python SDK 后再运行策略')
+      schema.value = info
+      schemaRevision = props.revision
+      values.value = Object.fromEntries(Object.entries(info.fields).map(([name, field]) =>
+        [name, typeof values.value[name] === typeof field.default ? values.value[name] : field.default]))
+    }
+    if (!captured) {
+      runningId.value = ''
+      status.value = '待运行'
+      return
+    }
+    const { chart, request } = captured
+    request.inputs = { ...values.value }
+    request.warmup = warmup.value
+    for (const [name, value] of Object.entries(request.inputs)) {
+      if (typeof value === 'number' && !Number.isFinite(value)) throw new Error('请输入有效参数 ' + name)
+    }
+    if (!Number.isInteger(request.warmup) || request.warmup < 0 || request.warmup > 100)
+      throw new Error('预热根数应为 0–100 的整数')
+    if (!request.history && request.bars.length <= request.warmup)
+      throw new Error('已收盘行情不足，请先补充历史')
+    const runZone = chart.getEffectiveTimeZone()
+    status.value = request.history ? '准备历史' : '启动回测'
+    const settings = effectiveSettings()
+    const result = await window.api.pythonStudy(request, id)
+    if (id !== runningId.value) return
     if (!result.performance) throw new Error('请更新 Python SDK 后再运行基础回测报告')
     if (request.history && !result.snapshotId) throw new Error('本地历史快照未确认，请更新 SDK')
+    if (result.strategy !== request.strategy || result.warmup !== request.warmup ||
+        result.revision !== schema.value.revision) {
+      schema.value = undefined
+      throw new Error('策略版本已变更，请重新运行')
+    }
+    if (resultId.value) window.api.releaseStudy(resultId.value)
+    detach()
+    stale.value = false
+    error.value = ''
+    focusedTime.value = undefined
+    locationHint.value = ''
+    zone.value = runZone
+    appliedSettings = settings
+    snapshot.value = request
+    resultId.value = id
     report.value = result
-    emit('ready', !stale.value)
-    if (current()) drawMarkers()
+    runningId.value = ''
+    status.value = '已完成'
+    emit('ready', true)
+    monitorSource()
   } catch (e) {
-    if (token === generation) invalidate(String(e))
+    if (id !== runningId.value) return
+    window.api.releaseStudy(id)
+    runningId.value = ''
+    status.value = String(e).includes('回测超时') ? '已超时' : '运行失败'
+    error.value = props.strategy + ' · ' + String(e)
+    schemaRevision = undefined
+    emit('ready', !!report.value && !stale.value)
   } finally {
-    if (token === generation) busy.value = false
+    unsubscribe()
   }
 }
 
 watch(() => props.active, monitorSource)
-const runRevision = ref(props.revision)
+let schemaRevision: number | undefined
 watch([() => props.revision, () => props.frozen], () => {
-  if (!props.frozen && props.revision !== runRevision.value) markStale('源码已更新，请重新运行')
+  if (!props.frozen && props.revision !== runRevision) {
+    cancel()
+    schema.value = undefined
+    markStale('源码已更新，请重新运行')
+  }
 })
-void run()
-watch([period, local, count, offset], () => { invalidate('参数已变更，请重新运行') })
-onBeforeUnmount(() => invalidate())
+const config = reactive({
+  strategy: props.strategy, draft, schema, warmup, busy, progress, status, previous, error,
+  run: () => run(), cancel
+})
+watch(() => props.active && !props.frozen, (enabled, _, cleanup) => {
+  if (!enabled) return
+  activeConfig.value = config
+  cleanup(() => { if (activeConfig.value === config) activeConfig.value = undefined })
+}, { immediate: true })
+watch(draft, () => {
+  if (!busy.value) dirty()
+  emit('inputs', { ...draft, values: { ...draft.values } })
+}, { flush: 'sync' })
+void run(props.configureOnly)
+onBeforeUnmount(() => {
+  cancel()
+  detach()
+  if (resultId.value) window.api.releaseStudy(resultId.value)
+})
 </script>
 
 <template>
   <section class="study">
     <header>
-      <span v-if="snapshot">{{ snapshot.exchange }} · {{ snapshot.symbol }} · {{ snapshot.timeframe }}</span>
-      <span v-if="frozen">只读 · 仅本次会话 · {{ local ? '本地历史' : '图表行情' }} · 周期 {{ period }}</span>
-      <template v-else-if="active">
-        <select v-model="local" aria-label="行情来源" :disabled="busy">
-          <option :value="false">图表行情</option><option :value="true">本地历史 · OKX</option>
-        </select>
-        <template v-if="local">
-          <label>统计 <input v-model.number="count" type="number" min="1" max="1000" /> 根</label>
-          <label title="0 表示截至最近一根收盘，向前偏移可研究更早的区间">向前偏移 <input v-model.number="offset" type="number" min="0" /> 根</label>
+      <strong>{{ strategy }}</strong>
+      <span>{{ source.exchange }} · {{ source.product }} · {{ source.symbol }} · {{ source.timeframe }}</span>
+      <span v-if="frozen && revision !== runRevision" class="pending">源码已更新 · 保留原版本</span>
+      <span v-if="frozen">只读 · 仅本次会话 · {{ snapshot?.history ? '本地历史' : '图表行情' }}</span>
+      <button v-else-if="active" @click="openConfig">回测配置</button>
+      <button v-else-if="!busy" @click="emit('revealChart')">返回来源图格后可重新运行</button>
+      <span v-if="!frozen" role="status" :class="{ pending: previous || busy }">
+        {{ status }}
+        <template v-if="busy && progress">
+          <progress :value="progress.done" :max="progress.total" /> {{ progress.done }}/{{ progress.total }}
         </template>
-        <label>周期 <input v-model.number="period" type="number" min="1" max="100" /></label>
-        <button :disabled="busy" @click="run">{{ busy ? (local ? '补齐历史并核对…' : '核对中…') : '重新运行' }}</button>
-      </template>
-      <button v-else @click="emit('revealChart')">返回来源图格后可重新运行</button>
+        <template v-if="previous"> · 显示上次成功报告</template>
+      </span>
+      <button v-if="busy" class="cancel" @click="cancel">取消回测</button>
       <template v-if="focusedTime !== undefined">
         <span class="focus-label" role="status">仅看{{ focusedTrade ? '交易 #' + focusedTrade : '未平仓买入' }} · 蓝色为选中点</span>
         <button @click="clearFocus">退出聚焦</button>
       </template>
       <template v-else-if="report">
-        <label title="金色圆点。同根有成交时优先显示成交箭头。已加载收盘突破指标时建议关闭"><input type="checkbox" v-model="showEvents" />事件点</label>
         <label title="绿色向上为模拟买入，红色向下为模拟卖出"><input type="checkbox" v-model="showFills" />成交箭头</label>
       </template>
     </header>
     <div v-if="locationHint" role="status" class="caption">{{ locationHint }}</div>
-    <pre v-if="error">{{ error }}</pre>
+    <pre v-if="error && !frozen">{{ error }}</pre>
+    <div v-else-if="!report && !busy" class="empty">请在「回测配置」中确认参数并运行 {{ strategy }}</div>
     <template v-if="snapshot && report">
       <div class="caption">
         {{ zoneLabel }} · {{ stamp(startTime) }} — {{ stamp(report.performance.curve[report.performance.curve.length - 1].time) }}
-        · 统计 {{ report.performance.curve.length }} 根 · 另预热 {{ snapshot.period }} 根 · 版本 {{ report.revision.slice(0,8) }}
+        · 统计 {{ report.performance.curve.length }} 根 · 另预热 {{ snapshot.warmup }} 根 · 版本 {{ report.revision.slice(0,8) }}
+        <span v-for="(value, name) in report.inputs" :key="name"> · {{ name }}={{ value }}</span>
+        <span> · 初始 {{ number(report.performance.initial) }} · 费率 {{ number(Number(report.performance.feeRate) * 100) }}% · 滑点 {{ number(Number(report.performance.slippage) * 100) }}%</span>
+        <span> · 默认仓位 {{ sizeLabel(report.defaultSize) }}</span>
         <span v-if="report.snapshotId" :title="report.snapshotId"> · 行情快照 {{ report.snapshotId.slice(0,12) }}</span>
       </div>
       <nav>
         <button :class="{ selected: view === 'overview' }" @click="view = 'overview'">绩效概览</button>
-        <button :class="{ selected: view === 'trades' }" @click="view = 'trades'">交易记录 {{ report.performance.trades.length }}</button>
-        <button :class="{ selected: view === 'fills' }" @click="view = 'fills'">成交明细 {{ report.fills.length }}</button>
-        <button :class="{ selected: view === 'events' }" @click="view = 'events'">突破事件 {{ report.events.length }}</button>
-        <template v-if="view === 'events'">
-          <select v-model="filter"><option value="all">全部</option><option value="negative">反例 · 后续下跌</option><option value="skipped">未成交</option></select>
-          涨 {{ report.outcomes.up }} · 平 {{ report.outcomes.flat }} · 跌 {{ report.outcomes.down }} · 不足 {{ report.outcomes.incomplete }}
-        </template>
+        <button :class="{ selected: view === 'trades' }" @click="view = 'trades'">交易记录 {{ report.tradeCount }}</button>
+        <button :class="{ selected: view === 'fills' }" @click="view = 'fills'">成交明细 {{ report.fillCount }}</button>
+        <button :class="{ selected: view === 'decisions' }" @click="view = 'decisions'">决策记录 {{ report.decisionCount }}</button>
+        <button :class="{ selected: view === 'info' }" @click="view = 'info'">运行信息</button>
         <span v-if="view === 'trades'">仅统计已平仓交易 · {{ report.performance.openTime === null ? '期末空仓' : '另有 1 笔未平仓' }}</span>
+        <template v-if="view !== 'overview' && pages > 1">
+          <button :disabled="pageIndex === 0" @click="changePage(-1)">上一页</button>
+          {{ pageIndex + 1 }} / {{ pages }}
+          <button :disabled="pageIndex + 1 >= pages" @click="changePage(1)">下一页</button>
+        </template>
       </nav>
-      <div class="scroll" :key="view">
+      <div v-if="view === 'decisions'" class="filters">
+        <label v-for="(name, i) in report.checkNames" :key="name">
+          {{ name }}
+          <select v-model="filters[i]" :aria-label="name + '筛选'">
+            <option value="">全部</option><option value="1">成立</option>
+            <option value="0">不成立</option><option value="-">未评估</option>
+          </select>
+        </label>
+        <button v-if="filters.some(Boolean)" @click="review.reset()">清空筛选</button>
+        <span>{{ totalRows }} / {{ report.decisionCount }} 根</span>
+        <button :aria-pressed="locked" :disabled="selected === undefined"
+          @click="locked ? review.follow() : selected !== undefined && showDecision(selected)">
+          {{ locked ? '已固定 · 恢复跟随' : '跟随十字光标 · 点击固定' }}
+        </button>
+        <span v-if="excluded">当前 K 线不在筛选结果内</span>
+        <span v-else-if="selected !== undefined">开盘 {{ stamp(selected) }}</span>
+      </div>
+      <div class="scroll" :key="view + pageIndex">
         <StudyOverview v-if="view === 'overview'" :stats="report.performance" :equity="report.equity"
           :start="startTime" :stamp="stamp" @locate="locate" />
+        <StudyRunInfo v-else-if="view === 'info'" :report="report" :request="snapshot"
+          :zone="zoneLabel" :sizing="sizeLabel(report.defaultSize)" :stamp="stamp" />
+        <div v-else-if="pageError" class="empty">{{ pageError }}</div>
+        <div v-else-if="!totalRows" class="empty">当前范围没有符合条件的记录</div>
+        <div v-else-if="!page" class="empty">正在读取明细…</div>
         <table v-else-if="view === 'trades'">
-          <thead><tr><th>编号</th><th>买入时间 ↗</th><th>卖出时间 ↗</th><th>买入价</th><th>卖出价</th><th>持仓根数</th><th>手续费</th><th>净损益</th><th>净收益率</th></tr></thead>
-          <tbody><tr v-for="(t, i) in report.performance.trades" :key="t.entryTime"
-            class="trade" :class="{ focused: focusedTrade === i + 1 }" @click="locate(t.entryTime, true)">
-            <td>#{{ i + 1 }}</td>
+          <thead><tr><th>编号</th><th>买入时间 ↗</th><th>卖出时间 ↗</th><th>入场理由 ↗</th><th>出场理由 ↗</th><th>买入价</th><th>卖出价</th><th>持仓根数</th><th>手续费</th><th>净损益</th><th>净收益率</th></tr></thead>
+          <tbody><tr v-for="(t, i) in page.trades" :key="t.entryTime"
+            class="trade" :class="{ focused: focusedTrade === pageIndex * pageSize + i + 1 }" @click="locate(t.entryTime, true)">
+            <td> #{{ pageIndex * pageSize + i + 1 }}</td>
             <td><button :aria-pressed="focusedTime === t.entryTime" @click.stop="locate(t.entryTime, true)">{{ stamp(t.entryTime) }}</button></td>
             <td><button :aria-pressed="focusedTime === t.exitTime" @click.stop="locate(t.exitTime, true)">{{ stamp(t.exitTime) }}</button></td>
+            <td><button :title="t.entryIntentId" @click.stop="showDecision(t.entrySignalTime)">{{ t.entryReason || '查看决策' }}</button></td>
+            <td><button :title="t.exitIntentId" @click.stop="showDecision(t.exitSignalTime)">{{ t.exitReason || '查看决策' }}</button></td>
             <td>{{ number(t.entry) }}</td><td>{{ number(t.exit) }}</td><td>{{ t.bars }}</td>
             <td>{{ number(t.fees) }}</td><td>{{ number(t.pnl) }}</td><td>{{ (Number(t.returnRate)*100).toFixed(2) }}%</td>
           </tr></tbody>
         </table>
-        <table v-else-if="view === 'events'">
-          <thead><tr><th>事件开盘 ↗</th><th>收盘确认 ↗</th><th>前高</th><th>收盘</th><th title="确认收盘至第 5 根收盘，不含成本，窗口可能重叠">后 5 根涨跌</th><th>模拟买入</th></tr></thead>
-          <tbody>
-            <tr v-for="e in rows" :key="e.time">
-              <td><button @click="locate(e.time)">{{ stamp(e.time) }}</button></td>
-              <td><button @click="locate(e.time)">{{ stamp(e.available) }}</button></td>
-              <td>{{ number(e.threshold) }}</td><td>{{ number(e.close) }}</td>
-              <td>{{ e.forward === null ? '样本不足' : (e.forward*100).toFixed(2)+'%' }}</td>
-              <td><button v-if="e.fillTime !== null" @click="locate(e.fillTime, true)">{{ stamp(e.fillTime) }} ↗</button>
-                <span v-else>{{ e.status === 'already_long' ? '已有持仓' : '无下一根' }}</span></td>
-            </tr>
-          </tbody>
-        </table>
-        <table v-else>
-          <thead><tr><th>成交时间 ↗</th><th>决策来源 ↗</th><th>成交价</th><th>数量</th><th>费用</th><th>剩余现金</th></tr></thead>
-          <tbody><tr v-for="f in report.fills" :key="f.time"
+        <table v-else-if="view === 'fills'">
+          <thead><tr><th>成交时间 ↗</th><th>决策来源 ↗</th><th>仓位来源 / 申请值</th><th>开盘价</th><th>成交价</th><th>数量</th><th>费用</th><th>剩余现金</th></tr></thead>
+          <tbody><tr v-for="f in page.fills" :key="f.time"
             :class="{ focused: focusedTime === f.time }">
             <td><button @click="locate(f.time, true)">{{ stamp(f.time) }} {{ f.side === 'buy' ? '买' : '卖' }}</button></td>
-            <td><button @click="locate(f.signalTime)">{{ f.reason }}</button></td>
-            <td>{{ number(f.price) }}</td><td>{{ number(f.quantity) }}</td><td>{{ number(f.fee) }}</td><td>{{ number(f.cash) }}</td>
+            <td><button :title="f.intentId" @click="showDecision(f.signalTime)">{{ stamp(f.signalTime) }} · {{ f.reason || '查看决策' }}</button></td>
+            <td>{{ f.sizing ? application(f.sizing) : '全部平仓' }}</td>
+            <td>{{ number(f.openPrice) }}</td><td>{{ number(f.price) }}</td><td>{{ number(f.quantity) }}</td><td>{{ number(f.fee) }}</td><td>{{ number(f.cash) }}</td>
           </tr></tbody>
         </table>
-        <div v-if="(view === 'events' && !rows.length) || (view === 'trades' && !report.performance.trades.length) || (view === 'fills' && !report.fills.length)" class="empty">当前范围没有符合条件的记录</div>
+        <table v-else ref="decisionTable" class="decisions">
+          <thead><tr>
+            <th>开盘标签 ↗ / 收盘确认</th>
+            <th v-if="report.checkNames.length">条件</th>
+            <th v-if="report.observationNames.length">观测值</th>
+            <th>意图 / 理由</th><th>执行结果</th><th>收盘账户</th>
+          </tr></thead>
+          <tbody><tr v-for="d in page.decisions" :key="d.time"
+            :class="{ focused: selected === d.time }" @click="showDecision(d.time)">
+            <td><button :aria-pressed="locked && selected === d.time" @click.stop="showDecision(d.time)">{{ stamp(d.time) }}</button>
+              <div class="muted">{{ stamp(d.available) }}</div>
+            </td>
+            <td v-if="report.checkNames.length">
+              <div v-for="key in report.checkNames" :key="key">
+                {{ key }}
+                <span v-if="d.checks[key] === true" class="met">✓ 成立</span>
+                <span v-else-if="d.checks[key] === false">✗ 不成立</span>
+                <span v-else class="muted">未评估</span>
+              </div>
+            </td>
+            <td v-if="report.observationNames.length">
+              <div v-for="key in report.observationNames" :key="key" :title="d.observations[key] ?? undefined">
+                {{ key }} {{ typeof d.observations[key] === 'string' ? number(d.observations[key]) : '—' }}
+              </div>
+            </td>
+            <td :title="d.intentId ?? undefined">{{ d.side === 'buy' ? '买入' : d.side === 'sell' ? '卖出' : '无意图' }}
+              <div v-if="d.sizing">{{ application(d.sizing) }}</div>
+              <div v-if="d.reason" class="muted">{{ d.reason }}</div>
+            </td>
+            <td>
+              <template v-if="d.fillTime !== null && d.fillPrice !== null">
+                <button @click.stop="review.follow(); locate(d.fillTime, true)">{{ stamp(d.fillTime) }} ↗</button>
+                <div>成交价 {{ number(d.fillPrice) }}<template v-if="d.execution"> × {{ number(d.execution.quantity) }}</template></div>
+                <template v-if="d.execution">
+                  <div class="muted">开盘 {{ number(d.execution.open) }} · 费用 {{ number(d.execution.fee) }}</div>
+                  <div class="muted">成交后现金 {{ number(d.execution.cash) }}</div>
+                </template>
+              </template>
+              <template v-else-if="d.status === 'insufficient_cash' && d.rejectTime !== null">
+                <button @click.stop="review.follow(); locate(d.rejectTime)">{{ stamp(d.rejectTime) }} ↗</button>
+                <div>{{ outcome[d.status] }}</div>
+                <div v-if="d.requiredCash" :title="d.requiredCash">含费需 {{ number(d.requiredCash) }}</div>
+              </template>
+              <template v-else>{{ outcome[d.status] }}</template>
+            </td>
+            <td>持仓 {{ number(d.quantity) }}<div>现金 {{ number(d.cash) }}</div>
+              <div>权益 {{ number(d.equity) }}</div>
+            </td>
+          </tr></tbody>
+        </table>
       </div>
     </template>
   </section>
@@ -350,12 +581,14 @@ onBeforeUnmount(() => invalidate())
 
 <style scoped>
 .study { height: 100%; display: flex; flex-direction: column; overflow: auto; background: var(--bg-panel); color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums }
-header, nav { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 6px 12px }
-header, nav, .caption { flex: none }
+header, nav, .filters { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 6px 12px }
+header, nav, .filters, .caption { flex: none }
 button, input, select { background: var(--bg-active); border: 1px solid var(--border-soft); border-radius: 4px; padding: 3px 7px; color: inherit; font: inherit }
-input[type=number] { width: 54px }
 input[type=checkbox] { vertical-align: middle; accent-color: var(--accent) }
-button, select { cursor: pointer }
+button { cursor: pointer }
+button:disabled { cursor: default; opacity: .5 }
+.pending { color: var(--accent) }
+progress { width: 72px; height: 6px; vertical-align: middle; accent-color: var(--accent) }
 button:hover, .selected { color: var(--accent); background: var(--bg-hover) }
 .caption, .empty { padding: 3px 12px; color: var(--text-muted) }
 pre { margin: 0; white-space: pre-wrap; padding: 6px 12px; color: var(--text-strong) }
@@ -365,7 +598,14 @@ th, td { padding: 4px 10px; border-bottom: 1px solid var(--border-soft) }
 th { position: sticky; top: 0; background: var(--bg-elevated); color: var(--text-muted); font-weight: normal }
 td button { border: none; padding: 2px; background: none; color: var(--accent) }
 tr:hover { background: var(--bg-hover) }
-.trade { cursor: pointer }
+.decisions { text-align: left; line-height: 1.5 }
+.decisions .muted { color: var(--text-muted) }
+.decisions .met { color: var(--accent) }
+.trade, .decisions tbody tr { cursor: pointer }
+.decisions tr { scroll-margin-top: 32px }
+.filters { background: var(--bg-elevated); gap: 6px 12px }
+.filters span { color: var(--text-muted) }
+.filters button[aria-pressed=true] { color: var(--accent) }
 .focus-label { color: var(--accent) }
 tr.focused { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 3px 0 var(--accent) }
 tr.focused td:first-child { color: var(--accent); font-weight: 600 }

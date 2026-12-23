@@ -38,7 +38,8 @@ export async function fetchOkxCandles(
   timeframe: TimeFrame,
   limit: number,
   beforeMs?: number,
-  confirmedOnly = false
+  confirmedOnly = false,
+  signal?: AbortSignal
 ): Promise<OHLCBar[]> {
   const bar = okxBar(timeframe)
   const capped = Math.min(Math.max(limit, 1), 300)
@@ -55,7 +56,8 @@ export async function fetchOkxCandles(
     beforeMs != null
       ? `/api/v5/market/history-candles?${params}`
       : `/api/v5/market/candles?${params}`
-  const res = await fetch(`${OKX_REST}${path}`, { signal: AbortSignal.timeout(12000) })
+  const timeout = AbortSignal.timeout(12000)
+  const res = await fetch(`${OKX_REST}${path}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
   if (!res.ok) throw new Error(`OKX candles HTTP ${res.status}`)
   const body = (await res.json()) as { code: string; msg: string; data: unknown[] }
   if (body.code !== '0') throw new Error(`OKX candles ${body.code} ${body.msg || ''}`.trim())

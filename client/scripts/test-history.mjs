@@ -1,6 +1,6 @@
 // Run from client after installing the editable SDK. No live exchange needed.
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -13,7 +13,7 @@ const path = join(dir, 'history.sqlite')
 const step = 3600000
 const request = {
   exchange: 'okx', product: 'spot', symbol: 'BTC-USDT', timeframe: '1h',
-  period: 3, asOfMs: 1003 * step, history: { start: 3 * step, end: 1003 * step }, bars: []
+  strategy: 'volume_breakout.py', inputs: { window: 3 }, warmup: 3, asOfMs: 1003 * step, history: { start: 3 * step, end: 1003 * step }, bars: []
 }
 const run = snapshot => JSON.parse(execFileSync(process.env.PYTHON || '../sdk/.venv/bin/python',
   ['-I', '-B', '-m', 'hivelogic.study', resolve('../workspace')], {
@@ -39,6 +39,92 @@ try {
   const offline = () => { throw Error('unexpected fetch') }
   assert.deepEqual(await prepareHistory(path, request, offline), saved)
   const report = run(saved)
+  // Exercise the desktop process bridge with the editable SDK, without Electron.
+  const bridge = join(dir, 'study.cjs')
+  const python = process.env.PYTHON || '../sdk/.venv/bin/python'
+  await build({
+    entryPoints: ['src/main/study.ts'], bundle: true, platform: 'node', outfile: bridge,
+    plugins: [{
+      name: 'test-interpreter',
+      setup(build) {
+        build.onResolve({ filter: /^\.\/pythonRuntime$/ }, () => ({ path: 'env', namespace: 'test' }))
+        build.onLoad({ filter: /.*/, namespace: 'test' }, () => ({
+          contents: 'export const getStatus = () => ({ env: { gateOpen: true, selectedPython: ' +
+            JSON.stringify(python) + ' } })'
+        }))
+      }
+    }]
+  })
+  const { StudyJobs } = createRequire(import.meta.url)(bridge)
+  const workspace = resolve('../workspace')
+  const events = []
+  const jobs = new StudyJobs(event => events.push(event))
+  const schema = await jobs.describe('sample', workspace, request.strategy)
+  assert.equal(schema.warmup, 'window')
+  assert.equal(schema.fields.ratio.default, 1.5)
+  assert.equal(schema.revision, report.revision)
+  const summary = await jobs.run('sample', { ...request, workspace }, async () => saved)
+  const { trades, ...stats } = report.performance
+  assert.deepEqual(summary.performance, stats)
+  assert.equal(summary.fillCount, report.fills.length)
+  assert.equal(summary.tradeCount, trades.length)
+  assert.equal(events[0].done, 0)
+  assert.equal(events.at(-1).done, 1000)
+  assert.ok(events.every(e => e.id === 'sample' && e.total === 1000))
+  assert.equal(summary.decisionCount, 1000)
+  assert.equal(summary.decisions, undefined)
+  const decisions = []
+  for (let i = 0; i < 20; i++) decisions.push(...(await jobs.page('sample', 'decisions', i)).decisions)
+  assert.deepEqual(decisions, report.decisions)
+  assert.deepEqual(summary.decisionIndex.map(row => row.time), decisions.map(d => d.time))
+  assert.equal(summary.decisionIndex[0].states, '0')
+  assert.equal(summary.runtime.strategyPath, join(workspace, 'strategies', request.strategy))
+  await assert.rejects(jobs.page('sample', 'decisions', 20), /页码/)
+  jobs.release('sample')
+
+  // Force enough trades for multiple pages and an incomplete last page.
+  mkdirSync(join(dir, 'strategies'))
+  const script = join(dir, 'strategies', 'alternate.py')
+  writeFileSync(script, 'def on_bar(ctx):\n    return (ctx.exit_long if ctx.position.active else ctx.enter_long)(reason="test")\n')
+  const body = { ...request, sizing: { percent: 0.5 }, workspace: dir, strategy: 'alternate.py', inputs: {}, warmup: 0,
+    history: { start: 3 * step, end: 206 * step } }
+  const short = await prepareHistory(path, body, offline)
+  const result = await jobs.run('many', body, async () => short)
+  assert.deepEqual(result.defaultSize, { source: 'default', kind: 'percent', value: '0.5' })
+  const entry = (await jobs.page('many', 'fills', 0)).fills[0]
+  const firstTrade = (await jobs.page('many', 'trades', 0)).trades[0]
+  const firstDecision = (await jobs.page('many', 'decisions', 0)).decisions[0]
+  assert.equal(firstTrade.entryIntentId, firstDecision.intentId)
+  assert.equal(entry.intentId, firstDecision.intentId)
+  assert.equal(entry.signalTime, firstDecision.time)
+  assert.equal(entry.time, firstDecision.available)
+  assert.deepEqual(entry.sizing, result.defaultSize)
+  assert.equal(Number(entry.cash), 500.5)
+  assert.equal(result.fillCount, 202)
+  assert.equal(result.tradeCount, 101)
+  assert.equal(result.markers.length, 202)
+  assert.equal(result.fills, undefined)
+  for (const kind of ['trades', 'fills']) {
+    const n = kind === 'trades' ? 101 : 202
+    const rows = []
+    for (let i = 0; i < Math.ceil(n / 50); i++) rows.push(...(await jobs.page('many', kind, i))[kind])
+    assert.equal(rows.length, n)
+    rows.forEach((row, i) => assert.equal(row.time ?? row.entryTime, (4 + (kind === 'trades' ? 2 : 1) * i) * step))
+    await assert.rejects(jobs.page('many', kind, -1), /页码/)
+    await assert.rejects(jobs.page('many', kind, Math.ceil(n / 50)), /页码/)
+  }
+  jobs.release('many')
+  await assert.rejects(jobs.page('many', 'fills', 0), /已释放/)
+  writeFileSync(script, 'import time\ndef on_bar(ctx): time.sleep(10)\n')
+  const slow = new StudyJobs(e => { if (e.id === 'cancel') slow.release(e.id) }, 2000)
+  await assert.rejects(slow.run('cancel', body, async () => short), /已取消/)
+  await assert.rejects(slow.run('timeout', body, async () => short), /超时/)
+  const controller = new AbortController()
+  await assert.rejects(prepareHistory(path, { ...request, symbol: 'ETH-USDT' }, async () => {
+    controller.abort(Error('cancel history'))
+    return []
+  }, controller.signal), /cancel history/)
+  assert.deepEqual(await prepareHistory(path, request, offline), saved)
   assert.equal(report.snapshotId, saved.id)
   assert.equal(report.performance.curve.length, 1000)
   assert.equal(report.performance.curve[0].time, 4 * step)
@@ -46,7 +132,7 @@ try {
   db.exec('DELETE FROM candles WHERE time=0')
   await assert.rejects(prepareHistory(path, request, () => []), /预热不足/)
   const revised = await prepareHistory(path, request, (...args) => {
-    assert.deepEqual(args.slice(2), [1, step])
+    assert.deepEqual(args.slice(2, 4), [1, step])
     return [{ ...page(...args)[0], volume: 25 }]
   })
   assert.notEqual(revised.id, saved.id)

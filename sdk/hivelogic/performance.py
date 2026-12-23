@@ -2,7 +2,7 @@
 
 from decimal import Decimal, localcontext
 
-from .backtest import ZERO, Fill, Replay
+from .backtest import ZERO, Fill, Replay, intent_id
 from .bars import Bars
 
 
@@ -47,6 +47,12 @@ def _summarize(replay: Replay, bars: Bars) -> dict:
                 assert entry is not None and pnl is not None
                 trades.append(
                     {
+                        "entryIntentId": intent_id(entry.signal_time, entry.intent),
+                        "exitIntentId": intent_id(fill.signal_time, fill.intent),
+                        "entrySignalTime": entry.signal_time,
+                        "exitSignalTime": fill.signal_time,
+                        "entryReason": entry.intent.reason,
+                        "exitReason": fill.intent.reason,
                         "entryTime": entry.time,
                         "exitTime": fill.time,
                         "entry": str(entry.price),

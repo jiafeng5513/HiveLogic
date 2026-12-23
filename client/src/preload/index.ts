@@ -1,4 +1,4 @@
-import type { StudyRequest, StudyReport } from '../shared/ipc'
+import type { StudyRequest, StudyReport, StrategyDescription, StudyPage, StudyTable, StudyProgress } from '../shared/ipc'
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import {
@@ -43,6 +43,8 @@ const api = {
     ipcRenderer.invoke(IPC.writeTextFile, filePath, content),
   listIndicators: (workspacePath: string): Promise<IndicatorFile[]> =>
     ipcRenderer.invoke(IPC.listIndicators, workspacePath),
+  createStrategy: (workspace: string, filename: string, source: string): Promise<StrategyFile> =>
+    ipcRenderer.invoke(IPC.createStrategy, workspace, filename, source),
   listStrategies: (workspacePath: string): Promise<StrategyFile[]> =>
     ipcRenderer.invoke(IPC.listStrategies, workspacePath),
   listWorkspaceTree: (workspacePath: string): Promise<WorkspaceTreeNode[]> =>
@@ -62,7 +64,16 @@ const api = {
   pythonStop: (): Promise<PythonStatusPayload> => ipcRenderer.invoke(IPC.pythonStop),
   pythonGetStats: (): Promise<{ calculateCount: number }> =>
     ipcRenderer.invoke(IPC.pythonGetStats),
-  pythonStudy: (body: StudyRequest): Promise<StudyReport> => ipcRenderer.invoke(IPC.pythonStudy, body),
+  releaseStudy: (id: string) => ipcRenderer.send(IPC.releaseStudy, id),
+  studyPage: (id: string, table: StudyTable, index: number): Promise<StudyPage> =>
+    ipcRenderer.invoke(IPC.studyPage, id, table, index),
+  onStudyProgress: (listener: (event: StudyProgress) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, event: StudyProgress) => listener(event)
+    ipcRenderer.on(IPC.studyProgress, handler)
+    return () => ipcRenderer.removeListener(IPC.studyProgress, handler)
+  },
+  describeStrategy: (workspace: string, strategy: string, id: string): Promise<StrategyDescription> => ipcRenderer.invoke(IPC.describeStrategy, workspace, strategy, id),
+  pythonStudy: (body: StudyRequest, id: string): Promise<StudyReport> => ipcRenderer.invoke(IPC.pythonStudy, body, id),
   pythonCalculate: (body: PythonCalculateRequest): Promise<PythonCalculateResponse> =>
     ipcRenderer.invoke(IPC.pythonCalculate, body),
   pythonReadMeta: (body: PythonReadMetaRequest): Promise<PythonReadMetaResponse> =>

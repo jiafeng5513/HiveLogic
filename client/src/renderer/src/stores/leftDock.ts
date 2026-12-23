@@ -2,7 +2,7 @@ import { reactive, readonly } from 'vue'
 import { requestWorkspaceUiPersist } from '../utils/workspaceUiPersist'
 
 /** Builtin panel kinds for the left dock (unique across the tree). */
-export type LeftDockKind = 'indicators' | 'strategies' | 'watchlist' | 'params'
+export type LeftDockKind = 'indicators' | 'strategies' | 'watchlist' | 'params' | 'backtest'
 
 export type LeftDockTab = { id: LeftDockKind; kind: LeftDockKind }
 
@@ -34,6 +34,7 @@ export type LeftDockDragPayload = {
 export const LEFT_DOCK_ADDABLE: { id: LeftDockKind; label: string }[] = [
   { id: 'indicators', label: '指标' },
   { id: 'strategies', label: '策略' },
+  { id: 'backtest', label: '回测配置' },
   { id: 'watchlist', label: '自选' },
   { id: 'params', label: '参数' }
 ]
@@ -183,6 +184,7 @@ function isLeftDockTab(raw: unknown): raw is LeftDockTab {
   return (
     (t.kind === 'indicators' ||
       t.kind === 'strategies' ||
+      t.kind === 'backtest' ||
       t.kind === 'watchlist' ||
       t.kind === 'params') &&
     t.id === t.kind

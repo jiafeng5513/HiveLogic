@@ -8,6 +8,7 @@ export const IPC = {
   readTextFile: 'fs:readText',
   writeTextFile: 'fs:writeText',
   listIndicators: 'workspace:listIndicators',
+  createStrategy: 'workspace:createStrategy',
   listStrategies: 'workspace:listStrategies',
   listWorkspaceTree: 'workspace:listTree',
   ensureDemoIndicator: 'workspace:ensureDemo',
@@ -20,7 +21,11 @@ export const IPC = {
   pythonGetStatus: 'python:getStatus',
   pythonStart: 'python:start',
   pythonStop: 'python:stop',
+  describeStrategy: 'python:describe-strategy',
   pythonStudy: 'python:study',
+  studyProgress: 'study:progress',
+  releaseStudy: 'study:release',
+  studyPage: 'study:page',
   pythonCalculate: 'python:calculate',
   pythonReadMeta: 'python:readMeta',
   pythonGetStats: 'python:getStats',
@@ -275,34 +280,99 @@ export type WorkspaceTreeNode = {
 
 export type HistoryRange = { start: number; end: number }
 
+export type StrategyValues = Record<string, number | boolean | string>
+export type StrategyDescription = {
+  revision: string
+  warmup: number | string
+  fields: Record<string, {
+    kind: 'int' | 'float' | 'bool' | 'string'
+    label?: string
+    default: number | boolean | string
+    min?: number
+    max?: number
+  }>
+}
+
+export type StudySizing = {
+  source: 'default' | 'strategy'
+  kind: 'full' | 'amount' | 'percent' | 'quantity'
+  value: string | null
+}
+
 export type StudyRequest = {
+  initialCash: number
+  feeRate: number
+  slippage: number
+  sizing?: { amount?: number; percent?: number }
+  strategy: string
+  inputs: StrategyValues
   history?: HistoryRange
   workspace: string
   exchange: string
   product: string
   symbol: string
   timeframe: string
-  period: number
+  warmup: number
   asOfMs: number
   bars: PythonOhlcBar[]
 }
 
+export const STUDY_PAGE_SIZE = 50
+export type StudyProgress = { id: string; phase: 'history' | 'running'; done: number; total: number }
+export type StudyDecision = {
+  intentId: string | null
+  time: number
+  available: number
+  cash: string
+  equity: string
+  quantity: string
+  observations: Record<string, string | null>
+  checks: Record<string, boolean | null>
+  side: StudyFill['side'] | null
+  reason: string | null
+  sizing: StudySizing | null
+  rejectTime: number | null
+  requiredCash: string | null
+  status: 'insufficient_cash' | 'idle' | 'filled' | 'already_long' | 'flat' | 'no_next_open'
+  fillTime: number | null
+  fillPrice: string | null
+  execution: { open: string; quantity: string; fee: string; cash: string } | null
+}
+
+export type StudyTable = 'trades' | 'fills' | 'decisions'
+export type StudyPage = { trades: StudyTrade[]; fills: StudyFill[]; decisions: StudyDecision[] }
+
 export type StudyReport = {
+  runtime: {
+    strategyPath: string
+    python: string
+    interpreter: string
+    sdk: string
+    platform: string
+    firstBar: number
+  }
+  // One character per checkNames entry: 1 true, 0 false, - unevaluated.
+  decisionIndex: { time: number; states: string }[]
+  defaultSize: StudySizing
+  tradeCount: number
+  fillCount: number
+  decisionCount: number
+  checkNames: string[]
+  observationNames: string[]
+  markers: Pick<StudyFill, 'time' | 'price' | 'side'>[]
+  strategy: string
+  inputs: StrategyValues
+  warmup: number
   snapshotId?: string
   performance: StudyPerformance
   revision: string
-  outcomes: { up: number; flat: number; down: number; incomplete: number }
   equity: string
-  events: Array<{
-    time: number
-    available: number
-    close: number
-    threshold: number
-    forward: number | null
-    fillTime: number | null
-    status: 'queued' | 'already_long' | 'no_next_open'
-  }>
-  fills: Array<{
+}
+
+export type StudyFill = {
+    openPrice: string
+    intentId: string
+    sizing: StudySizing | null
     time: number
     signalTime: number
     side: 'buy' | 'sell'
@@ -311,7 +381,6 @@ export type StudyReport = {
     price: string
     fee: string
     cash: string
-  }>
 }
 
 export type StudyPerformance = {
@@ -339,7 +408,16 @@ export type StudyPerformance = {
   payoff: string | null
   profitFactor: string | null
   avgBars: string | null
-  trades: Array<{
+  curve: Array<{ time: number; equity: string; drawdown: string }>
+}
+
+export type StudyTrade = {
+    entryIntentId: string
+    exitIntentId: string
+    entrySignalTime: number
+    exitSignalTime: number
+    entryReason: string
+    exitReason: string
     entryTime: number
     exitTime: number
     entry: string
@@ -348,6 +426,4 @@ export type StudyPerformance = {
     fees: string
     pnl: string
     returnRate: string
-  }>
-  curve: Array<{ time: number; equity: string; drawdown: string }>
 }

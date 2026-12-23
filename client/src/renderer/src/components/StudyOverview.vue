@@ -21,8 +21,21 @@ const points = computed(() => [
 function line(values: number[]) {
   const min = Math.min(...values)
   const range = Math.max(...values) - min
-  return values.map((v, i) =>
-    (1000 * i / (values.length - 1)) + ',' + (range ? 57 - 54 * (v - min) / range : 30)
+  // Keep both extrema per bucket at their original x positions. Inspection uses every bar.
+  const indices = [0]
+  const stride = Math.ceil(values.length / 200)
+  for (let i = 1; i < values.length - 1; i += stride) {
+    let low = i, high = i
+    for (let j = i + 1; j < Math.min(i + stride, values.length - 1); j++) {
+      if (values[j] < values[low]) low = j
+      if (values[j] > values[high]) high = j
+    }
+    indices.push(Math.min(low, high))
+    if (low !== high) indices.push(Math.max(low, high))
+  }
+  indices.push(values.length - 1)
+  return indices.map(i =>
+    (1000 * i / (values.length - 1)) + ',' + (range ? 57 - 54 * (values[i] - min) / range : 30)
   ).join(' ')
 }
 const equityLine = computed(() => line(points.value.map(p => Number(p.equity))))
@@ -48,7 +61,7 @@ function inspect(event: MouseEvent) {
         <strong :class="tone(stats.net)">{{ fmt(stats.net) }} · {{ pct(stats.returnRate) }}</strong>
         已实现 {{ fmt(stats.realized) }} · 浮动 {{ fmt(stats.unrealized) }}
       </div>
-      <div title="扣费后盈利笔数 ÷ 全部已平仓笔数，含持平交易">胜率 · 已平仓 {{ stats.trades.length }} 笔
+      <div title="扣费后盈利笔数 ÷ 全部已平仓笔数，含持平交易">胜率 · 已平仓 {{ stats.wins + stats.losses + stats.flat }} 笔
         <strong>{{ pct(stats.winRate) }}</strong>
         盈 {{ stats.wins }} · 亏 {{ stats.losses }} · 平 {{ stats.flat }}
         <button v-if="stats.openTime !== null" @click="emit('locate', stats.openTime)">持仓中 ↗</button>

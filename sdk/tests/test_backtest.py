@@ -211,3 +211,128 @@ def test_uncacheable_parameters_and_per_bar_scope():
 
     run(sample()[:3], SimpleNamespace(on_bar=inspect), cache=True)
     assert calls == [(1, 1), (1, 2), (2, 1), (2, 2), (3, 1), (3, 2)]
+
+
+def test_recorded_prefix_is_causal_and_isolated():
+    def on_bar(ctx):
+        ctx.observe(**{"close": ctx.bar.close, "缺失": None}, 现金=ctx.account.cash)
+        if ctx.bar.close < 100:
+            return None
+        ctx.check(突破=ctx.bar.close > 100, 未知=None)
+        return ctx.enter_long(reason="test")
+
+    def replay(last):
+        return run(candles([99, 100, 101, last]), SimpleNamespace(on_bar=on_bar)).steps
+
+    steps = replay(105)
+    assert steps[:-1] == replay(80)[:-1]
+    assert steps[0].observations == {"close": 99, "缺失": None, "现金": Decimal(1001)}
+    assert not steps[0].checks
+    assert steps[1].checks == {"突破": False, "未知": None}
+    assert steps[2].checks["突破"] is True
+    with pytest.raises(TypeError):
+        steps[1].checks["突破"] = True
+
+
+@pytest.mark.parametrize("name,value,error", [
+    ("observe", True, TypeError), ("check", 1, TypeError),
+    ("observe", float("nan"), ValueError), ("observe", Decimal("Infinity"), ValueError),
+])
+def test_record_type_errors(name, value, error):
+    def on_bar(ctx):
+        getattr(ctx, name)(test=value)
+
+    with pytest.raises(error, match=name):
+        run(candles([100]), SimpleNamespace(on_bar=on_bar))
+
+
+@pytest.mark.parametrize("settings", [
+    {"default_percent": 0.5}, {"default_amount": Decimal("500.5")},
+])
+def test_partial_cash_and_cost_basis(strategy, settings):
+    from hivelogic.performance import performance
+
+    replay = run(sample(), strategy, warmup=3, **settings)
+    buy, sell = replay.fills
+    assert buy.sizing == replay.default_size
+    assert (buy.quantity, buy.fee, buy.cash_after) == (5, Decimal("0.5"), Decimal("500.5"))
+    assert replay.steps[2].position.cost == Decimal("500.5")
+    assert replay.steps[2].account.equity == Decimal("1020.5")
+    assert sell.fee == Decimal("0.55")
+    assert sell.realized_pnl == Decimal("48.95")
+    assert sell.cash_after == replay.final_equity == Decimal("1049.95")
+    stats = performance(replay, sample())
+    assert Decimal(stats["net"]) == Decimal(stats["realized"]) == Decimal("48.95")
+    assert float(stats["trades"][0]["returnRate"]) == pytest.approx(48.95 / 500.5)
+
+
+def round_trip(**size):
+    def on_bar(ctx):
+        if len(ctx.bars) == 1:
+            return ctx.enter_long(reason="entry", **size)
+        if ctx.position.active:
+            return ctx.exit_long(reason="exit")
+        return None
+
+    return SimpleNamespace(on_bar=on_bar)
+
+
+def test_strategy_overrides_and_slippage():
+    bars = candles([100, 100, 110])
+    half = run(bars, round_trip(percent=0.5), default_amount=2000)
+    assert half.fills[0].quantity == 5
+    assert half.fills[0].sizing.source == "strategy"
+    assert half.fills[0].sizing.kind == "percent"
+    replay = run(bars, round_trip(quantity=2), default_percent=0.1, slippage=0.01)
+    buy, sell = replay.fills
+    assert buy.sizing.source == "strategy" and buy.sizing.value == 2
+    assert (buy.quantity, buy.price, buy.fee) == (2, 101, Decimal("0.202"))
+    assert buy.cash_after == Decimal("798.798")
+    assert sell.price == Decimal("108.9") and sell.fee == Decimal("0.2178")
+    assert sell.realized_pnl == Decimal("15.3802")
+    assert replay.final_equity == Decimal("1016.3802")
+    assert run(bars, round_trip(quantity=10)).fills[0].cash_after == 0
+
+
+def test_gap_rejection_is_at_open_and_retry_uses_untouched_cash():
+    def on_bar(ctx):
+        if len(ctx.bars) == 2 and not ctx.position.active:
+            assert ctx.last_fill is None and ctx.account.cash == 1001
+        return ctx.enter_long(quantity=10, reason="retry")
+
+    bars = candles([100, 101, 100])
+    replay = run(bars, SimpleNamespace(on_bar=on_bar))
+    cheaper = run(candles([100, 100]), SimpleNamespace(on_bar=on_bar))
+    assert replay.steps[0] == cheaper.steps[0]
+    failed = replay.steps[1]
+    assert failed.rejection.required == Decimal("1011.01")
+    assert failed.rejection.signal_time == 0 and failed.rejection.time == H
+    assert failed.fill is None and not failed.position.active
+    assert failed.account.cash == failed.account.equity == 1001
+    assert len(replay.fills) == 1 and replay.fills[0].time == 2 * H
+    for kwargs, strategy in [
+        ({"default_amount": 1002}, round_trip()),
+        ({"slippage": 0.01}, round_trip(quantity=10)),
+    ]:
+        rejected = run(candles([100, 100]), strategy, **kwargs)
+        assert not rejected.fills and rejected.final_equity == 1001
+        assert rejected.steps[1].rejection.reason == "insufficient_cash"
+
+
+@pytest.mark.parametrize("size", [
+    {"percent": 0}, {"percent": 1.01}, {"quantity": -1},
+    {"quantity": float("inf")}, {"percent": True}, {"quantity": Decimal("NaN")},
+    {"percent": 0.5, "quantity": 1},
+])
+def test_invalid_sizing(size):
+    with pytest.raises((TypeError, ValueError)):
+        run(candles([100, 100]), round_trip(**size))
+
+
+@pytest.mark.parametrize("settings", [
+    {"default_percent": 0.5, "default_amount": 10},
+    {"default_amount": 0}, {"default_percent": -1}, {"default_percent": 2},
+])
+def test_invalid_default_sizing(settings):
+    with pytest.raises(ValueError):
+        run(candles([100]), round_trip(), **settings)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, fields, is_dataclass
 from decimal import Decimal, localcontext
+from math import isfinite
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Concatenate, Literal, ParamSpec, TypeVar, cast
 
@@ -17,6 +18,8 @@ if TYPE_CHECKING:
 P = ParamSpec("P")
 T = TypeVar("T", bound=Series[Any] | Result)
 Side = Literal["buy", "sell"]
+Number = int | float | Decimal
+Observation = Number | None
 ZERO = Decimal(0)
 
 
@@ -24,6 +27,69 @@ ZERO = Decimal(0)
 class Intent:
     side: Side
     reason: str
+    percent: Number | None = None
+    quantity: Number | None = None
+
+    def __post_init__(self) -> None:
+        if self.percent is not None and self.quantity is not None:
+            raise ValueError("percent 与 quantity 不能同时指定")
+        if self.side != "buy" and (self.percent is not None or self.quantity is not None):
+            raise ValueError("平仓只支持全部卖出")
+        if self.percent is not None:
+            _positive("percent", self.percent)
+        if self.quantity is not None:
+            _positive("quantity", self.quantity)
+
+
+def _positive(name: str, value: Number) -> Decimal:
+    if type(value) not in (int, float, Decimal):
+        raise TypeError(f"{name} 必须是数值")
+    result = Decimal(str(value))
+    if not result.is_finite() or result <= 0:
+        raise ValueError(f"{name} 必须是有限正数")
+    if name == "percent" and result > 1:
+        raise ValueError("percent 必须在 (0, 1] 内")
+    return result
+
+
+@dataclass(frozen=True, slots=True)
+class Sizing:
+    source: Literal["default", "strategy"]
+    kind: Literal["full", "amount", "percent", "quantity"]
+    value: Decimal | None = None
+
+
+def _default_size(amount: Number | None, percent: Number | None) -> Sizing:
+    if amount is not None and percent is not None:
+        raise ValueError("默认金额与比例不能同时指定")
+    if amount is not None:
+        return Sizing("default", "amount", _positive("amount", amount))
+    if percent is not None:
+        return Sizing("default", "percent", _positive("percent", percent))
+    return Sizing("default", "full")
+
+
+def _size(intent: Intent | None, default: Sizing) -> Sizing | None:
+    if not intent or intent.side != "buy":
+        return None
+    if intent.quantity is not None:
+        return Sizing("strategy", "quantity", Decimal(str(intent.quantity)))
+    if intent.percent is not None:
+        return Sizing("strategy", "percent", Decimal(str(intent.percent)))
+    return default
+
+
+@dataclass(frozen=True, slots=True)
+class Rejection:
+    signal_time: int
+    time: int
+    required: Decimal
+    reason: Literal["insufficient_cash"] = "insufficient_cash"
+
+
+def intent_id(signal_time: int, intent: Intent) -> str:
+    """Within one replay a close can emit at most one intent."""
+    return f"{signal_time}:{intent.side}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +102,7 @@ class Fill:
     fee: Decimal
     cash_after: Decimal
     realized_pnl: Decimal | None
+    sizing: Sizing | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,16 +133,39 @@ class Context:
     last_fill: Fill | None
     _cache: dict[tuple, Any] | None = field(default=None, repr=False, compare=False)
 
+    _observations: dict[str, Observation] = field(default_factory=dict, init=False, repr=False, compare=False)
+    _checks: dict[str, bool | None] = field(default_factory=dict, init=False, repr=False, compare=False)
+
+    def observe(self, /, **values: Observation) -> None:
+        """Record numeric observations for this close. None means unavailable."""
+        for name, value in values.items():
+            if value is None or type(value) is int:
+                continue
+            if type(value) not in (float, Decimal):
+                raise TypeError(f"observe({name}): expected a number or None")
+            if not (value.is_finite() if isinstance(value, Decimal) else isfinite(value)):
+                raise ValueError(f"observe({name}): expected a finite number")
+        self._observations.update(values)
+
+    def check(self, /, **conditions: bool | None) -> None:
+        """Record explicit conditions. None and omitted checks are unevaluated."""
+        for name, value in conditions.items():
+            if value is not None and type(value) is not bool:
+                raise TypeError(f"check({name}): expected a bool or None")
+        self._checks.update(conditions)
+
     @property
     def bar(self) -> Bar:
         return self.bars[-1]
 
     @staticmethod
-    def enter_long(*, reason: str) -> Intent:
-        return Intent("buy", reason)
+    def enter_long(
+        *, reason: str = "", percent: Number | None = None, quantity: Number | None = None
+    ) -> Intent:
+        return Intent("buy", reason, percent, quantity)
 
     @staticmethod
-    def exit_long(*, reason: str) -> Intent:
+    def exit_long(*, reason: str = "") -> Intent:
         return Intent("sell", reason)
 
     def compute(
@@ -158,6 +248,10 @@ class Step:
     position: Position
     intent: Intent | None  # new decision at this close
     status: Status
+    sizing: Sizing | None = None
+    rejection: Rejection | None = None  # prior decision, rejected at this open
+    observations: Mapping[str, Observation] = field(default_factory=lambda: MappingProxyType({}), hash=False)
+    checks: Mapping[str, bool | None] = field(default_factory=lambda: MappingProxyType({}), hash=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,6 +260,7 @@ class Replay:
     fee_rate: Decimal
     slippage: Decimal
     steps: tuple[Step, ...]
+    default_size: Sizing = Sizing("default", "full")
 
     @property
     def fills(self) -> tuple[Fill, ...]:
@@ -176,21 +271,41 @@ class Replay:
         return self.steps[-1].account.equity if self.steps else self.initial_cash
 
 
+def _buy_cost(
+    size: Sizing, cash: Decimal, price: Decimal, rate: Decimal
+) -> tuple[Decimal, Decimal, Decimal]:
+    """Return quantity, fee and total debit at the actual execution price."""
+    if size.kind == "quantity":
+        assert size.value is not None
+        notional = size.value * price
+        fee = notional * rate
+        return size.value, fee, notional + fee
+    budget = cash
+    if size.kind == "amount":
+        assert size.value is not None
+        budget = size.value
+    elif size.kind == "percent":
+        assert size.value is not None
+        budget = cash * size.value
+    notional = budget / (1 + rate)
+    return notional / price, budget - notional, budget
+
+
 def _execute(
     order: Step, bar: Bar, cash: Decimal, pos: Position, rate: Decimal, slip: Decimal
-) -> tuple[Fill, Position]:
+) -> tuple[Fill | Rejection, Position]:
     intent = order.intent
     assert intent is not None
     opening = Decimal(str(bar.open))
     if intent.side == "buy":
         price = opening * (1 + slip)
-        # Fractional units. Allocate all cash, including the buy fee.
-        notional = cash / (1 + rate)
-        quantity = notional / price
-        fee = cash - notional
+        assert order.sizing is not None
+        quantity, fee, debit = _buy_cost(order.sizing, cash, price, rate)
+        if debit > cash:
+            return Rejection(order.time, bar.time, debit), pos
         return (
-            Fill(order.time, bar.time, intent, price, quantity, fee, ZERO, None),
-            Position(quantity, price, cash),
+            Fill(order.time, bar.time, intent, price, quantity, fee, cash - debit, None, order.sizing),
+            Position(quantity, price, debit),
         )
     price = opening * (1 - slip)
     proceeds = price * pos.quantity
@@ -203,7 +318,7 @@ def _execute(
             price,
             pos.quantity,
             fee,
-            proceeds - fee,
+            cash + (proceeds - fee),
             proceeds - fee - pos.cost,
         ),
         Position(),
@@ -215,11 +330,14 @@ def run(
     strategy: StrategyProtocol,
     *,
     initial_cash: float | Decimal = 1001,
+    default_amount: Number | None = None,
+    default_percent: Number | None = None,
     fee_rate: float | Decimal = 0.001,
     slippage: float | Decimal = 0,
     warmup: int = 0,
     inputs: dict[str, Any] | None = None,
     cache: bool = False,
+    progress: Callable[[int, int], None] | None = None,
 ) -> Replay:
     """Run a module or stateless object defining on_bar(ctx). Rates are fractions."""
     from .protocol import validate_strategy_module
@@ -244,17 +362,26 @@ def run(
         or not (0 <= rate < 1 and 0 <= slip < 1)
     ):
         raise ValueError("expected positive cash and fractional costs in [0, 1)")
+    default = _default_size(default_amount, default_percent)
     cash, pos = start, Position()
     steps: list[Step] = []
     last_fill = None
     with localcontext() as precision:
         precision.prec = 34
+        total = len(bars) - warmup
+        if progress:
+            progress(0, total)
         for i in range(warmup, len(bars)):
             bar = bars[i]
             fill = None
+            rejection = None
             if steps and steps[-1].status == "queued":
-                fill, pos = _execute(steps[-1], bar, cash, pos, rate, slip)
-                last_fill, cash = fill, fill.cash_after
+                outcome, pos = _execute(steps[-1], bar, cash, pos, rate, slip)
+                if isinstance(outcome, Rejection):
+                    rejection = outcome
+                else:
+                    fill = last_fill = outcome
+                    cash = fill.cash_after
             if pos.active:
                 pos = Position(
                     pos.quantity, pos.entry_price, pos.cost, pos.bars_held + 1
@@ -281,6 +408,13 @@ def run(
             else:
                 status = "queued" if i + 1 < len(bars) else "no_next_open"
             steps.append(
-                Step(bar.time, bar.time + interval, fill, account, pos, intent, status)
+                Step(
+                    bar.time, bar.time + interval, fill, account, pos, intent, status,
+                    _size(intent, default), rejection,
+                    MappingProxyType(ctx._observations.copy()),
+                    MappingProxyType(ctx._checks.copy()),
+                )
             )
-    return Replay(start, rate, slip, tuple(steps))
+            if progress and (len(steps) == total or len(steps) % max(1, total // 50) == 0):
+                progress(len(steps), total)
+    return Replay(start, rate, slip, tuple(steps), default)

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { JSDOM } from 'jsdom'
 import { build } from 'vite'
@@ -35,7 +36,7 @@ test('bottom dock preserves the running study, selection and preferred height', 
         }
       }
       window.cell = ref(0)`,
-    workspace: "import { ref } from 'vue'; export const workspaceStore = { workspacePath: window.workspace = ref('demo') }",
+    workspace: "import { ref } from 'vue'; export const workspaceStore = { workspacePath: window.workspace = ref('demo'), state: { strategies: ['breakout.py','plain.py'].map(name=>({name,path:name})) } }",
     chartHosts: `export const chartHosts = { get: id => ({
       getActiveChart: () => id === '2' ? window.eth : window.chart,
       activeCell: () => window.cell.value, activateCell: i => window.cell.value = i,
@@ -47,13 +48,17 @@ test('bottom dock preserves the running study, selection and preferred height', 
     plugins: [vue(), {
       name: 'dock-fixtures', enforce: 'pre',
       resolveId(id) {
+        if (id === '@shared/ipc') return resolve('src/shared/ipc.ts')
         if (id === 'dock-test' || id.endsWith('/dock-test')) return '\0dock-test'
         const name = id.split('/').pop()
         if (Object.hasOwn(mocks, name)) return '\0' + name
       },
       load(id) {
         if (id === '\0dock-test') return `
-          import { createApp, nextTick } from 'vue'
+          import { createApp, nextTick, h, ref } from 'vue'
+          import Config from '/src/renderer/src/components/StudyConfigDock.vue'
+          import { leftDockStore } from '/src/renderer/src/stores/leftDock.ts'
+          window.leftDock = leftDockStore
           import Dock from '/src/renderer/src/components/dock/BottomDock.vue'
           import { studyRequest } from '/src/renderer/src/stores/study.ts'
           import * as placement from '/src/renderer/src/components/dock/placement'
@@ -61,7 +66,8 @@ test('bottom dock preserves the running study, selection and preferred height', 
           window.prefs = prefs
           window.placement = placement
           export { nextTick, studyRequest }
-          export const app = createApp(Dock)
+          window.configVisible = ref(true)
+          export const app = createApp({ render: () => [h(Dock), window.configVisible.value && h(Config)] })
         `
         if (id.startsWith('\0')) return mocks[id.slice(1)]
       }
@@ -73,7 +79,15 @@ test('bottom dock preserves the running study, selection and preferred height', 
   const times = Array.from({ length: 10 }, (_, i) => Date.UTC(2025, 0, 1, i))
   const markers = new Map()
   let located, runs = 0, serial = 0
+  const crosshair = new Set()
+  let mirrored
+  function hover(time) {
+    for (const callback of crosshair) callback({ payload: { time } })
+  }
   window.chart = {
+    on(event, callback) { assert.equal(event, 'crosshairMove'); crosshair.add(callback) },
+    off(event, callback) { assert.equal(event, 'crosshairMove'); crosshair.delete(callback) },
+    setCrosshairTime(time) { mirrored = time },
     getData: () => times.map(time => ({ time })),
     getSymbol: () => 'BTC-USDT',
     getEffectiveTimeZone: () => 480,
@@ -87,39 +101,60 @@ test('bottom dock preserves the running study, selection and preferred height', 
     removeSignalMarker(id) { ethMarkers.delete(id) }
   }
   const trades = [4, 7].map(i => ({
+    entrySignalTime: times[i-1], exitSignalTime: times[i],
+    entryReason: '入场原因', exitReason: '出场原因',
     entryTime: times[i], exitTime: times[i + 1], entry: '100', exit: '102',
     bars: 1, fees: '0', pnl: '2', returnRate: '0.02'
   }))
   const listeners = new Set()
+  const progress = new Set()
+  const released = []
+  const markersFor = rows => rows.flatMap(t => [
+    { time: t.entryTime, side: 'buy', signalTime: t.entrySignalTime, price: t.entry },
+    { time: t.exitTime, side: 'sell', signalTime: t.exitSignalTime, price: t.exit }
+  ])
   window.api = {
+    onStudyProgress(fn) { progress.add(fn); return () => progress.delete(fn) },
+    releaseStudy(id) { released.push(id) },
+    async studyPage() { return { trades, fills: markersFor(trades) } },
     onIndicatorFileChanged(fn) {
       listeners.add(fn)
       return () => listeners.delete(fn)
     },
-    async pythonStudy() {
+    async describeStrategy(_, strategy) {
+      return strategy === 'breakout.py'
+        ? { revision: 'test', warmup: 'period', fields: { period: { default: 3, kind: 'int' } } }
+        : { revision: 'test', warmup: 0, fields: {} }
+    },
+    async pythonStudy({ strategy, warmup, inputs, sizing = {} } = { strategy: 'breakout.py', warmup: 3 }) {
       runs++
       return {
-        revision: 'test', equity: '104', events: [], outcomes: { up: 0, flat: 0, down: 0, incomplete: 0 },
-        performance: { trades, initial: '100', openTime: null, peakTime: null, troughTime: null,
+        defaultSize: { source: 'default', kind: Object.keys(sizing)[0] ?? 'full',
+          value: String(Object.values(sizing)[0] ?? '') },
+        revision: 'test', equity: '104', strategy, warmup, inputs,
+        runtime: { strategyPath: '/strategies/' + strategy, python: '3.12', interpreter: '/bin/python',
+          platform: 'darwin', sdk: '0.2.0', firstBar: times[0] },
+        decisionIndex: [{ time: times[3], states: '0-' }, { time: times[4], states: '11' }, { time: times[6], states: '--' }],
+        decisionCount: 3, checkNames: ['突破', '放量'], observationNames: ['前高'],
+        tradeCount: trades.length, fillCount: trades.length * 2,
+        performance: { initial: '100', openTime: null, peakTime: null, troughTime: null,
           net: '4', realized: '4', unrealized: '0', returnRate: '0.04', benchmark: '0.02',
           maxDrawdown: '0', drawdownAmount: '0', avgBars: '1', avgWin: '2', avgLoss: null,
           fees: '0', slipCost: '0', feeRate: '0', slippage: '0', profitFactor: null, payoff: null,
           wins: 2, losses: 0, flat: 0, winRate: '1',
           curve: [{ time: times[9], equity: '104', drawdown: '0' }] },
-        fills: trades.flatMap(t => [
-          { time: t.entryTime, side: 'buy', price: t.entry },
-          { time: t.exitTime, side: 'sell', price: t.exit }
-        ])
+        markers: markersFor(trades)
       }
     }
   }
   const q = selector => document.querySelector(selector)
-  const click = async selector => { q(selector).click(); await nextTick() }
+  const click = async selector => { q(selector).click(); await new Promise(resolve => setImmediate(resolve)) }
   const errors = []
   app.config.errorHandler = err => errors.push(String(err))
   app.mount('#app')
   t.after(() => app.unmount())
-  studyRequest.value++
+  studyRequest.value = { strategy: 'breakout.py' }
+  await nextTick()
   await nextTick()
   await nextTick()
   assert.equal(markers.size, 4)
@@ -186,7 +221,10 @@ test('bottom dock preserves the running study, selection and preferred height', 
   await click('.focus-label + button')
   assert.equal(markers.size, 4)
   const switchTo = async id => { window.tabs.setActive(id); await nextTick() }
-  const open = async () => { studyRequest.value++; await nextTick(); await nextTick() }
+  const open = async (strategy = 'breakout.py') => {
+    studyRequest.value = { strategy }
+    await new Promise(resolve => setImmediate(resolve))
+  }
   const active = () => [...document.querySelectorAll('.study')].find(el => el.style.display !== 'none')
   await switchTo('2')
   assert.equal(markers.size, 0)
@@ -196,7 +234,7 @@ test('bottom dock preserves the running study, selection and preferred height', 
   assert.equal(markers.size, 4)
   const btc = active()
   for (let i = 0; i < 8; i++) {
-    btc.querySelector('header button').click()
+    q('.study-config .run').click()
     await nextTick()
     await nextTick()
   }
@@ -208,17 +246,17 @@ test('bottom dock preserves the running study, selection and preferred height', 
   assert.equal(ethMarkers.size, 4)
   assert.equal(markers.size, 0)
   const eth = active()
-  eth.querySelector('nav button:nth-child(4)').click()
+  eth.querySelector('nav button:nth-child(3)').click()
   await nextTick()
-  const filter = eth.querySelector('nav select')
-  filter.value = 'negative'
-  filter.dispatchEvent(new window.Event('change'))
+  eth.querySelector('input[type=checkbox]').click()
+  await nextTick()
   await switchTo('1')
   assert.equal(active(), btc)
   assert.equal(btc.querySelector('.scroll').scrollTop, 41)
   assert.equal(ethMarkers.size, 0)
   await switchTo('2')
-  assert.equal(active().querySelector('nav select').value, 'negative')
+  assert.equal(active().querySelector('input[type=checkbox]').checked, false)
+  assert.ok(active().querySelector('nav button:nth-child(3)').classList.contains('selected'))
   await click('[title="关闭回测"]')
   await switchTo('1')
   for (let i = 0; i < 8; i++) await open()
@@ -318,6 +356,319 @@ test('bottom dock preserves the running study, selection and preferred height', 
   assert.equal(q('.study'), null)
   hydrateDockLayout()
   assert.equal(initialZone('study'), 'bottom')
+
+  // Same chart, independent strategy parameters, invalidation and diagnostics.
+  await open()
+  const first = active()
+  const period = q('.study-config input[type=number]')
+  period.value = '5'
+  period.dispatchEvent(new window.Event('input'))
+  q('.study-config .run').click()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(first.textContent, /period=5/)
+  await open('plain.py')
+  assert.notEqual(active(), first)
+  assert.equal(active().querySelector('input[type=number]'), null)
+  assert.match(active().textContent, /预热 0 根/)
+  assert.equal(document.querySelectorAll('.tab').length, 2)
+  for (const callback of listeners) callback({ event:'source', path:'new/strategies/plain.py' })
+  await nextTick()
+  assert.match(active().textContent, /源码已更新/)
+  const describe = window.api.describeStrategy
+  window.api.describeStrategy = async () => { throw Error('on_bar missing') }
+  q('.study-config .run').click()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(active().textContent, /plain.py.*on_bar missing/)
+  window.api.describeStrategy = describe
+  await open()
+  assert.equal(active(), first)
+  assert.equal(first.querySelector('pre'), null)
+  assert.equal(q('.study-config input[type=number]').value, '5')
+  assert.equal(markers.size, 4)
+  // A cancelled task can finish after a newer result, but cannot replace it.
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  const rerun = async () => { q('.study-config .run').click(); await settle() }
+  const mode = q('.study-config [aria-label="默认仓位"]')
+  const choose = async value => {
+    mode.value = value
+    mode.dispatchEvent(new window.Event('change'))
+    await nextTick()
+  }
+  await choose('percent')
+  assert.match(first.querySelector('.caption').textContent, /默认仓位 全仓/)
+  await rerun()
+  assert.match(first.querySelector('.caption').textContent, /默认仓位 可用资金 50%/)
+  const ratio = q('.study-config [aria-label="资金比例"]')
+  ratio.value = '101'
+  ratio.dispatchEvent(new window.Event('input'))
+  await rerun()
+  assert.match(first.textContent, /不超过 100%/)
+  assert.match(first.querySelector('.caption').textContent, /默认仓位 可用资金 50%/)
+  await choose('amount')
+  await rerun()
+  assert.match(first.querySelector('.caption').textContent, /默认仓位 含费金额 500/)
+  await choose('full')
+  await rerun()
+  let late, slowId
+  window.api.pythonStudy = (body, id) => new Promise(resolve => {
+    slowId = id
+    late = async () => resolve({ ...await original(body), inputs: { period: 99 } })
+  })
+  await rerun()
+  for (const listener of progress) listener({ id: slowId, phase: 'running', done: 25, total: 100 })
+  await nextTick()
+  assert.match(first.textContent, /25\/100/)
+  q('.study-config .cancel').click()
+  await nextTick()
+  assert.ok(released.includes(slowId))
+  assert.match(first.textContent, /已取消.*显示上次成功报告/)
+  assert.match(first.textContent, /period=5/)
+  window.api.pythonStudy = original
+  await rerun()
+  await late()
+  await settle()
+  assert.match(first.textContent, /已完成/)
+  assert.match(first.textContent, /period=5/)
+  assert.doesNotMatch(first.textContent, /period=99/)
+  assert.equal(progress.size, 0)
+  for (const message of ['回测超时', 'on_bar error']) {
+    window.api.pythonStudy = async () => { throw Error(message) }
+    await rerun()
+    assert.match(first.textContent, message === '回测超时' ? /已超时/ : /运行失败/)
+    assert.match(first.textContent, /period=5/)
+    assert.equal(markers.size, 4)
+  }
+  window.api.describeStrategy = async () => ({ revision: 'test', warmup: 'period',
+    fields: { period: { default: 3, kind: 'int' } } })
+  window.api.pythonStudy = async body => {
+    const data = await original(body)
+    data.performance.curve = Array.from({length: 1000}, (_, i) => ({
+      time: times[0] + (i+1)*3600000, equity: i === 422 ? '500' : '100', drawdown: '0'
+    }))
+    data.performance.peakTime = times[7]
+    data.performance.troughTime = times[9]
+    return { ...data, tradeCount: 51 }
+  }
+  await rerun()
+  assert.match(first.textContent, /已完成/)
+  const points = first.querySelector('polyline').getAttribute('points').split(' ')
+  assert.ok(points.length < 450)
+  assert.ok(points.includes('423,3'))
+  assert.match(first.textContent, /统计 1000 根/)
+  first.querySelector('.metrics > div:nth-child(3) button').click()
+  await nextTick()
+  assert.equal(located, times[6])
+  let oldPage
+  window.api.studyPage = async (_, table, index) => {
+    assert.equal(table, 'trades')
+    if (!index) return new Promise(resolve => { oldPage = resolve })
+    return { trades: trades.slice(1), fills: [] }
+  }
+  first.querySelector('nav button:nth-child(2)').click()
+  await settle()
+  ;[...first.querySelectorAll('nav button')].find(b => b.textContent === '下一页').click()
+  await settle()
+  oldPage({ trades, fills: [] })
+  await settle()
+  assert.match(first.querySelector('.trade').textContent, /#51/)
+  assert.equal(first.querySelectorAll('.trade').length, 1)
+  window.api.studyPage = async (_, table, index) => {
+    assert.equal(table, 'decisions')
+    assert.equal(index, 0)
+    const base = { cash: '100', equity: '100', quantity: '0', observations: { 前高: '101' } }
+    return { decisions: [
+      { ...base, time: times[3], available: times[4], checks: { 突破: false }, side: null,
+        status: 'idle', reason: null, fillTime: null, fillPrice: null },
+      { ...base, time: times[4], available: times[5], checks: { 突破: true, 放量: true },
+        side: 'buy', reason: '放量突破', status: 'filled', fillTime: times[5], fillPrice: '102' },
+      { ...base, time: times[6], available: times[7], checks: {}, side: 'buy', reason: '测试',
+        sizing: { source: 'strategy', kind: 'quantity', value: '10' },
+        status: 'insufficient_cash', rejectTime: times[7], requiredCash: '1011.01',
+        fillTime: null, fillPrice: null }
+    ] }
+  }
+  first.querySelector('nav button:nth-child(4)').click()
+  await settle()
+  const [idle, buy, rejected] = first.querySelectorAll('.decisions tbody tr')
+  assert.match(idle.textContent, /不成立.*未评估.*101.*无意图/s)
+  assert.match(rejected.textContent, /策略指定 · 数量 10.*资金不足.*1,011.01/s)
+  assert.match(buy.textContent, /放量突破.*成交价 102/s)
+  assert.equal(crosshair.size, 1)
+  const beforeHover = runs
+  hover(times[3] / 1000)
+  await nextTick()
+  assert.ok(idle.classList.contains('focused'))
+  buy.querySelector('button').click()
+  await settle()
+  assert.equal(located, times[4])
+  assert.equal(mirrored, times[4])
+  hover(times[3])
+  await nextTick()
+  assert.ok(buy.classList.contains('focused'))
+  assert.equal(beforeHover, runs)
+  buy.querySelectorAll('button')[1].click()
+  await settle()
+  assert.equal(located, times[5])
+
+  assert.equal(mirrored, null)
+  const filterBy = async (field, value) => {
+    const input = first.querySelector('[aria-label="' + field + '筛选"]')
+    input.value = value
+    input.dispatchEvent(new window.Event('change'))
+    await settle()
+  }
+  const decisionRows = () => first.querySelectorAll('.decisions tbody tr')
+  await filterBy('放量', '-')
+  assert.equal(decisionRows().length, 2)
+  await filterBy('突破', '0')
+  assert.equal(decisionRows().length, 1)
+  assert.match(decisionRows()[0].textContent, /无意图/)
+  await filterBy('放量', '1')
+  assert.match(first.textContent, /没有符合条件/)
+  await filterBy('突破', '1')
+  assert.match(decisionRows()[0].textContent, /放量突破/)
+  hover(times[3])
+  await nextTick()
+  assert.match(first.textContent, /不在筛选结果内/)
+  assert.equal(beforeHover, runs)
+  first.querySelector('nav button:nth-child(5)').click()
+  await settle()
+  assert.equal(crosshair.size, 0)
+  assert.match(first.querySelector('.run-info').textContent, /strategies.*breakout.py.*period.*UTC\+8.*3.12.*0.2.0/s)
+  window.api.studyPage = async (_, table) => {
+    if (table === 'fills') return { fills: [{ time: times[5], side: 'buy', signalTime: times[4], reason: '放量突破' }] }
+    throw new Error('已缓存的决策页不应重复读取')
+  }
+  first.querySelector('nav button:nth-child(3)').click()
+  await settle()
+  first.querySelector('tbody tr td:nth-child(2) button').click()
+  await settle()
+  assert.equal(mirrored, times[4])
+  assert.equal(decisionRows().length, 3)
+  assert.match(first.querySelector('tr.focused').textContent, /放量突破/)
+  // Sparse filters span physical pages. Hovering changes the displayed page only.
+  const many = Array.from({ length: 121 }, (_, i) => ({
+    time: times[0] + i * 3600000, states: i % 2 ? '1-' : '0-'
+  }))
+  window.api.pythonStudy = async body => ({
+    ...await original(body), decisionCount: many.length, decisionIndex: many
+  })
+  const pagesRead = []
+  window.api.studyPage = async (_, table, index) => {
+    assert.equal(table, 'decisions')
+    pagesRead.push(index)
+    return { decisions: many.slice(index * 50, index * 50 + 50).map(row => ({
+      time: row.time, available: row.time + 3600000, cash: '100', quantity: '0', equity: '100',
+      checks: { 突破: row.states[0] === '1' }, observations: {}, side: null, status: 'idle',
+      fillTime: null, fillPrice: null
+    })) }
+  }
+  await rerun()
+  assert.equal(decisionRows().length, 50)
+  await filterBy('突破', '1')
+  assert.equal(decisionRows().length, 50)
+  const beforePaging = runs
+  hover(many[119].time)
+  await settle()
+  assert.equal(decisionRows().length, 10)
+  assert.ok(decisionRows()[9].classList.contains('focused'))
+  assert.deepEqual(pagesRead, [0, 1, 2])
+  hover(many[1].time)
+  await settle()
+  assert.ok(decisionRows()[0].classList.contains('focused'))
+  assert.equal(runs, beforePaging)
+  assert.equal(pagesRead.length, 3)
+  // A dock can disappear or move while each chart keeps its own draft and job.
+  window.workspace.value = 'config'
+  await settle()
+  window.api.describeStrategy = describe
+  window.chart.getData = () => Array.from({ length: 60 }, (_, i) => ({
+    time: times[0] + i * 3600000, open: 100, high: 101, low: 99, close: 100, volume: 10
+  }))
+  const requests = []
+  window.api.pythonStudy = async body => { requests.push(body); return original(body) }
+  const selectFile = async name => {
+    const field = q('[aria-label="选择策略"]')
+    field.value = name
+    field.dispatchEvent(new window.Event('change'))
+    await settle()
+  }
+  const parameter = '.study-config fieldset details:first-child input'
+  const edit = async (selector, value) => {
+    const input = q(selector)
+    input.value = String(value)
+    input.dispatchEvent(new window.Event('input'))
+    await nextTick()
+  }
+  await selectFile('breakout.py')
+  await edit(parameter, 20)
+  await edit('[aria-label="初始资金"]', 2200)
+  await edit('[aria-label="单边费率"]', 0.2)
+  await edit('[aria-label="单边滑点"]', 0.3)
+  assert.equal(requests.length, 0)
+  await rerun()
+  assert.equal(requests[0].initialCash, 2200)
+  assert.equal(requests[0].feeRate, 0.002)
+  assert.equal(requests[0].slippage, 0.003)
+  active().querySelector('header button').click()
+  const dock = window.leftDock
+  const [upper, lower] = dock.collectLeaves()
+  assert.equal(upper.activeTabId, 'backtest')
+  dock.dropTab({ leafId: upper.id, tabId: 'backtest' }, lower.id, 'center')
+  const savedDock = dock.exportTree()
+  dock.resetForWorkspace()
+  dock.hydrateFromDisk(savedDock)
+  assert.equal(dock.findLeaf(lower.id).activeTabId, 'backtest')
+  await edit(parameter, 30)
+  await edit(parameter, 20)
+  assert.doesNotMatch(active().textContent, /显示上次成功报告/)
+  await edit(parameter, 30)
+  assert.match(active().textContent, /显示上次成功报告.*period=20/s)
+  window.configVisible.value = false
+  await nextTick()
+  window.configVisible.value = true
+  await nextTick()
+  assert.equal(q(parameter).value, '30')
+  await switchTo('2')
+  await selectFile('breakout.py')
+  assert.equal(q(parameter).value, '3')
+  assert.equal(q('[aria-label="初始资金"]').value, '1001')
+  await edit(parameter, 6)
+  await switchTo('3')
+  assert.equal(q(parameter).value, '30')
+  assert.equal(requests.length, 1)
+  await click('[title="固定结果只在本次会话内保留"]')
+  const fixed = active()
+  await selectFile('breakout.py')
+  assert.equal(q(parameter).value, '30')
+  let finishBTC
+  window.api.pythonStudy = body => new Promise(resolve => {
+    finishBTC = async () => resolve(await original(body))
+  })
+  await rerun()
+  await switchTo('2')
+  assert.equal(q(parameter).value, '6')
+  window.api.pythonStudy = original
+  await rerun()
+  await finishBTC()
+  await settle()
+  assert.match(active().textContent, /period=6/)
+  await switchTo('3')
+  assert.match(active().textContent, /period=30/)
+  assert.match(fixed.textContent, /period=20/)
+  assert.doesNotMatch(fixed.textContent, /参数已修改/)
+  await selectFile('plain.py')
+  assert.equal(q(parameter), null)
+  await selectFile('breakout.py')
+  assert.equal(q(parameter).value, '30')
+  await click('.study-config .reset')
+  assert.equal(q(parameter).value, '3')
+  assert.match(active().textContent, /period=30/)
+  for (const callback of listeners) callback({ event: 'source', path: 'config/library/patterns.py' })
+  await nextTick()
+  assert.match(fixed.textContent, /源码已更新 · 保留原版本/)
+  assert.match(active().textContent, /源码已更新/)
+  assert.match(active().textContent, /period=30/)
   assert.deepEqual(errors, [])
 })
 
@@ -363,6 +714,7 @@ test('editor and logs move between real dock outlets without remounting', async 
     plugins: [vue(), {
       name: 'surface-test', enforce: 'pre',
       resolveId(id) {
+        if (id === '@shared/ipc') return resolve('src/shared/ipc.ts')
         if (id === 'surface-test' || id.endsWith('/surface-test')) return '\0surface-test'
         const name = id.split('/').pop()
         if (Object.hasOwn(mocks, name)) return '\0' + name

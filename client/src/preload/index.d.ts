@@ -1,4 +1,4 @@
-import type { StudyRequest, StudyReport } from '../shared/ipc'
+import type { StudyRequest, StudyReport, StrategyDescription, StudyPage, StudyTable, StudyProgress } from '../shared/ipc'
 import type { ElectronAPI } from '@electron-toolkit/preload'
 import type {
   IndicatorFile,
@@ -34,6 +34,7 @@ export type HiveLogicApi = {
   readTextFile: (filePath: string) => Promise<string>
   writeTextFile: (filePath: string, content: string) => Promise<void>
   listIndicators: (workspacePath: string) => Promise<IndicatorFile[]>
+  createStrategy: (workspace: string, filename: string, source: string) => Promise<StrategyFile>
   listStrategies: (workspacePath: string) => Promise<StrategyFile[]>
   listWorkspaceTree: (workspacePath: string) => Promise<WorkspaceTreeNode[]>
   ensureDemoIndicator: (workspacePath: string) => Promise<string>
@@ -47,7 +48,11 @@ export type HiveLogicApi = {
   pythonStart: () => Promise<PythonStatusPayload>
   pythonStop: () => Promise<PythonStatusPayload>
   pythonGetStats: () => Promise<{ calculateCount: number }>
-  pythonStudy: (body: StudyRequest) => Promise<StudyReport>
+  releaseStudy: (id: string) => void
+  studyPage: (id: string, table: StudyTable, index: number) => Promise<StudyPage>
+  onStudyProgress: (listener: (event: StudyProgress) => void) => () => void
+  describeStrategy: (workspace: string, strategy: string, id: string) => Promise<StrategyDescription>
+  pythonStudy: (body: StudyRequest, id: string) => Promise<StudyReport>
   pythonCalculate: (body: PythonCalculateRequest) => Promise<PythonCalculateResponse>
   pythonReadMeta: (body: PythonReadMetaRequest) => Promise<PythonReadMetaResponse>
   pythonProbeEnv: () => Promise<PythonEnvInfo>

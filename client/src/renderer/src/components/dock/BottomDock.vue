@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { studyRequest, activeSource, sourceKey, returnToSource, type StudySource, type StudyInputs } from '../../stores/study'
+import { requestStudy, studyRequest, activeSource, sourceKey, returnToSource, type StudySource, type StudyInputs } from '../../stores/study'
 import { tabsStore } from '../../stores/tabs'
 import { workspaceStore } from '../../stores/workspace'
 import { dockLayout, initialZone, recordMove } from '../../stores/dockLayout'
@@ -13,15 +13,24 @@ import StudyPanel from '../StudyPanel.vue'
 const host = ref<HTMLElement>()
 type Item = {
   id: number
+  strategy: string
+  revision: number
   source: StudySource
   pinned: boolean
   archived: boolean
   ready: boolean
+  configureOnly?: boolean
   inputs?: StudyInputs
 }
 let serial = 0
 const items = ref<Item[]>([])
-const revision = ref(0)
+const drafts = new Map<string, { tabId: string; inputs: StudyInputs }>()
+function draftKey(source: StudySource, strategy: string) {
+  return JSON.stringify([sourceKey(source), strategy])
+}
+function remember(item: Item, inputs: StudyInputs) {
+  drafts.set(draftKey(item.source, item.strategy), { tabId: item.source.tabId, inputs })
+}
 const last = new Map<string, number>()
 const source = computed(activeSource)
 const key = computed(() => source.value ? sourceKey(source.value) : '')
@@ -38,7 +47,7 @@ function moveToMain(item: Item, manual = true) {
     id, home: 'bottom',
     get title() {
       return (item.pinned ? '已固定 · ' : item.archived ? '只读 · ' : '') +
-        '突破回测 #' + item.id + ' · ' + [s.exchange, s.product, s.symbol, s.timeframe].join(' ')
+        item.strategy + ' #' + item.id + ' · ' + [s.exchange, s.product, s.symbol, s.timeframe].join(' ')
     },
     restore() {
       removeDocument(id)
@@ -75,14 +84,14 @@ function follow() {
   select(list.find(i => i.id === last.get(key.value))
     ?? list.find(i => !i.pinned && !i.archived) ?? list.at(-1))
 }
-function working(k: string) {
-  return items.value.find(i => !i.pinned && !i.archived && sourceKey(i.source) === k)
+function working(k: string, strategy: string) {
+  return items.value.find(i => !i.pinned && !i.archived && i.strategy === strategy && sourceKey(i.source) === k)
 }
 function pin(item: Item) {
   if (item.pinned && !tabsStore.chartTabs.value.some(t => t.id === item.source.tabId)) {
     reveal(item)
   }
-  if (item.pinned) item.archived = !!working(sourceKey(item.source))
+  if (item.pinned) item.archived = !!working(sourceKey(item.source), item.strategy)
   item.pinned = !item.pinned
   if (!item.pinned && !item.archived && sourceKey(item.source) !== key.value) follow()
 }
@@ -141,21 +150,27 @@ function closeItem(itemId: number) {
 watch(() => items.value.length > 0, (retained, _, cleanup) => {
   if (!retained) return
   cleanup(window.api.onIndicatorFileChanged(({ event, path }) => {
-    if (event === 'source' || path.endsWith('breakout.py')) revision.value++
+    if (event !== 'source') return
+    const normalized = path.replaceAll('\\', '/')
+    for (const item of items.value) {
+      if (normalized.includes('/library/') || normalized.endsWith('/strategies/' + item.strategy))
+        item.revision++
+    }
   }))
 })
-watch(studyRequest, () => {
+watch(studyRequest, request => {
+  if (!request) return
+  const { strategy } = request
   const src = activeSource()
   if (!src) {
     notice.value = '请先打开一张现货图表'
     return
   }
   notice.value = ''
-  let item = working(sourceKey(src))
+  let item = working(sourceKey(src), strategy)
   if (!item) {
-    const previous = mainReport.value ?? current.value
-    const inputs = previous && sourceKey(previous.source) === sourceKey(src) ? previous.inputs : undefined
-    item = { id: ++serial, source: src, pinned: false, archived: false, ready: false, inputs }
+    const inputs = drafts.get(draftKey(src, strategy))?.inputs
+    item = { id: ++serial, strategy, revision: 0, source: src, pinned: false, archived: false, ready: false, inputs, configureOnly: request.configureOnly }
     items.value.push(item)
     if (initialZone('study') === 'main') {
       moveToMain(items.value[items.value.length - 1], false)
@@ -199,6 +214,7 @@ watch(key, () => {
   follow()
 })
 watch(() => tabsStore.chartTabs.value.map(t => t.id), ids => {
+  for (const [k, draft] of drafts) if (!ids.includes(draft.tabId)) drafts.delete(k)
   items.value = items.value.filter(i => inMain(i) || i.pinned || i.archived || ids.includes(i.source.tabId))
   if (!current.value && !review.value && !showLogs.value) follow()
 })
@@ -206,6 +222,7 @@ watch(workspaceStore.workspacePath, () => {
   resetPlacement()
   stopDrag()
   items.value = []
+  drafts.clear()
   last.clear()
   notice.value = ''
   select()
@@ -274,7 +291,7 @@ function adjust(event: KeyboardEvent) {
               :class="{ chosen: current === item }" :aria-pressed="current === item"
               draggable="true" @dragstart="startTransfer($event, 'main', () => moveToMain(item))"
               aria-controls="study-body" @click="select(item); if (collapsed) restore()" @dblclick="toggleMax">
-              {{ item.pinned ? '已固定 · ' : item.archived ? '只读 · ' : '' }}突破回测 #{{ item.id }}
+              {{ item.pinned ? '已固定 · ' : item.archived ? '只读 · ' : '' }}{{ item.strategy }} #{{ item.id }}
               · {{ item.source.exchange }} {{ item.source.product }} {{ item.source.symbol }} {{ item.source.timeframe }}
             </button>
             <button v-if="bottomLogs" class="tab" :class="{ chosen: showLogs }" draggable="true"
@@ -283,8 +300,8 @@ function adjust(event: KeyboardEvent) {
           </div>
           <div class="space" title="双击最大化或还原" @dblclick="toggleMax" />
           <button v-if="current?.pinned && sourceKey(current.source) === key" class="pin"
-            title="打开来源图格的活动报告，保留固定结果" @click="studyRequest++">
-            {{ working(key) ? '查看活动报告' : '新建回测' }}
+            title="打开来源图格的活动报告，保留固定结果" @click="requestStudy(current.strategy)">
+            {{ working(key, current.strategy) ? '查看活动报告' : '新建回测' }}
           </button>
           <button v-if="current" class="pin" :disabled="!current.ready"
             title="固定结果只在本次会话内保留" @click="pin(current)">
@@ -310,7 +327,7 @@ function adjust(event: KeyboardEvent) {
           <Teleport v-for="item in items" :key="item.id" to="#report-main" :disabled="!inMain(item)">
             <StudyPanel v-show="current === item || mainReport === item"
               :active="(review === item.id || (!review && (mainReport ?? current) === item)) && sourceKey(item.source) === key"
-              :source="item.source" :revision="revision" :initial="item.inputs" @inputs="item.inputs = $event"
+              :source="item.source" :strategy="item.strategy" :revision="item.revision" :initial="item.inputs" :configure-only="item.configureOnly" @inputs="remember(item, $event)"
               :frozen="item.pinned || item.archived"
               @ready="item.ready = $event" @reveal-chart="reveal(item)" />
           </Teleport>

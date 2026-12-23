@@ -5,29 +5,32 @@ import type { StudyRequest, PythonOhlcBar } from '../shared/ipc'
 import { fetchOkxCandles } from '../shared/okxCandles'
 
 const source = 'OKX /api/v5/market/history-candles'
-type FetchPage = (symbol: string, tf: '15m' | '1h', count: number, end: number) => Promise<PythonOhlcBar[]>
+type FetchPage = (symbol: string, tf: '15m' | '1h', count: number, end: number, signal?: AbortSignal) => Promise<PythonOhlcBar[]>
 
-const fetchPage: FetchPage = async (symbol, tf, count, end) => {
+const fetchPage: FetchPage = async (symbol, tf, count, end, signal) => {
   for (let attempt = 0; ; attempt++) {
-    await delay(200 * 2 ** attempt)
+    await delay(200 * 2 ** attempt, undefined, { signal })
     try {
-      return await fetchOkxCandles(symbol, tf, count, end, true)
+      return await fetchOkxCandles(symbol, tf, count, end, true, signal)
     } catch (error) {
+      signal?.throwIfAborted()
       if (attempt >= 3 || !/429|50011|HTTP 5\d\d/.test(String(error))) throw error
     }
   }
 }
 
 let pending = false
-export async function prepareHistory(path: string, request: StudyRequest, fetcher = fetchPage) {
-  const { exchange, product, timeframe, history, period, asOfMs } = request
+export async function prepareHistory(path: string, request: StudyRequest, fetcher = fetchPage,
+  signal?: AbortSignal, progress?: (done: number, total: number) => void) {
+  signal?.throwIfAborted()
+  const { exchange, product, timeframe, history, warmup: period, asOfMs } = request
   const symbol = request.symbol.toUpperCase()
   if (!history || exchange !== 'okx' || product !== 'spot' || !/^[A-Z0-9]+-[A-Z0-9]+$/.test(symbol)
       || (timeframe !== '1h' && timeframe !== '15m')) throw new Error('本地历史支持 OKX 现货 1h / 15m')
   const { start, end } = history
   const step = timeframe === '1h' ? 3600000 : 900000
   const first = start - period * step
-  if (![start, end, period, asOfMs].every(Number.isSafeInteger) || period < 1 || period > 100 ||
+  if (![start, end, period, asOfMs].every(Number.isSafeInteger) || period < 0 || period > 100 ||
       first < 0 || start % step || end % step || end <= start || end > Math.min(Date.now(), asOfMs) ||
       end - start > 1000 * step) throw new Error('请选择 1–1000 根已收盘行情并检查预热范围')
   if (pending) throw new Error('正在补充历史行情，请稍后重试')
@@ -45,13 +48,16 @@ export async function prepareHistory(path: string, request: StudyRequest, fetche
     const rows = () => read.all(...key, first, end) as PythonOhlcBar[]
     const known = new Set(rows().map(b => b.time))
     const insert = db.prepare('INSERT OR REPLACE INTO candles VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+    const total = (end - first) / step
+    progress?.(known.size, total)
     let pages = 0
     for (let cursor = end; cursor > first;) {
       if (known.has(cursor - step)) { cursor -= step; continue }
       let count = 1
       while (count < 100 && cursor - count * step > first && !known.has(cursor - (count + 1) * step)) count++
       if (++pages > 64) throw new Error('缺口过多，已保存部分行情，请重新运行续补')
-      const page = await fetcher(symbol, timeframe, count, cursor)
+      const page = await fetcher(symbol, timeframe, count, cursor, signal)
+      signal?.throwIfAborted()
       db.exec('BEGIN')
       try {
         for (const { time, open, high, low, close, volume } of page) {
@@ -67,6 +73,7 @@ export async function prepareHistory(path: string, request: StudyRequest, fetche
         db.exec('ROLLBACK')
         throw error
       }
+      progress?.(known.size, total)
       if (!known.has(cursor - step)) {
         throw new Error(`${cursor <= start ? '预热不足' : '历史缺口'} · ${new Date(cursor - step).toISOString()}，已保存可用行情，请重试续补`)
       }

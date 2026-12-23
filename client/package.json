@@ -14,6 +14,7 @@
     "build:win": "npm run build && electron-builder --win",
     "build:mac": "npm run build && electron-builder --mac",
     "build:linux": "npm run build && electron-builder --linux",
+    "test:wizard": "node --test scripts/test-strategy-wizard.mjs",
     "test:dock": "node --test scripts/test-dock.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.node.json --composite false && vue-tsc --noEmit -p tsconfig.web.json --composite false"
   },
