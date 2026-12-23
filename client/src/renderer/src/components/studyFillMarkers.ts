@@ -2,6 +2,7 @@ import { overlayScale, type ChartPlugin } from '@tradecanvas/chart'
 import { normalizeBarTime } from '../python/seriesCache'
 
 export const STUDY_FILL_MARKERS_ID = 'study-fill-markers'
+export const STUDY_FILL_AXIS_ID = 'study-fill-axis'
 
 export type StudyFillMark = {
   time: number
@@ -17,6 +18,30 @@ export type FillSideArrow = {
   /** `left` sits on the candle's right and points left; `right` is the opposite. */
   dir: 'left' | 'right'
   size: number
+}
+
+export type FillSideHit = {
+  price: number
+  y: number
+  left: number
+  right: number
+  top: number
+  bottom: number
+  side: 'buy' | 'sell'
+  color: string
+}
+
+export type FillSnap = {
+  price: number
+  label: string
+  color: string
+}
+
+type FillMarkerPlugin = ChartPlugin & {
+  marks: StudyFillMark[]
+  hits: FillSideHit[]
+  snap?: FillSnap
+  axis: ChartPlugin
 }
 
 const BUY = '#1fa874'
@@ -59,6 +84,46 @@ export function placeFillArrow(
   }
   const tip = candleTop - gap
   return Math.max(tip, top + size + 1)
+}
+
+export function fillSideHit(
+  arrow: FillSideArrow,
+  price: number,
+  side: 'buy' | 'sell',
+  color: string
+): FillSideHit {
+  const length = arrow.size * 1.55
+  const pad = 6
+  const left = arrow.dir === 'left' ? arrow.tipX : arrow.tipX - length
+  const right = arrow.dir === 'left' ? arrow.tipX + length : arrow.tipX
+  const half = arrow.size * 0.48
+  return {
+    price,
+    y: arrow.y,
+    left: left - pad,
+    right: right + pad,
+    top: arrow.y - half - pad,
+    bottom: arrow.y + half + pad,
+    side,
+    color
+  }
+}
+
+export function hitFillSideArrow(
+  hits: readonly FillSideHit[],
+  point: { x: number; y: number }
+): FillSideHit | undefined {
+  let best: FillSideHit | undefined
+  let bestDist = Infinity
+  for (const hit of hits) {
+    if (point.x < hit.left || point.x > hit.right || point.y < hit.top || point.y > hit.bottom) continue
+    const dist = Math.abs(point.y - hit.y)
+    if (dist < bestDist) {
+      best = hit
+      bestDist = dist
+    }
+  }
+  return best
 }
 
 function paintSideArrow(
@@ -133,13 +198,15 @@ function paintLabel(
   ctx.fillText(text, boxLeft + w / 2, y)
 }
 
-export function studyFillMarkers(marks: readonly StudyFillMark[]): ChartPlugin {
+export function studyFillMarkers(marks: readonly StudyFillMark[]): FillMarkerPlugin {
   const snapshot = marks.map(mark => ({ ...mark, time: normalizeBarTime(mark.time) }))
+  const hits: FillSideHit[] = []
   const plugin: ChartPlugin = {
     kind: 'overlay',
     plugin: {
       descriptor: { id: STUDY_FILL_MARKERS_ID, name: '回测成交' },
       render(ctx, frame) {
+        hits.length = 0
         if (!snapshot.length) return
         const scale = overlayScale(frame)
         const rect = frame.viewport.chartRect
@@ -177,7 +244,9 @@ export function studyFillMarkers(marks: readonly StudyFillMark[]): ChartPlugin {
           const priceY = scale.priceToY(mark.price)
           const color = mark.color ?? (mark.side === 'buy' ? BUY : SELL)
           if (priceY >= rect.y - sideSize && priceY <= rect.y + rect.height + sideSize) {
-            paintSideArrow(ctx, placeFillSideArrow(x, scale.barWidth, priceY, sideSize, gap, left, right), color)
+            const arrow = placeFillSideArrow(x, scale.barWidth, priceY, sideSize, gap, left, right)
+            hits.push(fillSideHit(arrow, mark.price, mark.side, color))
+            paintSideArrow(ctx, arrow, color)
           }
           const tipY = placeFillArrow(mark.side, highY, lowY, triangleSize, triangleGap, top, bottom)
           paintTriangle(ctx, x, tipY, triangleSize, mark.side, color)
@@ -190,5 +259,33 @@ export function studyFillMarkers(marks: readonly StudyFillMark[]): ChartPlugin {
       }
     }
   }
-  return Object.assign(plugin, { marks: snapshot })
+  const axis: ChartPlugin = {
+    kind: 'overlay',
+    plugin: {
+      descriptor: { id: STUDY_FILL_AXIS_ID, name: '回测成交价', layer: 'ui' },
+      render(ctx, frame) {
+        const snap = host.snap
+        if (!snap) return
+        const scale = overlayScale(frame)
+        const rect = frame.viewport.chartRect
+        const y = scale.priceToY(snap.price)
+        if (y < rect.y || y > rect.y + rect.height) return
+        const axisWidth = frame.viewport.priceAxisWidth ?? 70
+        const left = rect.x + rect.width + 1
+        const height = 20
+        const font = frame.theme.font
+        ctx.save()
+        ctx.fillStyle = snap.color
+        ctx.fillRect(left, y - height / 2, Math.max(8, axisWidth - 2), height)
+        ctx.fillStyle = '#fff'
+        ctx.font = `600 ${font.sizeSmall}px ${font.family}`
+        ctx.textAlign = 'left'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(snap.label, left + 7, y)
+        ctx.restore()
+      }
+    }
+  }
+  const host = Object.assign(plugin, { marks: snapshot, hits, axis }) as FillMarkerPlugin
+  return host
 }

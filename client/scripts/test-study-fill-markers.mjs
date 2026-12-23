@@ -23,13 +23,13 @@ test('fill arrows sit beside the candle and point at the fill price', async () =
           }
         `
         if (id === '\0fill-test')
-          return `export { placeFillArrow, placeFillSideArrow, studyFillMarkers } from '/src/renderer/src/components/studyFillMarkers.ts'`
+          return `export { hitFillSideArrow, placeFillArrow, placeFillSideArrow, studyFillMarkers } from '/src/renderer/src/components/studyFillMarkers.ts'`
       }
     }],
     build: { write: false, minify: false, lib: { entry: 'fill-test', formats: ['es'] } }
   })
   const chunk = [result].flat()[0].output.find(item => item.isEntry)
-  const { placeFillArrow, placeFillSideArrow, studyFillMarkers } = await import(
+  const { hitFillSideArrow, placeFillArrow, placeFillSideArrow, studyFillMarkers } = await import(
     'data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64')
   )
 
@@ -69,6 +69,13 @@ test('fill arrows sit beside the candle and point at the fill price', async () =
     fillRect() {}, fillText() {}, measureText: text => ({ width: text.length * 7 }),
     fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textAlign: '', textBaseline: ''
   }
+  const axisOps = []
+  const axisCtx = {
+    save() {}, restore() {},
+    fillRect(x, y, w, h) { axisOps.push(['rect', x, y, w, h, axisCtx.fillStyle]) },
+    fillText(text, x, y) { axisOps.push(['text', text, x, y, axisCtx.fillStyle]) },
+    fillStyle: '', font: '', textAlign: '', textBaseline: ''
+  }
   const drawn = studyFillMarkers([
     { time: 1, price: 100, side: 'buy' },
     { time: 2, price: 108, side: 'sell' }
@@ -96,4 +103,26 @@ test('fill arrows sit beside the candle and point at the fill price', async () =
   assert.ok(triangleTips[0][2] > buyLowY, 'buy triangle stays below the candle low')
   assert.equal(triangleTips[1][1], 74)
   assert.ok(triangleTips[1][2] < sellHighY, 'sell triangle stays above the candle high')
+
+  assert.equal(drawn.hits.length, 2)
+  const buyHit = hitFillSideArrow(drawn.hits, { x: sideTips[0][1] + 4, y: 120 + 2 })
+  assert.equal(buyHit?.price, 100)
+  assert.equal(buyHit?.y, 120)
+  assert.equal(hitFillSideArrow(drawn.hits, { x: 10, y: 10 }), undefined)
+  assert.equal(drawn.hits[0].color, '#1fa874')
+  assert.equal(drawn.axis.plugin.descriptor.layer, 'ui')
+  drawn.axis.plugin.render(axisCtx, {
+    data: [],
+    viewport: { chartRect: { x: 0, y: 0, width: 200, height: 220 }, priceAxisWidth: 70 },
+    theme: { font: { sizeSmall: 11, family: 'sans-serif' } }
+  })
+  assert.equal(axisOps.length, 0)
+  drawn.snap = { price: 100, label: '100.00', color: '#1fa874' }
+  drawn.axis.plugin.render(axisCtx, {
+    data: [],
+    viewport: { chartRect: { x: 0, y: 0, width: 200, height: 220 }, priceAxisWidth: 70 },
+    theme: { font: { sizeSmall: 11, family: 'sans-serif' } }
+  })
+  assert.deepEqual(axisOps[0], ['rect', 201, 110, 68, 20, '#1fa874'])
+  assert.deepEqual(axisOps[1], ['text', '100.00', 208, 120, '#fff'])
 })

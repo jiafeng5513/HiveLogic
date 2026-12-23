@@ -2,8 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, toRefs, watch } from 'vue'
 import StudyOverview from './StudyOverview.vue'
 import { studyLocation } from './studyLocation'
-import { studyFillMarkers, type StudyFillMark } from './studyFillMarkers'
-import { pluginKey, type ChartPlugin } from '@tradecanvas/chart'
+import { hitFillSideArrow, studyFillMarkers, type StudyFillMark } from './studyFillMarkers'
+import { pluginKey, type Chart } from '@tradecanvas/chart'
 import StudyRunInfo from './StudyRunInfo.vue'
 import { useDecisionReview } from './useDecisionReview'
 import { STUDY_PAGE_SIZE } from '@shared/ipc'
@@ -134,7 +134,8 @@ const tradeByTime = computed(() => {
 })
 const focusedTrade = computed(() => focusedTime.value === undefined
   ? undefined : tradeByTime.value.get(focusedTime.value))
-let fillPlugin: ChartPlugin | undefined
+let fillPlugin: ReturnType<typeof studyFillMarkers> | undefined
+let snappingFill = false
 
 const stale = ref(false)
 let monitor: number | undefined
@@ -196,6 +197,7 @@ function clearMarkers() {
   if (!fillPlugin) return
   try {
     target.value?.plugins.unregister(pluginKey(fillPlugin))
+    target.value?.plugins.unregister(pluginKey(fillPlugin.axis))
     target.value?.requestRender()
   } catch { /* closed chart */ }
   fillPlugin = undefined
@@ -204,6 +206,7 @@ function showMarks(marks: StudyFillMark[]) {
   if (!target.value || !marks.length) return
   fillPlugin = studyFillMarkers(marks)
   target.value.plugins.register(fillPlugin)
+  target.value.plugins.register(fillPlugin.axis)
   target.value.requestRender()
 }
 function drawMarkers() {
@@ -235,6 +238,55 @@ function drawMarkers() {
   showMarks(fills.map(f => ({ time: f.time, price: Number(f.price), side: f.side })))
 }
 watch(showFills, drawMarkers)
+function chartSurface(chart: Chart): HTMLElement | undefined {
+  const surface = (chart as unknown as { container?: HTMLElement }).container
+  return surface && typeof surface.addEventListener === 'function' ? surface : undefined
+}
+function clearFillSnap(chart: Chart | undefined) {
+  if (!fillPlugin?.snap) return
+  fillPlugin.snap = undefined
+  try { chart?.requestRender() } catch { /* closed chart */ }
+}
+function snapFillPointer(event: MouseEvent) {
+  const chart = target.value
+  const surface = event.currentTarget as HTMLElement | null
+  if (snappingFill || !chart || !fillPlugin || !surface?.getBoundingClientRect) return
+  if (event.buttons) {
+    clearFillSnap(chart)
+    return
+  }
+  const rect = surface.getBoundingClientRect()
+  const point = { x: event.clientX - rect.left, y: event.clientY - rect.top }
+  const hit = hitFillSideArrow(fillPlugin.hits, point)
+  if (!hit) {
+    clearFillSnap(chart)
+    return
+  }
+  const label = chart.formatPrice(hit.price)
+  const changed = fillPlugin.snap?.price !== hit.price || fillPlugin.snap?.color !== hit.color || fillPlugin.snap?.label !== label
+  fillPlugin.snap = { price: hit.price, label, color: hit.color }
+  if (Math.abs(point.y - hit.y) >= 0.5) {
+    snappingFill = true
+    try { chart.setCrosshairPosition({ x: point.x, y: hit.y }) } catch { /* closed chart */ }
+    snappingFill = false
+  } else if (changed) {
+    try { chart.requestRender() } catch { /* closed chart */ }
+  }
+}
+function leaveFillSnap() {
+  clearFillSnap(target.value)
+}
+watch(target, (chart, _, cleanup) => {
+  if (!chart) return
+  const surface = chartSurface(chart)
+  if (!surface) return
+  surface.addEventListener('mousemove', snapFillPointer)
+  surface.addEventListener('mouseleave', leaveFillSnap)
+  cleanup(() => {
+    surface.removeEventListener('mousemove', snapFillPointer)
+    surface.removeEventListener('mouseleave', leaveFillSnap)
+  })
+})
 function clearFocus() {
   focusedTime.value = undefined
   locationHint.value = ''
