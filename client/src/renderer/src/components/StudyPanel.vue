@@ -2,7 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, toRefs, watch } from 'vue'
 import StudyOverview from './StudyOverview.vue'
 import { studyLocation } from './studyLocation'
-import { pluginKey } from '@tradecanvas/chart'
+import { studyFillMarkers, type StudyFillMark } from './studyFillMarkers'
+import { pluginKey, type ChartPlugin } from '@tradecanvas/chart'
 import StudyRunInfo from './StudyRunInfo.vue'
 import { useDecisionReview } from './useDecisionReview'
 import { STUDY_PAGE_SIZE } from '@shared/ipc'
@@ -133,7 +134,7 @@ const tradeByTime = computed(() => {
 })
 const focusedTrade = computed(() => focusedTime.value === undefined
   ? undefined : tradeByTime.value.get(focusedTime.value))
-let markers: string[] = []
+let fillPlugin: ChartPlugin | undefined
 
 const stale = ref(false)
 let monitor: number | undefined
@@ -192,10 +193,18 @@ function capture(prior?: StudyRequest) {
 }
 
 function clearMarkers() {
-  for (const id of markers) {
-    try { target.value?.removeSignalMarker(id) } catch { /* closed chart */ }
-  }
-  markers = []
+  if (!fillPlugin) return
+  try {
+    target.value?.plugins.unregister(pluginKey(fillPlugin))
+    target.value?.requestRender()
+  } catch { /* closed chart */ }
+  fillPlugin = undefined
+}
+function showMarks(marks: StudyFillMark[]) {
+  if (!target.value || !marks.length) return
+  fillPlugin = studyFillMarkers(marks)
+  target.value.plugins.register(fillPlugin)
+  target.value.requestRender()
 }
 function drawMarkers() {
   clearMarkers()
@@ -204,6 +213,7 @@ function drawMarkers() {
   if (focusedTime.value !== undefined) {
     const id = focusedTrade.value
     const loaded = new Set(target.value.getData().map(b => normalizeBarTime(b.time)))
+    const marks: StudyFillMark[] = []
     for (const f of report.value.markers) {
       const active = f.time === focusedTime.value
       if (!active && (id === undefined || tradeByTime.value.get(f.time) !== id)) continue
@@ -212,19 +222,17 @@ function drawMarkers() {
         continue
       }
       const buy = f.side === 'buy'
-      markers.push(target.value.addSignalMarker({
-        time: f.time, price: Number(f.price), direction: buy ? 'long' : 'short',
-        color: active ? '#459aff' : undefined, confidence: 1, source: 'HiveLogic S1',
+      marks.push({
+        time: f.time, price: Number(f.price), side: f.side,
+        color: active ? '#459aff' : undefined,
         label: (id === undefined ? '持仓' : '#' + id) + (buy ? ' 买' : ' 卖')
-      }))
+      })
     }
+    showMarks(marks)
     return
   }
   const fills = showFills.value ? report.value.markers : []
-  for (const f of fills) {
-    markers.push(target.value.addSignalMarker({ time: f.time, price: Number(f.price),
-      direction: f.side === 'buy' ? 'long' : 'short', confidence: 1, source: 'HiveLogic S1' }))
-  }
+  showMarks(fills.map(f => ({ time: f.time, price: Number(f.price), side: f.side })))
 }
 watch(showFills, drawMarkers)
 function clearFocus() {
@@ -468,7 +476,7 @@ onBeforeUnmount(() => {
         <button @click="clearFocus">退出聚焦</button>
       </template>
       <template v-else-if="report">
-        <label title="绿色向上为模拟买入，红色向下为模拟卖出"><input type="checkbox" v-model="showFills" />成交箭头</label>
+        <label title="绿色正三角为模拟买入，红色倒三角为模拟卖出；侧面箭头指向成交价"><input type="checkbox" v-model="showFills" />成交箭头</label>
       </template>
     </header>
     <div v-if="locationHint" role="status" class="caption">{{ locationHint }}</div>

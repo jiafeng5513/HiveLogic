@@ -49,7 +49,7 @@ test('bottom dock preserves the running study, selection and preferred height', 
       name: 'dock-fixtures', enforce: 'pre',
       resolveId(id) {
         if (id === '@shared/ipc') return resolve('src/shared/ipc.ts')
-        if (id === 'dock-test' || id.endsWith('/dock-test')) return '\0dock-test'
+        if (id === 'dock-test' || id.endsWith('/dock-test') || id.endsWith('\\dock-test')) return '\0dock-test'
         const name = id.split('/').pop()
         if (Object.hasOwn(mocks, name)) return '\0' + name
       },
@@ -77,29 +77,37 @@ test('bottom dock preserves the running study, selection and preferred height', 
   const chunk = [result].flat()[0].output.find(item => item.isEntry)
   const { app, nextTick, studyRequest } = await import('data:text/javascript;base64,' + Buffer.from(chunk.code).toString('base64'))
   const times = Array.from({ length: 10 }, (_, i) => Date.UTC(2025, 0, 1, i))
-  const markers = new Map()
-  let located, runs = 0, serial = 0
+  let located, runs = 0
   const crosshair = new Set()
   let mirrored
   function hover(time) {
     for (const callback of crosshair) callback({ payload: { time } })
   }
-  window.chart = {
+  function bindFillChart(chart) {
+    const plugins = new Map()
+    chart.plugins = {
+      register(plugin) { plugins.set(plugin.plugin.descriptor.id, plugin) },
+      unregister(key) { plugins.delete(String(key).replace(/^overlay:/, '')) }
+    }
+    chart.requestRender = () => {}
+    chart.fillMarks = () => plugins.get('study-fill-markers')?.marks ?? []
+    return chart
+  }
+  window.chart = bindFillChart({
     on(event, callback) { assert.equal(event, 'crosshairMove'); crosshair.add(callback) },
     off(event, callback) { assert.equal(event, 'crosshairMove'); crosshair.delete(callback) },
     setCrosshairTime(time) { mirrored = time },
     getData: () => times.map(time => ({ time })),
     getSymbol: () => 'BTC-USDT',
     getEffectiveTimeZone: () => 480,
-    addSignalMarker(marker) { markers.set(++serial, marker); return serial },
-    removeSignalMarker(id) { markers.delete(id) },
     goToTime(time) { located = time }
+  })
+  window.eth = bindFillChart({ ...window.chart, getSymbol: () => 'ETH-USDT' })
+  const markers = {
+    get size() { return window.chart.fillMarks().length },
+    values() { return window.chart.fillMarks() }
   }
-  const ethMarkers = new Set()
-  window.eth = { ...window.chart, getSymbol: () => 'ETH-USDT',
-    addSignalMarker() { ethMarkers.add(++serial); return serial },
-    removeSignalMarker(id) { ethMarkers.delete(id) }
-  }
+  const ethMarkers = { get size() { return window.eth.fillMarks().length } }
   const trades = [4, 7].map(i => ({
     entrySignalTime: times[i-1], exitSignalTime: times[i],
     entryReason: '入场原因', exitReason: '出场原因',
@@ -715,7 +723,7 @@ test('editor and logs move between real dock outlets without remounting', async 
       name: 'surface-test', enforce: 'pre',
       resolveId(id) {
         if (id === '@shared/ipc') return resolve('src/shared/ipc.ts')
-        if (id === 'surface-test' || id.endsWith('/surface-test')) return '\0surface-test'
+        if (id === 'surface-test' || id.endsWith('/surface-test') || id.endsWith('\\surface-test')) return '\0surface-test'
         const name = id.split('/').pop()
         if (Object.hasOwn(mocks, name)) return '\0' + name
         if (/^(AgentPanel|PanelToggle|WorkspaceTree|WindowControls|StudyPanel)\.vue$/.test(name)) return '\0empty'
