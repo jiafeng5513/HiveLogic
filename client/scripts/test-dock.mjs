@@ -102,7 +102,11 @@ test('bottom dock preserves the running study, selection and preferred height', 
     getData: () => times.map(time => ({ time })),
     getSymbol: () => 'BTC-USDT',
     getEffectiveTimeZone: () => 480,
-    goToTime(time) { located = time }
+    goToTime(time) { located = time },
+    getVisibleTimeRange() { return { from: times[0], to: times[times.length - 1] } },
+    setVisibleRange() {},
+    isAutoScale() { return true },
+    setAutoScale() {}
   })
   window.eth = bindFillChart({ ...window.chart, getSymbol: () => 'ETH-USDT' })
   const markers = {
@@ -191,7 +195,7 @@ test('bottom dock preserves the running study, selection and preferred height', 
   assert.ok(q('.maximized'))
   await click('.trade:nth-child(2) button')
   assert.equal(q('.maximized'), null)
-  assert.equal(located, times[7])
+  assert.equal(located, times[8])
   assert.deepEqual([...markers.values()].map(m => m.label), ['#2 买', '#2 卖'])
   const study = q('.study')
   const moveMain = () => q('select[title="移至主标签页"]').dispatchEvent(new window.Event('change'))
@@ -205,7 +209,7 @@ test('bottom dock preserves the running study, selection and preferred height', 
   assert.ok(q('.trade.focused'))
   await click('.trade:nth-child(1) button')
   assert.equal(activeDocument.value, '')
-  assert.equal(located, times[4])
+  assert.equal(located, times[5])
   assert.equal(markers.size, 2)
   activateDocument(main.id)
   await nextTick()
@@ -277,14 +281,14 @@ test('bottom dock preserves the running study, selection and preferred height', 
   assert.equal(ethMarkers.size, 0)
   await click('.trade:nth-child(1) button')
   assert.equal(window.tabs.state.activeTabId, '1')
-  assert.equal(located, times[4])
+  assert.equal(located, times[5])
   assert.equal(markers.size, 2)
   window.cell.value = 1
   await nextTick()
   assert.equal(markers.size, 0)
   await click('.trade:nth-child(2) button')
   assert.equal(window.cell.value, 0)
-  assert.equal(located, times[7])
+  assert.equal(located, times[8])
   await click('[title="打开来源图格的活动报告，保留固定结果"]')
   await nextTick()
   assert.equal(document.querySelectorAll('.tab').length, 2)

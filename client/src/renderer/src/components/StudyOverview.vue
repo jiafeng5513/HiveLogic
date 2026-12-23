@@ -9,7 +9,7 @@ const props = defineProps<{
   located?: number
   stamp: (time: number) => string
 }>()
-const emit = defineEmits<{ locate: [time: number] }>()
+const emit = defineEmits<{ locate: [time: number]; viewDecision: [] }>()
 const fmt = (n: string | null) => n === null ? '—' : Number(n).toLocaleString('en-US', {
   minimumFractionDigits: 2, maximumFractionDigits: 2
 })
@@ -84,7 +84,9 @@ function inspect(event: MouseEvent) {
     </div>
     <div class="details">
       <div class="plot" @mousemove="inspect" @mouseleave="hover = undefined" @click="inspect($event); locateEquity(point.time)">
-        <div>{{ stamp(point.time) }}　<span class="blue">权益 {{ fmt(point.equity) }}</span>　<span class="negative">回撤 {{ pct(point.drawdown) }}</span> ↗</div>
+        <div>{{ stamp(point.time) }}　<span class="blue">权益 {{ fmt(point.equity) }}</span>　<span class="negative">回撤 {{ pct(point.drawdown) }}</span> ↗
+          <button v-if="located !== undefined" @click.stop="emit('viewDecision')">查看决策</button>
+        </div>
         <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-label="收盘权益与回撤曲线">
           <polyline :points="equityLine" stroke="var(--accent)" />
           <polyline :points="ddLine" transform="translate(0 64) scale(1 .6)" stroke="#eb6969" />

@@ -7,7 +7,7 @@ import { pluginKey, type Chart } from '@tradecanvas/chart'
 import StudyRunInfo from './StudyRunInfo.vue'
 import { useDecisionReview } from './useDecisionReview'
 import { STUDY_PAGE_SIZE } from '@shared/ipc'
-import type { StudySizing, StudyTable, StudyPage, StudyProgress, StudyReport, StudyRequest, StrategyDescription } from '@shared/ipc'
+import type { StudyFill, StudySizing, StudyTable, StudyPage, StudyProgress, StudyReport, StudyRequest, StrategyDescription } from '@shared/ipc'
 import { chartHosts } from '../stores/chartHosts'
 import { activeConfig, activeSource, sourceKey, type StudySource, type StudyInputs } from '../stores/study'
 import { leftDockStore } from '../stores/leftDock'
@@ -359,6 +359,57 @@ function monitorSource() {
   monitor = window.setInterval(current, 1000)
   current()
 }
+function chartBar(chart: Chart, time: number) {
+  const want = normalizeBarTime(time)
+  return chart.getData().find(bar => normalizeBarTime(bar.time) === want)
+}
+function tradeFillTimes(time: number) {
+  const id = tradeByTime.value.get(time) ?? tradeByTime.value.get(normalizeBarTime(time))
+  if (id === undefined || !report.value) return [time]
+  const times = report.value.markers
+    .filter(fill => (tradeByTime.value.get(fill.time) ?? tradeByTime.value.get(normalizeBarTime(fill.time))) === id)
+    .map(fill => fill.time)
+  return times.length ? times : [time]
+}
+function chartPriceRange(chart: Chart) {
+  const range = (chart as unknown as {
+    viewport?: { getState?: () => { priceRange?: { min: number; max: number } } }
+  }).viewport?.getState?.().priceRange
+  return range && Number.isFinite(range.min) && Number.isFinite(range.max) ? range : undefined
+}
+function revealTimes(chart: Chart, times: number[]) {
+  const data = chart.getData()
+  const indexes = times
+    .map(time => data.findIndex(bar => normalizeBarTime(bar.time) === normalizeBarTime(time)))
+    .filter(index => index >= 0)
+  if (!indexes.length) return
+  const i0 = Math.min(...indexes)
+  const i1 = Math.max(...indexes)
+  const mid = data[Math.round((i0 + i1) / 2)]
+  try {
+    const visible = chart.getVisibleTimeRange()
+    const from = visible ? data.findIndex(bar => normalizeBarTime(bar.time) === normalizeBarTime(visible.from)) : -1
+    const to = visible ? data.findIndex(bar => normalizeBarTime(bar.time) === normalizeBarTime(visible.to)) : -1
+    const room = from >= 0 && to >= 0 ? Math.abs(to - from) + 1 : 0
+    if (room > 0 && i1 - i0 + 3 > room && typeof chart.setVisibleRange === 'function') {
+      const pad = Math.max(2, Math.ceil((i1 - i0 + 1) * 0.25))
+      chart.setVisibleRange(data[Math.max(0, i0 - pad)].time, data[Math.min(data.length - 1, i1 + pad)].time)
+    } else {
+      chart.goToTime(mid.time)
+    }
+  } catch { /* closed chart */ }
+  const marks = report.value?.markers.filter(fill =>
+    times.some(time => normalizeBarTime(time) === normalizeBarTime(fill.time))
+  ) ?? []
+  const range = chartPriceRange(chart)
+  if (!range || !marks.length) return
+  const outside = marks.some(fill => {
+    const price = Number(fill.price)
+    return Number.isFinite(price) && (price < range.min || price > range.max)
+  })
+  if (!outside) return
+  try { chart.setAutoScale(true) } catch { /* closed chart */ }
+}
 async function locate(time: number, focusFill = false) {
   if (stale.value) return
   overviewTime.value = undefined
@@ -369,7 +420,7 @@ async function locate(time: number, focusFill = false) {
     return
   }
   // goToTime clamps out-of-range timestamps to the first or last loaded bar.
-  if (!target.value.getData().some(b => normalizeBarTime(b.time) === time)) {
+  if (!chartBar(target.value, time)) {
     clearFocus()
     locationHint.value = stamp(time) + ' 的 K 线尚未加载，请先补充图表历史'
     return
@@ -378,8 +429,11 @@ async function locate(time: number, focusFill = false) {
     focusedTime.value = time
     locationHint.value = ''
     drawMarkers()
-  } else if (focusedTime.value !== undefined || locationHint.value) clearFocus()
-  target.value.goToTime(time)
+    revealTimes(target.value, tradeFillTimes(time))
+  } else {
+    if (focusedTime.value !== undefined || locationHint.value) clearFocus()
+    revealTimes(target.value, [time])
+  }
   if (view.value === 'overview') overviewTime.value = time
 }
 function showDecision(time: number) {
@@ -389,6 +443,43 @@ function showDecision(time: number) {
   }
   review.select(time, true)
   void locate(time)
+}
+async function loadFills(id: string, count: number) {
+  const fills: StudyFill[] = []
+  for (let i = 0; fills.length < count; i++) {
+    const rows = (await window.api.studyPage(id, 'fills', i)).fills
+    if (!rows.length) break
+    fills.push(...rows)
+  }
+  return fills
+}
+function locatedDecisionTime(located: number, fills: StudyFill[]) {
+  const bar = normalizeBarTime(located)
+  const ordered = [...fills].sort((a, b) => normalizeBarTime(a.time) - normalizeBarTime(b.time))
+  const onBar = ordered.filter(fill => normalizeBarTime(fill.time) === bar)
+  const fill = onBar.find(item => item.side === 'sell') ?? onBar[0]
+  if (fill) return fill.signalTime
+  const last = ordered.filter(item => normalizeBarTime(item.time) < bar).at(-1)
+  if (last?.side === 'buy') return last.signalTime
+  return located
+}
+async function viewLocatedDecision() {
+  const located = overviewTime.value
+  const data = report.value
+  const id = resultId.value
+  if (located === undefined || !data || !id) return
+  try {
+    const fills = data.fillCount ? await loadFills(id, data.fillCount) : []
+    if (overviewTime.value !== located || resultId.value !== id) return
+    const time = locatedDecisionTime(located, fills)
+    if (view.value !== 'decisions') {
+      view.value = 'decisions'
+      review.reset()
+    }
+    review.select(time, true)
+  } catch (e) {
+    locationHint.value = String(e)
+  }
 }
 function changePage(delta: number) {
   review.follow()
@@ -522,6 +613,7 @@ onBeforeUnmount(() => {
         <template v-if="previous"> · 显示上次成功报告</template>
       </span>
       <button v-if="busy" class="cancel" @click="cancel">取消回测</button>
+      <button v-if="overviewTime !== undefined" @click="viewLocatedDecision">查看决策</button>
       <button v-if="overviewTime !== undefined" @click="overviewTime = undefined">清除定位</button>
       <template v-if="focusedTime !== undefined">
         <span class="focus-label" role="status">仅看{{ focusedTrade ? '交易 #' + focusedTrade : '未平仓买入' }} · 蓝色为选中点</span>
@@ -575,7 +667,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="scroll" :key="view + pageIndex">
         <StudyOverview v-if="view === 'overview'" :stats="report.performance" :equity="report.equity"
-          :start="startTime" :located="overviewTime" :stamp="stamp" @locate="locate" />
+          :start="startTime" :located="overviewTime" :stamp="stamp" @locate="locate" @view-decision="viewLocatedDecision" />
         <StudyRunInfo v-else-if="view === 'info'" :report="report" :request="snapshot"
           :zone="zoneLabel" :sizing="sizeLabel(report.defaultSize)" :stamp="stamp" />
         <div v-else-if="pageError" class="empty">{{ pageError }}</div>
