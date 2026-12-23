@@ -350,6 +350,18 @@ function openChartFromScreener(
   })
 }
 
+function moveTab(tabId: string, toIndex: number): void {
+  const from = state.tabs.findIndex((tab) => tab.id === tabId)
+  if (from < 0) return
+  const next = [...state.tabs]
+  const [tab] = next.splice(from, 1)
+  const index = Math.max(0, Math.min(toIndex, next.length))
+  if (index === from) return
+  next.splice(index, 0, tab)
+  state.tabs = next
+  persist()
+}
+
 function closeTab(tabId: string): void {
   const index = state.tabs.findIndex((tab) => tab.id === tabId)
   if (index < 0) return
@@ -535,6 +547,7 @@ export const tabsStore = {
   openScreenerTab,
   openChartFromScreener,
   closeTab,
+  moveTab,
   updateChartSymbol,
   updateChartTimeframe,
   updateChartLayoutId,

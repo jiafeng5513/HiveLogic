@@ -1,23 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { chartStore } from '../stores/chart'
+import { version as appVersion } from '../../../../package.json'
 import { workspaceStore } from '../stores/workspace'
 import { tabsStore } from '../stores/tabs'
-
-const feedLabel = computed(() => {
-  switch (chartStore.state.feedStatus) {
-    case 'live':
-      return 'Binance · 已连接'
-    case 'connecting':
-      return 'Binance · 连接中'
-    case 'error':
-      return 'Binance · 错误'
-    default:
-      return 'Binance · 空闲'
-  }
-})
-
-const feedClass = computed(() => chartStore.state.feedStatus)
 
 const pythonLabel = computed(() => {
   const err = workspaceStore.state.pythonLastError || ''
@@ -59,11 +44,7 @@ function openPythonSettings(): void {
 
 <template>
   <footer class="statusbar">
-    <span class="item" :class="feedClass">{{ feedLabel }}</span>
-    <span v-if="tabsStore.activeChartSymbol.value" class="item">
-      {{ tabsStore.activeChartSymbol.value }}
-    </span>
-    <span class="item">数据 {{ chartStore.freshnessLabel.value }}</span>
+    <span class="item">版本 {{ appVersion }}</span>
     <button
       type="button"
       class="item python-btn"

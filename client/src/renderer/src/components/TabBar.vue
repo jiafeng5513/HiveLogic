@@ -74,6 +74,169 @@ function scrollActiveIntoView(): void {
   requestAnimationFrame(updateScrollState)
 }
 
+type TabDrag = {
+  id: string
+  pointerId: number
+  startX: number
+  startScroll: number
+  from: number
+  to: number
+  active: boolean
+  button: HTMLElement
+}
+
+let drag: TabDrag | null = null
+let suppressClick = false
+let scrollRaf = 0
+
+function appTabButtons(): HTMLElement[] {
+  const row = scrollEl.value?.querySelector('.tabs-row')
+  return row ? [...row.querySelectorAll<HTMLElement>(':scope > .tab:not(.extra)')] : []
+}
+
+function clearTabTransforms(): void {
+  for (const el of appTabButtons()) {
+    el.style.transform = ''
+    el.classList.remove('dragging')
+  }
+  scrollEl.value?.querySelector('.tabs-row')?.classList.remove('reordering')
+}
+
+function stopTabDragListeners(): void {
+  window.removeEventListener('pointermove', onTabPointerMove)
+  window.removeEventListener('pointerup', onTabPointerUp)
+  window.removeEventListener('pointercancel', onTabPointerUp)
+  if (scrollRaf) {
+    cancelAnimationFrame(scrollRaf)
+    scrollRaf = 0
+  }
+}
+
+function edgeScroll(clientX: number): void {
+  const scroller = scrollEl.value
+  if (!scroller) return
+  const rect = scroller.getBoundingClientRect()
+  const edge = 28
+  if (clientX < rect.left + edge) scroller.scrollLeft -= 14
+  else if (clientX > rect.right - edge) scroller.scrollLeft += 14
+}
+
+function paintTabDrag(clientX: number): void {
+  const session = drag
+  const scroller = scrollEl.value
+  const row = scroller?.querySelector('.tabs-row')
+  if (!session?.active || !scroller || !row) return
+  const buttons = appTabButtons()
+  const dragged = buttons[session.from]
+  if (!dragged || buttons.length !== tabsStore.state.tabs.length) return
+  const rowLeft = row.getBoundingClientRect().left
+  const scrollDx = scroller.scrollLeft - session.startScroll
+  const translate = clientX - session.startX + scrollDx
+  const width = dragged.offsetWidth
+  const visualCenter = rowLeft + dragged.offsetLeft + translate + width / 2
+  let to = 0
+  buttons.forEach((el, index) => {
+    if (index === session.from) return
+    const mid = rowLeft + el.offsetLeft + el.offsetWidth / 2
+    if (visualCenter > mid) to += 1
+  })
+  session.to = to
+  buttons.forEach((el, index) => {
+    if (index === session.from) {
+      el.style.transform = `translateX(${translate}px)`
+      el.classList.add('dragging')
+      return
+    }
+    let shift = 0
+    if (session.from < to && index > session.from && index <= to) shift = -width
+    else if (to < session.from && index >= to && index < session.from) shift = width
+    el.style.transform = shift ? `translateX(${shift}px)` : ''
+  })
+}
+
+let lastPointerX = 0
+
+function onTabPointerMove(event: PointerEvent): void {
+  const session = drag
+  if (!session || event.pointerId !== session.pointerId) return
+  lastPointerX = event.clientX
+  const dx = event.clientX - session.startX
+  if (!session.active) {
+    if (Math.abs(dx) < 4) return
+    session.active = true
+    session.button.setPointerCapture(session.pointerId)
+    scrollEl.value?.querySelector('.tabs-row')?.classList.add('reordering')
+  }
+  event.preventDefault()
+  edgeScroll(event.clientX)
+  paintTabDrag(event.clientX)
+  if (!scrollRaf) {
+    const tick = () => {
+      scrollRaf = 0
+      if (!drag?.active) return
+      const scroller = scrollEl.value
+      if (!scroller) return
+      const rect = scroller.getBoundingClientRect()
+      if (lastPointerX < rect.left + 28 || lastPointerX > rect.right - 28) {
+        edgeScroll(lastPointerX)
+        paintTabDrag(lastPointerX)
+        scrollRaf = requestAnimationFrame(tick)
+      }
+    }
+    scrollRaf = requestAnimationFrame(tick)
+  }
+}
+
+function onTabPointerUp(event: PointerEvent): void {
+  const session = drag
+  if (!session || event.pointerId !== session.pointerId) return
+  stopTabDragListeners()
+  const moved = session.active && session.to !== session.from
+  clearTabTransforms()
+  drag = null
+  if (!session.active) return
+  suppressClick = true
+  window.setTimeout(() => {
+    suppressClick = false
+  }, 0)
+  if (moved) tabsStore.moveTab(session.id, session.to)
+}
+
+function onTabPointerDown(event: PointerEvent, tabId: string): void {
+  if (event.button !== 0) return
+  if ((event.target as HTMLElement).closest('.close')) return
+  const buttons = appTabButtons()
+  const from = buttons.findIndex((el) => el.dataset.tabId === tabId)
+  if (from < 0) return
+  activateDocument('')
+  tabsStore.setActive(tabId)
+  drag = {
+    id: tabId,
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startScroll: scrollEl.value?.scrollLeft ?? 0,
+    from,
+    to: from,
+    active: false,
+    button: event.currentTarget as HTMLElement
+  }
+  lastPointerX = event.clientX
+  window.addEventListener('pointermove', onTabPointerMove)
+  window.addEventListener('pointerup', onTabPointerUp)
+  window.addEventListener('pointercancel', onTabPointerUp)
+}
+
+function onTabClick(event: MouseEvent, tabId: string): void {
+  if (suppressClick) {
+    suppressClick = false
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+  activateDocument('')
+  tabsStore.setActive(tabId)
+}
+
 let resizeObs: ResizeObserver | null = null
 
 onMounted(() => {
@@ -89,6 +252,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   resizeObs?.disconnect()
   resizeObs = null
+  stopTabDragListeners()
+  drag = null
   const el = scrollEl.value
   if (!el) return
   el.removeEventListener('scroll', updateScrollState)
@@ -133,8 +298,10 @@ watch(
             }"
             type="button"
             role="tab"
+            :data-tab-id="tab.id"
             :aria-selected="!activeDocument && tab.id === tabsStore.state.activeTabId"
-            @click="activateDocument(''); tabsStore.setActive(tab.id)"
+            @pointerdown="onTabPointerDown($event, tab.id)"
+            @click="onTabClick($event, tab.id)"
             @mousedown="onMiddleClick($event, tab.id)"
           >
             <span class="title">{{ tab.title }}</span>
@@ -275,6 +442,10 @@ watch(
 }
 
 .tab.extra { max-width: 300px; cursor: pointer; box-sizing: border-box; font-size: 13px }
+.tabs-row.reordering .tab:not(.dragging):not(.extra) {
+  transition: transform 80ms ease;
+}
+
 .tab {
   position: relative;
   display: inline-flex;
@@ -291,7 +462,17 @@ watch(
   background: transparent;
   color: var(--text-muted);
   flex-shrink: 0;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
   -webkit-app-region: no-drag;
+}
+
+.tab.dragging {
+  z-index: 5;
+  cursor: grabbing;
+  background: #3f3f46;
+  color: var(--text-strong);
 }
 
 /* Chrome-style hairline between idle tabs */

@@ -5,13 +5,15 @@
     "src/renderer/src/**/*",
     "src/renderer/src/**/*.vue",
     "src/preload/*.d.ts",
-    "src/shared/**/*"
+    "src/shared/**/*",
+    "package.json"
   ],
   "compilerOptions": {
     "composite": true,
     "baseUrl": ".",
     "moduleResolution": "bundler",
     "module": "ESNext",
+    "resolveJsonModule": true,
     "paths": {
       "@renderer/*": ["src/renderer/src/*"],
       "@shared/*": ["src/shared/*"]
