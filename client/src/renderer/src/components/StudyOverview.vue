@@ -6,6 +6,7 @@ const props = defineProps<{
   stats: StudyPerformance
   equity: string
   start: number
+  located?: number
   stamp: (time: number) => string
 }>()
 const emit = defineEmits<{ locate: [time: number] }>()
@@ -41,12 +42,14 @@ function line(values: number[]) {
 const equityLine = computed(() => line(points.value.map(p => Number(p.equity))))
 const ddLine = computed(() => line(points.value.map(p => -Number(p.drawdown))))
 const hover = ref<number>()
-const index = computed(() => Math.min(hover.value ?? Infinity, points.value.length - 1))
+const picked = ref<number>()
+const pinned = computed(() => props.located === undefined ? undefined : picked.value)
+const index = computed(() => Math.min(hover.value ?? pinned.value ?? Infinity, points.value.length - 1))
 const point = computed(() => points.value[index.value])
 // The curve uses close instants. The chart indexes each candle by its open.
 function locateEquity(time: number) {
-  const index = points.value.findIndex(p => p.time === time)
-  emit('locate', points.value[Math.max(0, index - 1)].time)
+  picked.value = Math.max(0, points.value.findIndex(p => p.time === time))
+  emit('locate', points.value[Math.max(0, picked.value - 1)].time)
 }
 function inspect(event: MouseEvent) {
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
@@ -64,7 +67,7 @@ function inspect(event: MouseEvent) {
       <div title="扣费后盈利笔数 ÷ 全部已平仓笔数，含持平交易">胜率 · 已平仓 {{ stats.wins + stats.losses + stats.flat }} 笔
         <strong>{{ pct(stats.winRate) }}</strong>
         盈 {{ stats.wins }} · 亏 {{ stats.losses }} · 平 {{ stats.flat }}
-        <button v-if="stats.openTime !== null" @click="emit('locate', stats.openTime)">持仓中 ↗</button>
+        <button v-if="stats.openTime !== null" @click="picked = undefined; emit('locate', stats.openTime)">持仓中 ↗</button>
       </div>
       <div title="从初始权益及历次收盘权益高点到后续收盘低点的最大跌幅，金额对应同一次回撤">最大回撤 · 收盘
         <strong :class="{ negative: Number(stats.maxDrawdown) > 0 }">{{ pct(stats.maxDrawdown) }} · {{ fmt(stats.drawdownAmount) }}</strong>
@@ -80,12 +83,14 @@ function inspect(event: MouseEvent) {
       </div>
     </div>
     <div class="details">
-      <div class="plot" @mousemove="inspect" @mouseleave="hover = undefined" @click="locateEquity(point.time)">
+      <div class="plot" @mousemove="inspect" @mouseleave="hover = undefined" @click="inspect($event); locateEquity(point.time)">
         <div>{{ stamp(point.time) }}　<span class="blue">权益 {{ fmt(point.equity) }}</span>　<span class="negative">回撤 {{ pct(point.drawdown) }}</span> ↗</div>
         <svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-label="收盘权益与回撤曲线">
           <polyline :points="equityLine" stroke="var(--accent)" />
           <polyline :points="ddLine" transform="translate(0 64) scale(1 .6)" stroke="#eb6969" />
-          <line :x1="1000 * index / (points.length - 1)" y1="0" :x2="1000 * index / (points.length - 1)" y2="100" stroke="currentColor" />
+          <line v-if="pinned !== undefined" :x1="1000 * pinned / (points.length - 1)" y1="0"
+            :x2="1000 * pinned / (points.length - 1)" y2="100" stroke="#83caff" stroke-width="2" vector-effect="non-scaling-stroke" />
+          <line v-if="index !== pinned" :x1="1000 * index / (points.length - 1)" y1="0" :x2="1000 * index / (points.length - 1)" y2="100" stroke="currentColor" />
         </svg>
       </div>
       <dl>

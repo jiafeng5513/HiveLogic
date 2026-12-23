@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, toRefs, watch } from 'vue'
 import StudyOverview from './StudyOverview.vue'
+import { studyLocation } from './studyLocation'
+import { pluginKey } from '@tradecanvas/chart'
 import StudyRunInfo from './StudyRunInfo.vue'
 import { useDecisionReview } from './useDecisionReview'
 import { STUDY_PAGE_SIZE } from '@shared/ipc'
@@ -74,6 +76,21 @@ const pageError = ref('')
 const reviewing = computed(() => view.value === 'decisions' && props.active)
 const review = useDecisionReview(report, reviewing, pageIndex, page)
 const { chart: target, table: decisionTable, filters, selected, locked, excluded } = review
+const overviewTime = ref<number>()
+watch([view, report], () => { overviewTime.value = undefined })
+watch([target, overviewTime, zone], ([chart, time], _, cleanup) => {
+  if (!chart || time === undefined) return
+  const label = '回测 · ' + stamp(time)
+  const plugin = studyLocation(time, label)
+  chart.plugins.register(plugin)
+  chart.requestRender()
+  cleanup(() => {
+    try {
+      chart.plugins.unregister(pluginKey(plugin))
+      chart.requestRender()
+    } catch { /* closed chart */ }
+  })
+})
 const totalRows = computed(() => ({
   overview: 0, info: 0, trades: report.value?.tradeCount, fills: report.value?.fillCount,
   decisions: review.matches.value.length
@@ -284,6 +301,7 @@ function monitorSource() {
 }
 async function locate(time: number, focusFill = false) {
   if (stale.value) return
+  overviewTime.value = undefined
   emit('revealChart')
   await nextTick()
   if (!current() || !target.value) {
@@ -302,6 +320,7 @@ async function locate(time: number, focusFill = false) {
     drawMarkers()
   } else if (focusedTime.value !== undefined || locationHint.value) clearFocus()
   target.value.goToTime(time)
+  if (view.value === 'overview') overviewTime.value = time
 }
 function showDecision(time: number) {
   if (view.value !== 'decisions') {
@@ -443,6 +462,7 @@ onBeforeUnmount(() => {
         <template v-if="previous"> · 显示上次成功报告</template>
       </span>
       <button v-if="busy" class="cancel" @click="cancel">取消回测</button>
+      <button v-if="overviewTime !== undefined" @click="overviewTime = undefined">清除定位</button>
       <template v-if="focusedTime !== undefined">
         <span class="focus-label" role="status">仅看{{ focusedTrade ? '交易 #' + focusedTrade : '未平仓买入' }} · 蓝色为选中点</span>
         <button @click="clearFocus">退出聚焦</button>
@@ -495,7 +515,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="scroll" :key="view + pageIndex">
         <StudyOverview v-if="view === 'overview'" :stats="report.performance" :equity="report.equity"
-          :start="startTime" :stamp="stamp" @locate="locate" />
+          :start="startTime" :located="overviewTime" :stamp="stamp" @locate="locate" />
         <StudyRunInfo v-else-if="view === 'info'" :report="report" :request="snapshot"
           :zone="zoneLabel" :sizing="sizeLabel(report.defaultSize)" :stamp="stamp" />
         <div v-else-if="pageError" class="empty">{{ pageError }}</div>
