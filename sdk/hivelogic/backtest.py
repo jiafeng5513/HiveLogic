@@ -14,6 +14,7 @@ from .series import Result, Series
 
 if TYPE_CHECKING:
     from .protocol import StrategyProtocol
+    from .strategy_runtime import StrategyLines
 
 P = ParamSpec("P")
 T = TypeVar("T", bound=Series[Any] | Result)
@@ -337,6 +338,8 @@ def run(
     warmup: int = 0,
     inputs: dict[str, Any] | None = None,
     cache: bool = False,
+    lines: StrategyLines | None = None,
+    timezone: str = "UTC",
     progress: Callable[[int, int], None] | None = None,
 ) -> Replay:
     """Run a module or stateless object defining on_bar(ctx). Rates are fractions."""
@@ -354,6 +357,9 @@ def run(
     values = merge_inputs(getattr(strategy, "META", None) or {}, inputs)
     if any(type(x) not in (bool, int, float, str, type(None)) for x in values.values()):
         raise TypeError("S0.2 accepts only scalar inputs")
+    if getattr(strategy.on_bar, "__hivelogic_strategy__", False):
+        from .strategy_runtime import StrategyLines, StrategyRunner
+        strategy = StrategyRunner(strategy.on_bar, bars, values, lines or StrategyLines(False), timezone)
     params = MappingProxyType(values)
     start, rate, slip = (Decimal(str(x)) for x in (initial_cash, fee_rate, slippage))
     if (

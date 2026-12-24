@@ -9,36 +9,15 @@ from types import ModuleType
 from typing import Any
 
 from .authoring import Color, IndicatorBars, IndicatorContext, Market, PlotRef, Position, Shape
-from .declarations import Description
-from .inputs import Bool, Choice, ColorInput, Field, Float, Group, Inputs, Int, Text
+from .declarations import Description, input_specs
+from .inputs import Inputs
 from .series import Series
-
-_KINDS = {Int: "int", Float: "float", Bool: "bool", Text: "text", Choice: "choice", ColorInput: "color"}
-
 
 def preflight(desc: Description, overrides: dict | None) -> dict:
     if desc.kind != "indicator":
         raise ValueError("指标目录需要 @indicator 入口")
     params, history = desc.resolve(overrides)
-    specs = {}
-
-    def add(key: str, field: Field) -> None:
-        spec: dict[str, Any] = dict(kind=_KINDS[type(field)], default=field.default, label=field.label or key)
-        if field.min is not None:
-            spec["min"] = field.min
-        if field.max is not None:
-            spec["max"] = field.max
-        if field.options:
-            spec["options"] = [dict(value=x, label=x) for x in field.options]
-        specs[key] = spec
-
-    for key, field in desc.fields.items():
-        if isinstance(field, Group):
-            for name, child in vars(field.schema).items():
-                if isinstance(child, Field):
-                    add(f"{key}.{name}", child)
-        else:
-            add(key, field)
+    specs = input_specs(desc)
     # The chart counts the current candle as well as the requested prior bars.
     count = history + 1
     meta = dict(id=Path(desc.script).stem, name=desc.name, inputs=specs,

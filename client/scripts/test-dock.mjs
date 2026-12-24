@@ -90,6 +90,7 @@ test('bottom dock preserves the running study, selection and preferred height', 
       unregister(key) { plugins.delete(String(key).replace(/^overlay:/, '')) }
     }
     chart.requestRender = () => {}
+    chart.strategyLines = () => [...plugins.keys()].filter(id => id.startsWith('study-lines-'))
     chart.fillMarks = () => plugins.get('study-fill-markers')?.marks ?? []
     return chart
   }
@@ -120,6 +121,7 @@ test('bottom dock preserves the running study, selection and preferred height', 
     entryTime: times[i], exitTime: times[i + 1], entry: '100', exit: '102',
     bars: 1, fees: '0', pnl: '2', returnRate: '0.02'
   }))
+  let withLines = false
   const listeners = new Set()
   const progress = new Set()
   const released = []
@@ -157,6 +159,8 @@ test('bottom dock preserves the running study, selection and preferred height', 
           fees: '0', slipCost: '0', feeRate: '0', slippage: '0', profitFactor: null, payoff: null,
           wins: 2, losses: 0, flat: 0, winRate: '1',
           curve: [{ time: times[9], equity: '104', drawdown: '0' }] },
+        lines: withLines && strategy === 'breakout.py'
+          ? [{name:'前高', values:[101,102,103], colors:[]}] : undefined,
         markers: markersFor(trades)
       }
     }
@@ -372,15 +376,32 @@ test('bottom dock preserves the running study, selection and preferred height', 
   assert.equal(initialZone('study'), 'bottom')
 
   // Same chart, independent strategy parameters, invalidation and diagnostics.
+  withLines = true
   await open()
   const first = active()
+  const lineIds = window.chart.strategyLines()
+  assert.equal(lineIds.length, 1)
+  const beforeToggle = runs
+  const toggleLines = first.querySelector('label[title*="策略线"] input')
+  toggleLines.click()
+  await nextTick()
+  assert.equal(window.chart.strategyLines().length, 0)
+  assert.equal(markers.size, 4)
+  toggleLines.click()
+  await nextTick()
+  assert.deepEqual(window.chart.strategyLines(), lineIds)
+  assert.equal(runs, beforeToggle)
   const period = q('.study-config input[type=number]')
   period.value = '5'
   period.dispatchEvent(new window.Event('input'))
   q('.study-config .run').click()
   await new Promise(resolve => setImmediate(resolve))
   assert.match(first.textContent, /period=5/)
+  assert.equal(window.chart.strategyLines().length, 1)
+  assert.notDeepEqual(window.chart.strategyLines(), lineIds)
   await open('plain.py')
+  assert.equal(window.chart.strategyLines().length, 0)
+  withLines = false
   assert.notEqual(active(), first)
   assert.equal(active().querySelector('input[type=number]'), null)
   assert.match(active().textContent, /预热 0 根/)
@@ -614,13 +635,26 @@ test('bottom dock preserves the running study, selection and preferred height', 
     input.dispatchEvent(new window.Event('input'))
     await nextTick()
   }
+  const savedDescribe = window.api.describeStrategy
+  window.api.describeStrategy = async () => ({
+    revision: 'test', warmup: 'period', fields: {
+      period: { default: 3, kind: 'int' },
+      'a.period': { default: 2, kind: 'int', group: 'a', groupLabel: '过滤' },
+      'b.period': { default: 9, kind: 'int', group: 'b', groupLabel: '确认' }
+    }
+  })
   await selectFile('breakout.py')
+  window.api.describeStrategy = savedDescribe
+  const nested = document.querySelectorAll('.study-config details details')
+  assert.deepEqual([...nested].map(el => el.querySelector('summary').textContent), ['过滤','确认'])
+  await edit('.study-config details details input', 8)
   await edit(parameter, 20)
   await edit('[aria-label="初始资金"]', 2200)
   await edit('[aria-label="单边费率"]', 0.2)
   await edit('[aria-label="单边滑点"]', 0.3)
   assert.equal(requests.length, 0)
   await rerun()
+  assert.deepEqual(requests[0].inputs, {period:20, 'a.period':8, 'b.period':9})
   assert.equal(requests[0].initialCash, 2200)
   assert.equal(requests[0].feeRate, 0.002)
   assert.equal(requests[0].slippage, 0.003)

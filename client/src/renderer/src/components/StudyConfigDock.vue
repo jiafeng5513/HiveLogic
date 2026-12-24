@@ -5,6 +5,16 @@ import { workspaceStore } from '../stores/workspace'
 
 const source = computed(activeSource)
 const fields = computed(() => Object.entries(config.value?.schema?.fields ?? {}))
+const sections = computed(() => {
+  const list: { key: string; title?: string; items: typeof fields.value }[] = []
+  for (const entry of fields.value) {
+    const [name, field] = entry
+    const key = field.group ?? name
+    if (field.group && list.at(-1)?.key === key) list.at(-1)!.items.push(entry)
+    else list.push({ key, title: field.groupLabel, items: [entry] })
+  }
+  return list
+})
 function choose(event: Event) {
   const name = (event.target as HTMLSelectElement).value
   if (name) requestStudy(name, true)
@@ -36,13 +46,19 @@ function change(key: string, event: Event) {
         <fieldset :disabled="config.busy">
           <details open>
             <summary>策略参数</summary>
-            <label v-for="[name, field] in fields" :key="name">
-              {{ field.label || name }}
-              <input v-if="field.kind === 'bool'" type="checkbox" :checked="config.draft.values[name] === true"
-                @change="change(name, $event)" />
-              <input v-else :type="field.kind === 'string' ? 'text' : 'number'" :value="config.draft.values[name]"
-                :min="field.min" :max="field.max" :step="field.kind === 'int' ? 1 : 'any'" @input="change(name, $event)" />
-            </label>
+            <component v-for="section in sections" :key="section.key" :is="section.title ? 'details' : 'div'" open>
+              <summary v-if="section.title">{{ section.title }}</summary>
+              <label v-for="[name, field] in section.items" :key="name">
+                {{ field.label || name }}
+                <input v-if="field.kind === 'bool'" type="checkbox" :checked="config.draft.values[name] === true"
+                  @change="change(name, $event)" />
+                <select v-else-if="field.kind === 'choice'" :value="config.draft.values[name]" @change="change(name, $event)">
+                  <option v-for="option in field.options" :key="option.value" :value="option.value">{{ option.label }}</option>
+                </select>
+                <input v-else :type="field.kind === 'int' || field.kind === 'float' ? 'number' : 'text'" :value="config.draft.values[name]"
+                  :min="field.min" :max="field.max" :step="field.kind === 'int' ? 1 : 'any'" @input="change(name, $event)" />
+              </label>
+            </component>
             <button v-if="fields.length" class="reset" @click="reset">重置策略参数</button>
             <p v-else>{{ config.schema ? '无可调参数' : '等待策略声明' }}</p>
           </details>

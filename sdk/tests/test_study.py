@@ -207,14 +207,14 @@ def test_volume_strategy_without_indicator_or_research(tmp_path, request_data):
         shutil.copytree(ROOT / folder, tmp_path / folder)
     name = "volume_breakout.py"
     schema = invoke({"strategy": name, "describe": True}, tmp_path)
-    assert schema["warmup"] == "window"
-    assert schema["fields"]["ratio"]["default"] == 1.5
+    assert schema["warmup"] == "breakout.window"
+    assert schema["fields"]["breakout.ratio"]["default"] == 1.5
     request_data.pop("period")
     request_data["strategy"] = name
     request_data["bars"][5]["volume"] = 200
     report = invoke(request_data, tmp_path)
     assert report["revision"] == schema["revision"]
-    assert report["inputs"] == {"window": 3, "ratio": 1.5}
+    assert report["inputs"] == {"breakout.window": 3, "breakout.ratio": 1.5}
     assert report["warmup"] == 3
     assert report["checkNames"] == ["价格突破", "放量确认", "跌破前低"]
     skipped, rejected, confirmed, held = report["decisions"][:4]
@@ -227,7 +227,7 @@ def test_volume_strategy_without_indicator_or_research(tmp_path, request_data):
     # Only the second of three breakouts clears the volume threshold.
     assert [f["signalTime"] for f in report["fills"]] == [5 * HOUR, 6 * HOUR]
     assert report["fills"][0]["time"] == 6 * HOUR
-    quiet = invoke({**request_data, "inputs": {"ratio": 3, "window": 4}}, tmp_path)
+    quiet = invoke({**request_data, "inputs": {"breakout.ratio": 3, "breakout.window": 4}}, tmp_path)
     assert not quiet["fills"]
     assert quiet["warmup"] == 4 and len(quiet["performance"]["curve"]) == 16
     for bar in request_data["bars"][:4]:
@@ -261,7 +261,7 @@ def test_reject_non_strategy_paths(name, request_data):
         invoke({**request_data, "strategy": name})
 
 
-@pytest.mark.parametrize("inputs", [{"ratio": -1}, {"window": True}, {"period": 2}])
+@pytest.mark.parametrize("inputs", [{"breakout.ratio": -1}, {"breakout.window": True}, {"period": 2}])
 def test_reject_bad_parameters(inputs, request_data):
     with pytest.raises(AssertionError, match="参数"):
         invoke({**request_data, "strategy": "volume_breakout.py", "inputs": inputs})
@@ -301,7 +301,7 @@ def test_decisions_link_to_next_open_and_preserve_results(tmp_path, request_data
 
     path = tmp_path / "strategies/breakout.py"
     path.write_text("".join(line for line in path.read_text().splitlines(True)
-                            if not line.strip().startswith(("ctx.check(", "ctx.observe("))))
+                            if not line.strip().startswith(("ctx.record.check(", "ctx.record.observe("))))
     plain = invoke(request_data, tmp_path)
     assert plain["fills"] == report["fills"]
     assert plain["performance"] == report["performance"]
@@ -366,9 +366,9 @@ def test_audit_links_and_check_index(request_data, tmp_path):
     assert skipped["observations"]["成交量倍数"] == "1.32"
     assert skipped["observations"]["放量阈值"] == "1.5"
     assert skipped["side"] is None and skipped["execution"] is None
-    changed = invoke({**request_data, "inputs": {"ratio": 1.3}})
+    changed = invoke({**request_data, "inputs": {"breakout.ratio": 1.3}})
     assert changed["decisions"][1]["side"] == "buy"
-    assert report["inputs"]["ratio"] == 1.5
+    assert report["inputs"]["breakout.ratio"] == 1.5
     assert report["runtime"]["sdk"] == __version__
     assert report["runtime"]["firstBar"] == 0
     assert report["runtime"]["strategyPath"] == str(ROOT / "strategies/volume_breakout.py")
@@ -390,3 +390,50 @@ def test_audit_links_and_check_index(request_data, tmp_path):
     write_pages(report, tmp_path, 2)
     assert [r["states"] for r in report["decisionIndex"][:4]] == ["0--", "10-", "11-", "--1"]
     assert report["decisionIndex"][2]["time"] == buy["signalTime"]
+
+
+@pytest.mark.parametrize("name,key", [
+    ("breakout.py", "period"), ("volume_breakout.py", "breakout.window")
+])
+def test_strategy_lines_follow_actual_prefix_and_do_not_change_ledger(request_data, name, key):
+    data = {**request_data, "strategy": name, "inputs": {key: 5}}
+    report = invoke(data)
+    lines = report.pop("lines")
+    assert report == invoke({**data, "collectPlots": False})
+    assert len(lines) == 1 and lines[0]["name"] == "前高"
+    assert report["warmup"] == 5
+    assert lines[0]["values"] == [
+        max(row["high"] for row in data["bars"][i-5:i]) for i in range(5, len(data["bars"]))
+    ]
+    assert [d["time"] for d in report["decisions"]] == [b["time"] for b in data["bars"][5:]]
+
+
+def test_grouped_static_strategy_and_line_gaps(tmp_path, request_data):
+    folder = tmp_path / "strategies"
+    folder.mkdir()
+    path = folder / "demo.py"
+    source = '''
+from hivelogic import Inputs, Int, Group, StrategyContext, strategy
+class Window(Inputs):
+    period = Int(3)
+class Params(Inputs):
+    a = Group(Window, label="A")
+    b = Group(Window, label="B")
+@strategy("test")
+def on_bar(ctx: StrategyContext[Params]):
+    if len(ctx.bars) % 2:
+        ctx.plot.line(ctx.inputs.a.period, "a")
+    ctx.plot.line(ctx.inputs.b.period, "b")
+'''
+    path.write_text('raise AssertionError("imported")\n' + source)
+    info = invoke({"strategy": "demo.py", "describe": True}, tmp_path)
+    assert list(info["fields"]) == ["a.period", "b.period"]
+    assert info["fields"]["b.period"]["groupLabel"] == "B"
+    path.write_text(source)
+    data = {**request_data, "strategy": "demo.py", "inputs": {"b.period": 8}}
+    report = invoke(data, tmp_path)
+    assert report["lines"][0]["values"] == [3, None] * 10
+    assert report["lines"][1]["values"] == [8] * 20
+    path.write_text(source + '    ctx.plot.line(99, "b")\n')
+    with pytest.raises(AssertionError, match="重复"):
+        invoke(data, tmp_path)

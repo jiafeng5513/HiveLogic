@@ -1,6 +1,27 @@
 {
-  "include": ["breakout_types.py", "authoring_types.py", "../../hivelogic/inputs.py", "../../hivelogic/authoring.py", "../../hivelogic/indicator_runtime.py", "../../hivelogic/runtime.py", "../../../workspace/indicators/breakout.py", "../../hivelogic/declarations.py", "../../hivelogic/bars.py", "../../hivelogic/series.py", "../../hivelogic/ta/rolling.py", "../../../workspace/library", "../../../workspace/strategies/breakout.py", "../../hivelogic/backtest.py", "../../hivelogic/protocol.py"],
-  "extraPaths": ["../..", "../../../workspace"],
+  "include": [
+    "breakout_types.py",
+    "authoring_types.py",
+    "../../hivelogic/inputs.py",
+    "../../hivelogic/authoring.py",
+    "../../hivelogic/indicator_runtime.py",
+    "../../hivelogic/runtime.py",
+    "../../../workspace/indicators/breakout.py",
+    "../../hivelogic/declarations.py",
+    "../../hivelogic/bars.py",
+    "../../hivelogic/series.py",
+    "../../hivelogic/ta/rolling.py",
+    "../../../workspace/library",
+    "../../../workspace/strategies/breakout.py",
+    "../../hivelogic/backtest.py",
+    "../../hivelogic/protocol.py",
+    "../../hivelogic/strategy_runtime.py",
+    "../../../workspace/strategies/volume_breakout.py"
+  ],
+  "extraPaths": [
+    "../..",
+    "../../../workspace"
+  ],
   "pythonVersion": "3.11",
   "reportUnnecessaryTypeIgnoreComment": "error"
 }

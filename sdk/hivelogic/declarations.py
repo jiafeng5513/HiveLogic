@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 
 from .authoring import Color
 from .inputs import Bool, Choice, ColorInput, Field, Float, Group, Inputs, Int, Text
@@ -190,3 +190,32 @@ def parse_declaration(file: Path, source: str) -> Description | None:
                         fail(dec, "仅支持一个入口")
                     result = read_entry(node, dec, target.id)
     return result
+
+
+_KINDS = {Int: "int", Float: "float", Bool: "bool", Text: "text", Choice: "choice", ColorInput: "color"}
+
+
+def input_specs(desc: Description) -> dict[str, dict]:
+    """Ordered panel fields. Paths remain independent of display labels."""
+    specs: dict[str, dict] = {}
+
+    def add(key: str, field: Field) -> None:
+        spec: dict[str, Any] = dict(kind=_KINDS[type(field)], default=field.default, label=field.label or key)
+        if field.min is not None:
+            spec["min"] = field.min
+        if field.max is not None:
+            spec["max"] = field.max
+        if field.options:
+            spec["options"] = [dict(value=x, label=x) for x in field.options]
+        specs[key] = spec
+
+    for key, field in desc.fields.items():
+        if isinstance(field, Group):
+            for name, child in vars(field.schema).items():
+                if isinstance(child, Field):
+                    path = f"{key}.{name}"
+                    add(path, child)
+                    specs[path].update(group=key, groupLabel=field.label or key)
+        else:
+            add(key, field)
+    return specs

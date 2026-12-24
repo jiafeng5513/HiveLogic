@@ -137,5 +137,6 @@ def indicator(name: str, *, overlay: bool = True, lookback: int | Int = 0):
 
 def strategy(name: str, *, warmup: int | Int = 0):
     def decorate(fn: Callable[[StrategyContext[P]], Intent | None]) -> Callable[[StrategyContext[P]], Intent | None]:
+        setattr(fn, "__hivelogic_strategy__", True)
         return fn
     return decorate

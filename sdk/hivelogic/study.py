@@ -11,6 +11,8 @@ from tempfile import TemporaryDirectory
 from . import __version__
 from .backtest import Sizing, check_prefixes, intent_id, run
 from .bars import Bars
+from .declarations import input_specs, parse_declaration
+from .strategy_runtime import StrategyLines
 from .history import read_snapshot
 from .performance import performance
 from .protocol import validate_strategy_module
@@ -83,11 +85,30 @@ def study(root: Path, request: dict, *, progress=None) -> dict:
         entries = (path,)
         overrides = request.get("inputs", {})
     revision = version(root, entries)
+    path = entries[-1]
+    source = path.read_text(encoding="utf-8-sig")
+    desc = parse_declaration(path, source)
+    if desc is not None:
+        if desc.kind != "strategy":
+            raise ValueError("策略目录需要 @strategy 入口")
+        if not isinstance(overrides, dict):
+            raise TypeError("策略参数必须是字典")
+        try:
+            params, warmup = desc.resolve(overrides)
+        except ValueError as exc:
+            raise ValueError(f"策略参数无效: {exc}") from exc
+        if warmup > 100:
+            raise ValueError("策略预热不能超过 100 根")
+        args = params.as_dict()
+        if request.get("describe"):
+            return {"fields": input_specs(desc), "name": desc.name,
+                    "warmup": desc.history, "revision": revision}
     bind_library(root)
-    strategy = load_script(str(entries[-1]))
-    schema, args, warmup = strategy_config(strategy, overrides)
-    if request.get("describe"):
-        return {**schema, "revision": revision}
+    strategy = load_script(str(path), source=source)
+    if desc is None:
+        schema, args, warmup = strategy_config(strategy, overrides)
+        if request.get("describe"):
+            return {**schema, "revision": revision}
     if not sample and request.get("warmup", warmup) != warmup:
         raise ValueError("预热设置已变化，请重新加载策略")
     market = {k: request[k] for k in ("exchange", "product", "symbol", "timeframe")}
@@ -128,8 +149,10 @@ def study(root: Path, request: dict, *, progress=None) -> dict:
     }
     if any(type(v) not in (float, int) or not math.isfinite(v) for v in costs.values()):
         raise ValueError("初始资金、费率和滑点必须是有限数值")
+    lines = StrategyLines(request.get("collectPlots", True))
     replay = run(
         bars, strategy, inputs=args, warmup=warmup, progress=progress,
+        lines=lines, timezone=request.get("timezone", "UTC"),
         default_amount=sizing.get("amount"), default_percent=sizing.get("percent"),
         **costs,
     )
@@ -155,6 +178,7 @@ def study(root: Path, request: dict, *, progress=None) -> dict:
         "warmup": warmup,
         "revision": revision,
         **extra,
+        **({"lines": lines.export([s.time for s in replay.steps])} if lines.layers else {}),
         "defaultSize": _sizing(replay.default_size),
         "equity": str(replay.final_equity),
         "performance": performance(replay, bars),
@@ -281,7 +305,7 @@ def write_pages(report: dict, directory: Path, size: int) -> None:
     report["tradeCount"] = len(trades)
     report["fillCount"] = len(fills)
     report["markers"] = [
-        {key: fill[key] for key in ("time", "price", "side")} for fill in fills
+        {key: fill[key] for key in ("time", "price", "side", "signalTime")} for fill in fills
     ]
     decisions = report.pop("decisions")
     report["decisionCount"] = len(decisions)

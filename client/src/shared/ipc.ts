@@ -285,7 +285,10 @@ export type StrategyDescription = {
   revision: string
   warmup: number | string
   fields: Record<string, {
-    kind: 'int' | 'float' | 'bool' | 'string'
+    kind: 'int' | 'float' | 'bool' | 'string' | 'text' | 'choice' | 'color'
+    options?: { value: string; label: string }[]
+    group?: string
+    groupLabel?: string
     label?: string
     default: number | boolean | string
     min?: number
@@ -300,6 +303,7 @@ export type StudySizing = {
 }
 
 export type StudyRequest = {
+  timezone?: string
   initialCash: number
   feeRate: number
   slippage: number
@@ -359,7 +363,8 @@ export type StudyReport = {
   decisionCount: number
   checkNames: string[]
   observationNames: string[]
-  markers: Pick<StudyFill, 'time' | 'price' | 'side'>[]
+  markers: Pick<StudyFill, 'time' | 'price' | 'side' | 'signalTime'>[]
+  lines?: { name: string; values: (number | null)[]; colors: (string | null)[] }[]
   strategy: string
   inputs: StrategyValues
   warmup: number

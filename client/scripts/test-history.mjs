@@ -13,7 +13,7 @@ const path = join(dir, 'history.sqlite')
 const step = 3600000
 const request = {
   exchange: 'okx', product: 'spot', symbol: 'BTC-USDT', timeframe: '1h',
-  strategy: 'volume_breakout.py', inputs: { window: 3 }, warmup: 3, asOfMs: 1003 * step, history: { start: 3 * step, end: 1003 * step }, bars: []
+  strategy: 'volume_breakout.py', inputs: { 'breakout.window': 3 }, warmup: 3, asOfMs: 1003 * step, history: { start: 3 * step, end: 1003 * step }, bars: []
 }
 const run = snapshot => JSON.parse(execFileSync(process.env.PYTHON || '../sdk/.venv/bin/python',
   ['-I', '-B', '-m', 'hivelogic.study', resolve('../workspace')], {
@@ -60,12 +60,32 @@ try {
   const events = []
   const jobs = new StudyJobs(event => events.push(event))
   const schema = await jobs.describe('sample', workspace, request.strategy)
-  assert.equal(schema.warmup, 'window')
-  assert.equal(schema.fields.ratio.default, 1.5)
+  assert.equal(schema.warmup, 'breakout.window')
+  assert.equal(schema.fields['breakout.ratio'].default, 1.5)
   assert.equal(schema.revision, report.revision)
   const summary = await jobs.run('sample', { ...request, workspace }, async () => saved)
   const { trades, ...stats } = report.performance
   assert.deepEqual(summary.performance, stats)
+  assert.deepEqual(summary.lines, report.lines)
+  assert.deepEqual(summary.lines[0].values, Array(1000).fill(101))
+  // Render the same signal against two different loaded windows using TradeCanvas geometry.
+  const overlay = join(dir, 'lines.cjs')
+  await build({ entryPoints: ['src/renderer/src/components/studyLines.ts'], bundle: true, platform: 'node', outfile: overlay })
+  const { studyLines } = createRequire(import.meta.url)(overlay)
+  const { plugin } = studyLines(summary, 'sample', summary.decisionIndex[15].time)
+  const dots = []
+  const canvas = {
+    save() {}, restore() {}, beginPath() {}, rect() {}, clip() {}, fillRect() {},
+    moveTo() {}, lineTo() {}, stroke() {}, arc(x, y) { dots.push([x, y]) }, fill() {}
+  }
+  for (const start of [10, 12]) {
+    const data = summary.decisionIndex.slice(start, start + 10).map(({ time }) => ({ time: time / 1000 }))
+    plugin.render(canvas, { data, viewport: {
+      offset: 0, chartRect: { x: 0, y: 0, width: 200, height: 100 },
+      visibleRange: { from: 0, to: 9 }, priceRange: { min: 91, max: 111 }, barWidth: 10, barSpacing: 2
+    } })
+  }
+  assert.deepEqual(dots, [[65, 50], [41, 50]])
   assert.equal(summary.fillCount, report.fills.length)
   assert.equal(summary.tradeCount, trades.length)
   assert.equal(events[0].done, 0)
@@ -97,6 +117,7 @@ try {
   assert.equal(firstTrade.entryIntentId, firstDecision.intentId)
   assert.equal(entry.intentId, firstDecision.intentId)
   assert.equal(entry.signalTime, firstDecision.time)
+  assert.equal(result.markers[0].signalTime, firstDecision.time)
   assert.equal(entry.time, firstDecision.available)
   assert.deepEqual(entry.sizing, result.defaultSize)
   assert.equal(Number(entry.cash), 500.5)

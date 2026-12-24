@@ -15,7 +15,7 @@ pip install -e ".[dev]"
 
 ## 15.1 声明预览
 
-[计划 15 的两个示例](../docs/implementation/15-Python%20SDK%20声明体系与开发体验重构.md#2-用户写下的代码)可在外部编辑器中检查类型。选择上面的虚拟环境，将仓库的 workspace 加入 Python 分析路径以解析 library。收盘突破已迁移至新指标入口，其余指标仍使用下方的 META 写法。新策略入口的回测执行留待 15.3。
+[计划 15 的两个示例](../docs/implementation/15-Python%20SDK%20声明体系与开发体验重构.md#2-用户写下的代码)可在外部编辑器中检查类型。选择上面的虚拟环境，将仓库的 workspace 加入 Python 分析路径以解析 library。收盘突破已迁移至新指标入口，其余指标仍使用下方的 META 写法。两个突破策略已接入新回测入口。
 
 - 从 hivelogic 直接导入声明，使用同文件、按顺序定义的 Inputs 子类。无参数时用 `IndicatorContext[Inputs]` 或 `StrategyContext[Inputs]`，无需另建 Params。
 - 用 Int、Float、Bool、Text、Choice 和 ColorInput 声明字段。例如 `mode = Choice("EMA", options=["EMA", "SMA"])`、`tint = ColorInput(Color.YELLOW)`。颜色接受六位或八位十六进制值。Group 支持一级分组，脚本用 `ctx.inputs.boll.period` 读取，面板用 `"boll.period"` 传值。
@@ -44,6 +44,14 @@ print(desc.name, list(desc.fields), params.as_dict(), warmup)
 - 带时间轴的序列按市场、周期和开盘时间对齐。普通列表须与可见行情等长。将 `Shape.LABEL_UP` 换为 `Shape.TRIANGLE_UP` 可改成三角形，信号仍锚定在确认那根 K 线的最低价。
 
 在 sdk 目录运行 `python -m pytest -q`。在 client 目录运行 `node scripts/verify-breakout.mjs`，通过 FastAPI 测试客户端把离线行情交给实际图表桥接插件。默认使用 sdk/.venv，也可以用 HIVELOGIC_PYTHON 指定解释器。运行 `node --test scripts/test-confirmation.mjs` 验证无新报价时的收盘重算与参数隔离。以上检查不涉及桌面窗口像素。
+
+## 15.3 策略与面板
+
+[突破策略](../workspace/strategies/breakout.py)保留参数 `period`。[放量突破](../workspace/strategies/volume_breakout.py)将回看根数与放量倍数组成一组。脚本使用 `ctx.inputs.breakout.window` 和 `ctx.inputs.breakout.ratio`，回测请求使用 `breakout.window` 与 `breakout.ratio`，原先的 `window`、`ratio` 需改名。预热根数随回看根数变化。
+
+每根收盘时通过 `ctx.record` 记录观察值和条件，通过 `ctx.trade` 返回交易意图。当前策略绘图支持 `ctx.plot.line(前高, "前高")`，每根每个名称最多写一个有限数值，省略或传入 `None` 会断线。点击成交时，线上的圆点对应决策所在的 K 线，箭头对应下一根开盘。
+
+修改参数后重新运行才会更新报告和图层。取消勾选「策略图层」只隐藏本次报告的线，独立指标保持原样。回测请求传入 `collectPlots: false` 可关闭图层数据采集，撮合规则不变。
 
 ## 用户脚本
 

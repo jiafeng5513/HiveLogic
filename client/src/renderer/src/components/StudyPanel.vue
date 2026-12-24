@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, toRefs, watch } from 'vue'
 import StudyOverview from './StudyOverview.vue'
+import { studyLines } from './studyLines'
 import { studyLocation } from './studyLocation'
 import { hitFillSideArrow, studyFillMarkers, type StudyFillMark } from './studyFillMarkers'
 import { pluginKey, type Chart } from '@tradecanvas/chart'
@@ -56,6 +57,7 @@ const startTime = computed(() => {
 })
 const view = ref<'overview' | 'info' | StudyTable>('overview')
 const showFills = ref(true)
+const showLines = ref(true)
 const zone = ref<string | number | null>(null)
 const zoneLabel = computed(() => {
   const z = zone.value
@@ -134,6 +136,24 @@ const tradeByTime = computed(() => {
 })
 const focusedTrade = computed(() => focusedTime.value === undefined
   ? undefined : tradeByTime.value.get(focusedTime.value))
+// A trade fills at the next open. Highlight the line on the originating decision.
+const lineTime = computed(() => focusedTime.value === undefined
+  ? (view.value === 'decisions' ? selected.value : overviewTime.value)
+  : report.value?.markers.find(m => m.time === focusedTime.value)?.signalTime)
+const lineIndex = computed(() => report.value?.decisionIndex.findIndex(d => d.time === lineTime.value) ?? -1)
+watch([target, report, showLines, () => props.active, lineTime], ([chart, result, visible, active, time], _, cleanup) => {
+  if (!chart || !active || !visible || !result?.lines?.length) return
+  const plugin = studyLines(result, resultId.value, time)
+  chart.plugins.register(plugin)
+  chart.requestRender()
+  cleanup(() => {
+    try {
+      chart.plugins.unregister(pluginKey(plugin))
+      chart.requestRender()
+    } catch { /* closed chart */ }
+  })
+})
+
 let fillPlugin: ReturnType<typeof studyFillMarkers> | undefined
 let snappingFill = false
 
@@ -527,6 +547,9 @@ async function run(configureOnly = false) {
     if (!request.history && request.bars.length <= request.warmup)
       throw new Error('已收盘行情不足，请先补充历史')
     const runZone = chart.getEffectiveTimeZone()
+    request.timezone = typeof runZone === 'number'
+      ? 'UTC' + (runZone < 0 ? '-' : '+') + Math.floor(Math.abs(runZone) / 60) + ':' + String(Math.abs(runZone) % 60).padStart(2, '0')
+      : runZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
     status.value = request.history ? '准备历史' : '启动回测'
     const settings = effectiveSettings()
     const result = await window.api.pythonStudy(request, id)
@@ -615,6 +638,9 @@ onBeforeUnmount(() => {
       <button v-if="busy" class="cancel" @click="cancel">取消回测</button>
       <button v-if="overviewTime !== undefined" @click="viewLocatedDecision">查看决策</button>
       <button v-if="overviewTime !== undefined" @click="overviewTime = undefined">清除定位</button>
+      <label v-if="report?.lines?.length" title="只切换当前报告的策略线，不重新计算">
+        <input type="checkbox" v-model="showLines" />策略图层
+      </label>
       <template v-if="focusedTime !== undefined">
         <span class="focus-label" role="status">仅看{{ focusedTrade ? '交易 #' + focusedTrade : '未平仓买入' }} · 蓝色为选中点</span>
         <button @click="clearFocus">退出聚焦</button>
@@ -630,6 +656,11 @@ onBeforeUnmount(() => {
       <div class="caption">
         {{ zoneLabel }} · {{ stamp(startTime) }} — {{ stamp(report.performance.curve[report.performance.curve.length - 1].time) }}
         · 统计 {{ report.performance.curve.length }} 根 · 另预热 {{ snapshot.warmup }} 根 · 版本 {{ report.revision.slice(0,8) }}
+        <template v-if="showLines && lineIndex >= 0">
+          <span v-for="line in report.lines" :key="line.name" class="focus-label">
+            · 决策{{ line.name }} {{ line.values[lineIndex] == null ? '—' : number(line.values[lineIndex]!) }}
+          </span>
+        </template>
         <span v-for="(value, name) in report.inputs" :key="name"> · {{ name }}={{ value }}</span>
         <span> · 初始 {{ number(report.performance.initial) }} · 费率 {{ number(Number(report.performance.feeRate) * 100) }}% · 滑点 {{ number(Number(report.performance.slippage) * 100) }}%</span>
         <span> · 默认仓位 {{ sizeLabel(report.defaultSize) }}</span>

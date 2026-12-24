@@ -104,5 +104,9 @@ def strategy(name, bars):
         slippage=0.0005,
     )
     report = study(ROOT, request)
+    # Chart-only output is tested separately. Compare the same economic inputs
+    # under their original 15.0 names without changing the frozen files.
+    if name == "volume_breakout":
+        report["inputs"] = {k.removeprefix("breakout."): v for k, v in report["inputs"].items()}
     # Machine paths, interpreter and source hashes are expected to change.
-    return {k: v for k, v in report.items() if k not in ("runtime", "revision")}
+    return {k: v for k, v in report.items() if k not in ("runtime", "revision", "lines")}
