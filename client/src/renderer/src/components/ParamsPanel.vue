@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import type { IndicatorInputSpec } from '@tradecanvas/chart'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import type { Chart, IndicatorInputSpec } from '@tradecanvas/chart'
 import { tabsStore } from '../stores/tabs'
 import { chartHosts } from '../stores/chartHosts'
 import { layoutStore } from '../stores/layout'
@@ -17,6 +17,7 @@ withDefaults(
 type ParamKind = 'number' | 'boolean' | 'choice' | 'text' | 'color'
 
 type ParamRow = {
+  chart: Chart
   instanceId: string
   scriptId: string
   title: string
@@ -120,6 +121,7 @@ const rows = computed(() => {
       if (value == null && kind === 'number') continue
       const label = typeof typed.label === 'string' ? typed.label : key
       out.push({
+        chart,
         instanceId,
         scriptId,
         title,
@@ -129,7 +131,7 @@ const rows = computed(() => {
         value: value as number | string | boolean,
         min: typeof typed.min === 'number' ? typed.min : undefined,
         max: typeof typed.max === 'number' ? typed.max : undefined,
-        step: typeof typed.step === 'number' ? typed.step : kind === 'number' ? 1 : undefined,
+        step: typeof typed.step === 'number' ? typed.step : typed.kind === 'int' ? 1 : undefined,
         options: optionList(typed)
       })
     }
@@ -159,10 +161,48 @@ watch(
   }
 )
 
+// Logs and polling rebuild the row objects even while the user is typing.
+const draft = shallowRef<{ row: ParamRow; text: string } | null>(null)
+
+function editing(row: ParamRow): boolean {
+  const active = draft.value?.row
+  return active?.chart === row.chart && active.instanceId === row.instanceId && active.key === row.key
+}
+
+function capture(row: ParamRow, event: Event): void {
+  draft.value = { row, text: (event.target as HTMLInputElement).value }
+}
+
+function cancel(row: ParamRow, event: Event): void {
+  draft.value = null
+  const input = event.target as HTMLInputElement
+  input.value = String(row.value)
+  input.blur()
+}
+
+function commit(row: ParamRow, event: Event): void {
+  if (!editing(row)) return
+  draft.value = null
+  const input = event.target as HTMLInputElement
+  const next = row.kind === 'number' ? input.valueAsNumber : input.value
+  if (typeof next === 'number' && (!Number.isFinite(next) || !input.validity.valid)) {
+    input.value = String(row.value)
+    return
+  }
+  if (next !== row.value) writeParam(row, next)
+}
+
+function handleKey(row: ParamRow, event: KeyboardEvent): void {
+  if (event.isComposing) return
+  if (event.key === 'Escape') cancel(row, event)
+  if (event.key === 'Enter') (event.target as HTMLInputElement).blur()
+}
+
 let poll = 0
 watch(
   () => tabsStore.state.activeTabId,
   () => {
+    draft.value = null
     window.clearInterval(poll)
     poll = window.setInterval(() => {
       refreshTick.value += 1
@@ -182,7 +222,7 @@ function writeParam(row: ParamRow, next: number | string | boolean): void {
     chartHosts.get(tabId)?.getActiveChart?.() ??
     chartHosts.get(tabId)?.getActiveWidget?.()?.getChart?.() ??
     null
-  if (!chart) return
+  if (!chart || chart !== row.chart) return
   try {
     const prev =
       (chart.getIndicatorConfig(row.instanceId)?.params as Record<string, unknown>) ?? {}
@@ -193,12 +233,6 @@ function writeParam(row: ParamRow, next: number | string | boolean): void {
   } catch (error) {
     layoutStore.appendLog(`[python] 参数更新失败: ${String(error)}`)
   }
-}
-
-function onNumberChange(row: ParamRow, event: Event): void {
-  const next = Number((event.target as HTMLInputElement).value)
-  if (!Number.isFinite(next)) return
-  writeParam(row, next)
 }
 
 function onBoolChange(row: ParamRow, event: Event): void {
@@ -252,19 +286,16 @@ function onChoiceChange(row: ParamRow, event: Event): void {
             @change="onTextChange(row, $event)"
           />
           <input
-            v-else-if="row.kind === 'text'"
-            type="text"
-            :value="String(row.value ?? '')"
-            @change="onTextChange(row, $event)"
-          />
-          <input
             v-else
-            type="number"
-            :value="row.value"
+            :type="row.kind"
+            :value="editing(row) ? draft?.text : row.value"
             :min="row.min"
             :max="row.max"
-            :step="row.step"
-            @change="onNumberChange(row, $event)"
+            :step="row.kind === 'number' ? row.step ?? 'any' : undefined"
+            @input="capture(row, $event)"
+            @change="commit(row, $event)"
+            @blur="commit(row, $event)"
+            @keydown="handleKey(row, $event)"
           />
         </label>
       </div>

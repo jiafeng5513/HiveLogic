@@ -15,7 +15,7 @@ pip install -e ".[dev]"
 
 ## 15.1 声明预览
 
-[计划 15 的两个示例](../docs/implementation/15-Python%20SDK%20声明体系与开发体验重构.md#2-用户写下的代码)可在外部编辑器中检查类型。选择上面的虚拟环境，将仓库的 workspace 加入 Python 分析路径以解析 library。当前客户端继续运行下方的 META 脚本。新入口的行情、绘图和回测执行将在后续阶段接入。
+[计划 15 的两个示例](../docs/implementation/15-Python%20SDK%20声明体系与开发体验重构.md#2-用户写下的代码)可在外部编辑器中检查类型。选择上面的虚拟环境，将仓库的 workspace 加入 Python 分析路径以解析 library。收盘突破已迁移至新指标入口，其余指标仍使用下方的 META 写法。新策略入口的回测执行留待 15.3。
 
 - 从 hivelogic 直接导入声明，使用同文件、按顺序定义的 Inputs 子类。无参数时用 `IndicatorContext[Inputs]` 或 `StrategyContext[Inputs]`，无需另建 Params。
 - 用 Int、Float、Bool、Text、Choice 和 ColorInput 声明字段。例如 `mode = Choice("EMA", options=["EMA", "SMA"])`、`tint = ColorInput(Color.YELLOW)`。颜色接受六位或八位十六进制值。Group 支持一级分组，脚本用 `ctx.inputs.boll.period` 读取，面板用 `"boll.period"` 传值。
@@ -34,6 +34,16 @@ print(desc.name, list(desc.fields), params.as_dict(), warmup)
 ```
 
 在 sdk 目录运行 `python -m pytest -q tests/test_declarations.py` 和 `pyright -p tests/typing --pythonpath .venv/bin/python`。类型样例中的定向忽略同时验证预期错误仍能被识别。
+
+## 15.2 收盘突破
+
+[收盘突破源码](../workspace/indicators/breakout.py)使用现货 15m 或 1h 数据。指标 lookback 表示需要的前序根数，图表会额外计入当前根。周期为 20 时，请求至少 21 根 K 线。
+
+- `ctx.bars` 含可见的盘中末根。`ctx.bars.closed` 只含截止时刻已收盘的记录，若全部已收盘则完整保留。历史研究与回测入口继续拒绝未收盘数据。
+- `ctx.bars.confirmed` 可与布尔序列用 `&`、`~` 组合。屏蔽输出保留缺失值。要排除盘中数据对均值等计算的影响，应直接传入 `closed`。
+- 带时间轴的序列按市场、周期和开盘时间对齐。普通列表须与可见行情等长。将 `Shape.LABEL_UP` 换为 `Shape.TRIANGLE_UP` 可改成三角形，信号仍锚定在确认那根 K 线的最低价。
+
+在 sdk 目录运行 `python -m pytest -q`。在 client 目录运行 `node scripts/verify-breakout.mjs`，通过 FastAPI 测试客户端把离线行情交给实际图表桥接插件。默认使用 sdk/.venv，也可以用 HIVELOGIC_PYTHON 指定解释器。运行 `node --test scripts/test-confirmation.mjs` 验证无新报价时的收盘重算与参数隔离。以上检查不涉及桌面窗口像素。
 
 ## 用户脚本
 

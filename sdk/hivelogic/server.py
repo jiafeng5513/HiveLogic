@@ -82,8 +82,8 @@ def _prepare_workspace(script: str) -> None:
 @app.post("/v1/meta")
 def meta(body: MetaRequest) -> dict[str, Any]:
     with workspace_lock:
-        _prepare_workspace(body.scriptPath)
         return run_read_meta(
+            prepare_legacy=_prepare_workspace,
             script_path=body.scriptPath,
             inputs=body.inputs,
             force_reload=body.forceReload,

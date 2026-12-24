@@ -43,6 +43,12 @@ class Bars:
         timeframe: str,
         as_of_ms: int,
     ):
+        self._initialize(records, exchange, product, symbol, timeframe, as_of_ms, live=False)
+
+    def _initialize(
+        self, records: Iterable[Mapping[str, object]], exchange: str, product: str,
+        symbol: str, timeframe: str, as_of_ms: int, *, live: bool,
+    ) -> None:
         if product != "spot" or timeframe not in _INTERVAL_MS:
             raise ValueError("expected spot 15m or 1h")
         if not exchange.strip() or not symbol.strip() or type(as_of_ms) is not int:
@@ -57,7 +63,9 @@ class Bars:
                 raise ValueError(
                     f"row {i}: expected {rows[-1].time + interval}, got {t}"
                 )
-            if t + interval > as_of_ms:
+            if live and t > as_of_ms:
+                raise ValueError(f"row {i}: future bar at {t}")
+            if not live and t + interval > as_of_ms:
                 raise ValueError(f"row {i}: unclosed bar at {t}")
             values = []
             for name in ("open", "high", "low", "close", "volume"):

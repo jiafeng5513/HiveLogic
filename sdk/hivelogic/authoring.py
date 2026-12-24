@@ -1,14 +1,13 @@
 """Public authoring contracts. The execution adapters are introduced separately."""
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Generic, Protocol, TypeVar
 
 from .backtest import Account, Intent, Number, Observation, Position as Holding
-from .bars import Bars
+from .bars import Bars, _INTERVAL_MS
 from .inputs import Inputs, Int
 from .series import BoolSeries, FloatSeries, IntSeries
 
@@ -51,14 +50,23 @@ class Market:
     timezone: str
 
 
-class IndicatorBars(Bars, ABC):
-    @property
-    @abstractmethod
-    def closed(self) -> Bars: ...
+class IndicatorBars(Bars):
+    """Visible candles including at most one live tip. Slices retain their UTC axis."""
+    __slots__ = ("_cutoff",)
+    _cutoff: int
+
+    def __init__(self, records: Sequence[Mapping[str, object]], *, market: Market, as_of_ms: int):
+        self._initialize(records, market.exchange, market.product, market.symbol,
+                         market.timeframe, as_of_ms, live=True)
+        object.__setattr__(self, "_cutoff", as_of_ms - _INTERVAL_MS[self.timeframe])
 
     @property
-    @abstractmethod
-    def confirmed(self) -> BoolSeries: ...
+    def closed(self) -> Bars:
+        return self[:-1] if len(self) and self[-1].time > self._cutoff else self[:]
+
+    @property
+    def confirmed(self) -> BoolSeries:
+        return BoolSeries((t <= self._cutoff for t in self.axis.times), axis=self.axis)
 
 
 @dataclass(frozen=True)

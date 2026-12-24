@@ -28,6 +28,22 @@ let emptyBarsRetries = 0
 let softRetries = 0
 let scheduleTimer: number | undefined
 let scheduleRaf: number | undefined
+// A quiet market may cross a candle boundary without a data-update event.
+const closeTimers = new WeakMap<Chart, { at: number; timer: number }>()
+
+function scheduleConfirmation(chart: Chart, at: number): void {
+  const previous = closeTimers.get(chart)
+  if (previous?.at === at) return
+  if (previous) window.clearTimeout(previous.timer)
+  const timer = window.setTimeout(() => {
+    closeTimers.delete(chart)
+    if (resolveActiveChart().chart === chart && enabledIndicatorScripts().length) {
+      void recalculateActivePythonIndicator('candle-close')
+    }
+  }, Math.max(0, at - Date.now()))
+  closeTimers.set(chart, { at, timer })
+}
+
 let pendingScheduleReason: string | null = null
 /** One live bridge plugin per chart+scriptId so setSeries mutates the active instance. */
 const livePlugins = new WeakMap<Chart, Map<string, PythonBridgeIndicator>>()
@@ -126,6 +142,32 @@ export function unloadPythonIndicator(scriptPath: string): void {
   layoutStore.appendLog(`[python] 已关闭指标 ${scriptId}`)
 }
 
+// An autosave can contain a partial expression. Invalidate the picture once,
+// but retain the live instance and its user parameters while the author edits.
+const clearedPlugins = new WeakSet<PythonBridgeIndicator>()
+
+function reportScriptError(
+  chart: Chart, scriptPath: string,
+  diagnostic: { message: string; file?: string | null; line?: number | null }
+): void {
+  const file = diagnostic.file || scriptPath
+  const line = diagnostic.line ?? null
+  const loc = line != null ? `:${line}` : ''
+  // Only an explicit click in LogsPane should move the editor or change files.
+  layoutStore.appendLog(`[python] 计算失败 ${file}${loc}: ${diagnostic.message}`, { file, line })
+  clearBarFingerprint(chart, scriptPath)
+  const id = scriptIdByPath.get(scriptPath) || stemScriptId(scriptPath)
+  const plugin = livePlugins.get(chart)?.get(id)
+  if (!plugin || clearedPlugins.has(plugin)) return
+  clearedPlugins.add(plugin)
+  const revision = plugin.setSeries([], {})
+  for (const instance of listLiveInstances(chart, id)) {
+    const params = chart.getIndicatorConfig(instance)?.params
+    chart.updateIndicator(instance, { ...params, _rev: revision } as never)
+  }
+  forceRecalculate(chart)
+}
+
 function nextRequestId(): string {
   requestSeq += 1
   return `req-${Date.now()}-${requestSeq}`
@@ -213,8 +255,7 @@ function sanitizeInputs(params: Record<string, unknown> | undefined | null): Rec
 function collectInputs(chart: Chart, scriptPath: string): Record<string, unknown> {
   const candidates = [
     scriptIdByPath.get(scriptPath),
-    stemScriptId(scriptPath),
-    ...Array.from(livePlugins.get(chart)?.keys() ?? [])
+    stemScriptId(scriptPath)
   ].filter((id): id is string => Boolean(id))
 
   const seen = new Set<string>()
@@ -225,7 +266,7 @@ function collectInputs(chart: Chart, scriptPath: string): Record<string, unknown
     if (!instanceId) continue
     try {
       const cfg = chart.getIndicatorConfig(instanceId)
-      if (cfg?.id === scriptId || cfg?.id) {
+      if (cfg?.id === scriptId) {
         const inputs = sanitizeInputs(cfg?.params as Record<string, unknown>)
         if (Object.keys(inputs).length) return inputs
       }
@@ -703,6 +744,7 @@ async function recalculateOnePythonIndicator(
   const gearInputs = collectInputs(chart, scriptPath)
 
   // H1: resolve lookback from META (+ merged defaults) before calculate — TV countBack style.
+  let confirmedBars = false
   let inputs = gearInputs
   let lookback = 0
   let historyShortfall: HistoryShortfall | null = null
@@ -712,8 +754,12 @@ async function recalculateOnePythonIndicator(
       inputs: gearInputs,
       forceReload: true
     })
+    confirmedBars = metaRes.meta.confirmedBars === true
     if (metaRes.diagnostics) {
-      layoutStore.appendLog(`[python] 读 META 失败: ${metaRes.diagnostics.message}`)
+      if (generation === runGeneration && resolveActiveChart().chart === chart) {
+        reportScriptError(chart, scriptPath, metaRes.diagnostics)
+      }
+      return
     } else {
       inputs = { ...metaRes.inputs, ...gearInputs }
       lookback =
@@ -761,10 +807,15 @@ async function recalculateOnePythonIndicator(
   const { exchange, product } = tab
   const identity = JSON.stringify([workspaceStore.workspacePath.value, exchange, product, symbol,
     timeframe, inputsFingerprint(inputs), lookback, sourceEpoch])
-  const fingerprint = scriptPath.endsWith('breakout.py')
-    ? JSON.stringify(toBars(data))
-    : barsFingerprint(data)
-  const fp = `${fingerprint}|${identity}`
+  if (!data.length) return
+  const asOfMs = Date.now()
+  const interval = timeframe === '15m' ? 900_000 : timeframe === '1h' ? 3_600_000 : 0
+  const closeAt = data[data.length - 1].time + interval
+  const pending = confirmedBars && interval > 0 && closeAt > asOfMs
+  if (pending && closeAt - asOfMs <= interval) scheduleConfirmation(chart, closeAt)
+  const rows = toBars(data)
+  const fingerprint = confirmedBars ? JSON.stringify(rows) : barsFingerprint(data)
+  const fp = `${fingerprint}|${identity}|${pending}`
   const prevFp = getBarFingerprint(chart, scriptPath)
   const forceReasons = new Set([
     'symbol-change',
@@ -806,26 +857,18 @@ async function recalculateOnePythonIndicator(
     const result = await window.api.pythonCalculate({
       requestId,
       scriptPath,
-      bars: toBars(data),
+      bars: rows,
       inputs,
       forceReload: tip ? false : true,
       fromIndex: tip?.fromIndex,
       prevSeries: tip?.prevSeries,
-      context: { exchange, product, symbol, timeframe, timezone, asOfMs: Date.now() }
+      context: { exchange, product, symbol, timeframe, timezone, asOfMs }
     })
 
     if (generation !== runGeneration || resolveActiveChart().chart !== chart ||
         (widget?.getSymbol?.() || symbol) !== symbol || String(widget?.getTimeframe?.() || timeframe) !== timeframe) return
     if (result.diagnostics) {
-      if (scriptPath.endsWith('breakout.py')) unloadPythonIndicator(scriptPath)
-      const file = result.diagnostics.file || scriptPath
-      const line = result.diagnostics.line ?? null
-      const loc = line != null ? `:${line}` : ''
-      layoutStore.appendLog(`[python] 计算失败 ${file}${loc}: ${result.diagnostics.message}`, {
-        file,
-        line
-      })
-      layoutStore.revealInEditor(file, line)
+      reportScriptError(chart, scriptPath, result.diagnostics)
       return
     }
 
@@ -857,7 +900,7 @@ async function recalculateOnePythonIndicator(
       scriptPath,
       symbol,
       timeframe,
-      barTimes: data.map((b) => b.time),
+      barTimes: rows.map((b) => b.time),
       series: result.series,
       ...(Array.isArray(result.palette) ? { palette: result.palette.filter((c) => typeof c === 'string') } : {}),
       ...(Array.isArray(result.drawings) ? { drawings: result.drawings } : {}),

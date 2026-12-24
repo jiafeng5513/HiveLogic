@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import NoReturn
 
@@ -38,8 +39,22 @@ class Description:
 
 def describe(path: str | Path) -> Description:
     """Parse one UTF-8 module. No import, eval, or traversal of executable bodies."""
+    result = try_describe(path)
+    if result is None:
+        raise ValueError(f"{path}: 未找到 @indicator 或 @strategy 入口")
+    return result
+
+
+def try_describe(path: str | Path) -> Description | None:
+    """Return None only for modules without a declaration during migration."""
     file = Path(path)
-    tree = ast.parse(file.read_text(encoding="utf-8-sig"), filename=str(file))
+    return parse_declaration(file, file.read_text(encoding="utf-8-sig"))
+
+
+@lru_cache(maxsize=32)
+def parse_declaration(file: Path, source: str) -> Description | None:
+    # Meta and calculation share a parse, even for edits with the same mtime.
+    tree = ast.parse(source, filename=str(file))
     schemas: dict[str, type[Inputs]] = {"Inputs": Inputs}
     result = None
 
@@ -165,12 +180,13 @@ def describe(path: str | Path) -> Description:
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and any(isinstance(b, ast.Name) and b.id == "Inputs" for b in node.bases):
             schemas[node.name] = read_schema(node)
-        if isinstance(node, ast.FunctionDef):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             for dec in node.decorator_list:
-                if isinstance(dec, ast.Call) and isinstance(dec.func, ast.Name) and dec.func.id in ("indicator", "strategy"):
+                target = dec.func if isinstance(dec, ast.Call) else dec
+                if isinstance(target, ast.Name) and target.id in ("indicator", "strategy"):
+                    if not isinstance(dec, ast.Call) or not isinstance(node, ast.FunctionDef):
+                        fail(dec, "需要带名称的装饰器和同步入口")
                     if result is not None:
                         fail(dec, "仅支持一个入口")
-                    result = read_entry(node, dec, dec.func.id)
-    if result is None:
-        raise ValueError(f"{file}: 未找到 @indicator 或 @strategy 入口")
+                    result = read_entry(node, dec, target.id)
     return result

@@ -5,11 +5,14 @@ from __future__ import annotations
 import importlib.util
 import sys
 import traceback
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from hivelogic.declarations import parse_declaration, try_describe
+from hivelogic.indicator_runtime import execute, preflight
 from hivelogic.diagnostics import Diagnostics
 from hivelogic.meta import validate_meta, validate_series_shape
 
@@ -37,7 +40,7 @@ class CalculateResult:
         return payload
 
 
-_modules: dict[str, ModuleType] = {}
+_modules: dict[str, tuple[str | None, ModuleType]] = {}
 _calculate_count = 0
 
 
@@ -51,6 +54,9 @@ def reset_calculate_count() -> None:
 
 
 def _diagnostics_from_exc(exc: BaseException, script_path: str) -> Diagnostics:
+    if isinstance(exc, SyntaxError):
+        return Diagnostics(message=f"{type(exc).__name__}: {exc.msg}",
+                           file=exc.filename or script_path, line=exc.lineno)
     tb = traceback.extract_tb(exc.__traceback__)
     file: str | None = script_path
     line: int | None = None
@@ -67,12 +73,14 @@ def _diagnostics_from_exc(exc: BaseException, script_path: str) -> Diagnostics:
 
 def invalidate_scripts() -> None:
     """Drop entry points holding imported functions from an old library."""
-    for previous in _modules.values():
+    for _, previous in _modules.values():
         sys.modules.pop(previous.__name__, None)
     _modules.clear()
 
 
-def load_script(script_path: str, *, force_reload: bool = True) -> ModuleType:
+def load_script(
+    script_path: str, *, force_reload: bool = True, source: str | None = None,
+) -> ModuleType:
     path = Path(script_path).resolve()
     if not path.is_file():
         raise FileNotFoundError(f"script not found: {path}")
@@ -80,12 +88,12 @@ def load_script(script_path: str, *, force_reload: bool = True) -> ModuleType:
     key = str(path)
     module_name = f"hivelogic_user_{abs(hash(key))}"
 
-    if force_reload and key in _modules:
-        prev = _modules.pop(key)
-        sys.modules.pop(prev.__name__, None)
-
-    if key in _modules and not force_reload:
-        return _modules[key]
+    if key in _modules:
+        previous_source, previous = _modules[key]
+        if not force_reload and previous_source == source:
+            return previous
+        del _modules[key]
+        sys.modules.pop(previous.__name__, None)
 
     spec = importlib.util.spec_from_file_location(module_name, path)
     if spec is None or spec.loader is None:
@@ -93,8 +101,16 @@ def load_script(script_path: str, *, force_reload: bool = True) -> ModuleType:
 
     module = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = module
-    spec.loader.exec_module(module)
-    _modules[key] = module
+    # Compile the current bytes so a same-second, same-length edit cannot reuse stale pyc.
+    try:
+        if source is None:
+            spec.loader.exec_module(module)
+        else:
+            exec(compile(source, str(path), "exec", dont_inherit=True), module.__dict__)
+    except BaseException:
+        sys.modules.pop(module_name, None)
+        raise
+    _modules[key] = (source, module)
     return module
 
 
@@ -162,9 +178,15 @@ def run_read_meta(
     script_path: str,
     inputs: dict[str, Any] | None = None,
     force_reload: bool = True,
+    prepare_legacy: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Load META without calculating; include merged inputs + effective lookback."""
     try:
+        desc = try_describe(script_path)
+        if desc is not None:
+            return preflight(desc, inputs)
+        if prepare_legacy:
+            prepare_legacy(script_path)
         module = load_script(script_path, force_reload=force_reload)
     except Exception as exc:  # noqa: BLE001 — surface to client
         return {
@@ -295,6 +317,15 @@ def run_calculate(
     _calculate_count += 1
 
     try:
+        path = Path(script_path)
+        source = path.read_text(encoding="utf-8-sig")
+        desc = parse_declaration(path, source)
+        if desc is not None:
+            info = preflight(desc, inputs)
+            module = load_script(script_path, force_reload=force_reload, source=source)
+            output = execute(module, desc, info, bars, context or {})
+            return CalculateResult(request_id, info["meta"], output.series,
+                                   palette=output.palette or None, drawings=output.drawings or None)
         module = load_script(script_path, force_reload=force_reload)
     except Exception as exc:  # noqa: BLE001 — surface to client
         return CalculateResult(
@@ -330,26 +361,18 @@ def run_calculate(
     meta = {**meta, "lookback": resolve_lookback(meta, merged_inputs)}
 
     update_fn = getattr(module, "update", None)
-    use_update = (
-        callable(update_fn)
-        and from_index is not None
-        and from_index >= 0
-        and isinstance(prev_series, dict)
-        and len(bars) > 0
-    )
-
-    ctx = {
-        "symbol": "UNKNOWN",
-        "timeframe": "",
-        "timezone": "UTC",
-        **(context or {}),
-    }
-
     try:
-        if use_update:
+        if (
+            callable(update_fn)
+            and from_index is not None
+            and from_index >= 0
+            and isinstance(prev_series, dict)
+            and len(bars) > 0
+        ):
             result = update_fn(bars, merged_inputs, prev_series, int(from_index))
         else:
             try:
+                ctx = {"symbol": "UNKNOWN", "timeframe": "", "timezone": "UTC", **(context or {})}
                 result = calculate(bars, merged_inputs, ctx)
             except TypeError:
                 try:

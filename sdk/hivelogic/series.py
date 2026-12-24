@@ -99,6 +99,19 @@ class BoolSeries(Series[bool]):
     __slots__ = ()
     _kind = bool
 
+    def __invert__(self) -> BoolSeries:
+        return BoolSeries((None if x is None else not x for x in self), axis=self.axis)
+
+    def __and__(self, other: BoolSeries) -> BoolSeries:
+        if not isinstance(other, BoolSeries):
+            return NotImplemented
+        if self.axis != other.axis:
+            raise ValueError("incompatible market or time axis")
+        return BoolSeries(
+            (None if x is None or y is None else x and y for x, y in zip(self, other)),
+            axis=self.axis,
+        )
+
 
 class IntSeries(Series[int]):
     __slots__ = ()
