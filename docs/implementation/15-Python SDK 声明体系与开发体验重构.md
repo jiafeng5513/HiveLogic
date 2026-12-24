@@ -1,6 +1,6 @@
 # 15 · Python SDK 声明体系与开发体验重构
 
-**当前主线，15.0 基线已完成，下一步为 15.1。** 对照仓库版本 `847107d`。下文代码描述目标体验，不能直接在该版本运行。产品取舍见[产品理念](../strategy/产品理念.md)，算法复用见[计划 12](./12-Python个人算法库与策略基础架构设计.md)，内置编辑器见[计划 16](./16-Python编辑器与语言智能服务.md)。
+**当前主线，15.1 声明与类型已完成，下一步为 15.2 行情与指标。** 对照仓库版本 `847107d`。下文代码描述目标体验，不能直接在该版本运行。产品取舍见[产品理念](../strategy/产品理念.md)，算法复用见[计划 12](./12-Python个人算法库与策略基础架构设计.md)，内置编辑器见[计划 16](./16-Python编辑器与语言智能服务.md)。
 
 ## 1. 用一个真实任务验收
 
@@ -10,7 +10,7 @@
 
 ## 2. 用户写下的代码
 
-以下两个文件各自独立，都调用现有的 [library.patterns](../../workspace/library/patterns.py)。入口、分组、绘图方式已确定。导出路径、预热引用和颜色常量的具体拼写在 15.1 验证。
+以下两个文件各自独立，都调用现有的 [library.patterns](../../workspace/library/patterns.py)。入口、分组、绘图方式已确定。以下两个入口已通过 15.1 的静态读取和类型检查，实际图表与回测接入分别在 15.2 和 15.3 完成。
 
 ### 指标 · 只标记已确认的突破
 
@@ -56,7 +56,7 @@ def on_bar(ctx: StrategyContext[Params]) -> Intent | None:
     ctx.record.check(突破=signal)
 
     if ctx.position.active and len(ctx.bars) >= 2:
-        if ctx.bars.close[-1] < ctx.bars[-2].low:
+        if ctx.bars[-1].close < ctx.bars[-2].low:
             return ctx.trade.exit_long(reason="跌破上一根最低价")
     if signal is True:
         return ctx.trade.enter_long(reason="收盘突破前高")
@@ -175,7 +175,7 @@ ctx.plot.fill(upper, lower, color=Color.BLUE, opacity=0.15)
 | 阶段 | 可以现场验证的结果 |
 | --- | --- |
 | 15.0 基线 | 已完成。固定 12 个指标和 2 个策略的离线对照，见[复测方法、回测结果与性能基线](../../sdk/tests/baseline15/README.md)。 |
-| 15.1 声明与类型 | 外部编辑器能补全分组、枚举和公共算法 Result，错误字段与跨环境调用可诊断。验证无参数脚本、预热引用和运行前描述读取。 |
+| 15.1 声明与类型 | 已完成。[声明读取与限制](../../sdk/README.md#151-声明预览)及[静态类型样例](../../sdk/tests/typing/authoring_types.py)覆盖分组、枚举、Result、跨环境诊断、无参数和预热。已用 Pyright 语言服务器核验补全。 |
 | 15.2 行情与指标 | 用收盘突破打通 SDK 到图表。回放盘中突破后回落、收盘确认、全部已收盘三种场景，核对标记无偏移。 |
 | 15.3 策略与面板 | 迁移两个策略。修改分组参数后重跑，点击交易能对上实际前高。比较绘图开关下的完整回测结果，验证独立指标不受影响。 |
 | 15.4 绘图覆盖 | 完成其他 11 个指标迁移。核对复杂图形、颜色、填充和多实例，检查长样本下的运行时间与输出规模。 |

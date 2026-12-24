@@ -13,6 +13,28 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
+## 15.1 声明预览
+
+[计划 15 的两个示例](../docs/implementation/15-Python%20SDK%20声明体系与开发体验重构.md#2-用户写下的代码)可在外部编辑器中检查类型。选择上面的虚拟环境，将仓库的 workspace 加入 Python 分析路径以解析 library。当前客户端继续运行下方的 META 脚本。新入口的行情、绘图和回测执行将在后续阶段接入。
+
+- 从 hivelogic 直接导入声明，使用同文件、按顺序定义的 Inputs 子类。无参数时用 `IndicatorContext[Inputs]` 或 `StrategyContext[Inputs]`，无需另建 Params。
+- 用 Int、Float、Bool、Text、Choice 和 ColorInput 声明字段。例如 `mode = Choice("EMA", options=["EMA", "SMA"])`、`tint = ColorInput(Color.YELLOW)`。颜色接受六位或八位十六进制值。Group 支持一级分组，脚本用 `ctx.inputs.boll.period` 读取，面板用 `"boll.period"` 传值。
+- `@indicator` 的 lookback 和 `@strategy` 的 warmup 接受非负整数、当前参数类的 Int 字段或只使用一次的分组类的 Int 字段。每次运行根据覆盖值重新计算。
+- 读取器只识别直接名称、字面量、列表、元组和 Color 常量。请避免别名、重绑定、继承参数类和动态表达式。读取时不执行脚本，执行阶段仍需要可信源码。
+
+把计划中的策略示例单独保存为 breakout_preview.py，在同一目录下执行以下代码即可查看参数和预热。
+
+```python
+from hivelogic.declarations import describe
+
+desc = describe("breakout_preview.py")
+params, warmup = desc.resolve({"period": 20})
+print(desc.name, list(desc.fields), params.as_dict(), warmup)
+# 突破策略 ['period'] {'period': 20} 20
+```
+
+在 sdk 目录运行 `python -m pytest -q tests/test_declarations.py` 和 `pyright -p tests/typing --pythonpath .venv/bin/python`。类型样例中的定向忽略同时验证预期错误仍能被识别。
+
 ## 用户脚本
 
 ```python
