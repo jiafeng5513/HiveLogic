@@ -83,6 +83,16 @@ def visual(result, bars):
         return item
 
     plots = [layer(p) for p in meta.get("plots", [])]
+    # The original moving averages used implicit line plots and chart defaults.
+    # Only collapse explicit properties when they match those exact defaults.
+    if meta["id"] in ("vegas", "demo_sma"):
+        for i, plot in enumerate(plots):
+            if plot.get("kind") == "line":
+                del plot["kind"]
+            if "width" in plot and plot["width"] == style["lineWidths"][i]:
+                del plot["width"]
+            if meta["id"] == "demo_sma" and plot.get("color") == "#f0c14a":
+                plot["color"] = 0
     fills = [layer(f) for f in meta.get("fills", [])]
     for key, values in series.items():
         if len(values) != len(bars):

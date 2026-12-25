@@ -287,7 +287,7 @@ function parseScale(meta: Record<string, unknown>): IndicatorScale | undefined {
   return Object.keys(scale).length ? scale : undefined
 }
 
-function toIndicatorPlot(p: BridgePlotSpec): IndicatorPlot {
+function toIndicatorPlot(p: BridgePlotSpec, colors: string[]): IndicatorPlot {
   const plot: IndicatorPlot = {
     key: p.key,
     title: p.title,
@@ -297,7 +297,10 @@ function toIndicatorPlot(p: BridgePlotSpec): IndicatorPlot {
   if (p.shape) plot.shape = p.shape
   if (p.position) plot.position = p.position
   if (p.text != null) plot.text = p.text
-  if (p.textColor != null) plot.textColor = p.textColor
+  // Let TradeCanvas choose contrasting text on solid, same-colour label backgrounds.
+  const invisibleLabel = (p.shape === 'labelUp' || p.shape === 'labelDown') &&
+    !p.paletteBy && !p.colorBy && p.textColor?.toLowerCase() === colors[p.color]?.toLowerCase()
+  if (p.textColor != null && !invisibleLabel) plot.textColor = p.textColor
   if (p.paletteBy) plot.paletteBy = p.paletteBy
   if (p.colorBy) plot.colorBy = p.colorBy
   if (p.tone) plot.tone = p.tone
@@ -343,7 +346,7 @@ export class PythonBridgeIndicator extends IndicatorBase {
       ? opts.lineWidths
       : opts.plots.map((_, i) => (i === 0 ? 1.5 : 1))
 
-    const plots: IndicatorPlot[] = opts.plots.map(toIndicatorPlot)
+    const plots: IndicatorPlot[] = opts.plots.map(p => toIndicatorPlot(p, this.styleColors))
 
     this.descriptor = {
       id: opts.scriptId,

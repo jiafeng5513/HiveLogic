@@ -11,137 +11,29 @@ Toggle ``probeVertical`` once to confirm TradeCanvas vertical-line ``extend``.
 
 from __future__ import annotations
 
+from hivelogic import Bool, Choice, ColorInput, IndicatorContext, Inputs, Int, Position, Shape, indicator
 from hivelogic.ta import ema, highest, lowest, pivothigh, pivotlow, sma
 
-META = {
-    "id": "sr_channels",
-    "name": "Support Resistance Channels",
-    "shortName": "SRchannel",
-    "placement": "overlay",
-    "lookback": 320,
-    "inputs": {
-        "pivotPeriod": {"default": 10, "kind": "int", "min": 4, "max": 30, "label": "Pivot Period"},
-        "source": {
-            "default": "High/Low",
-            "kind": "enum",
-            "label": "Source",
-            "options": [
-                {"value": "High/Low", "label": "High/Low"},
-                {"value": "Close/Open", "label": "Close/Open"},
-            ],
-        },
-        "channelWidthPct": {
-            "default": 5,
-            "kind": "int",
-            "min": 1,
-            "max": 8,
-            "label": "Maximum Channel Width %",
-        },
-        "minStrength": {"default": 1, "kind": "int", "min": 1, "label": "Minimum Strength"},
-        "maxChannels": {
-            "default": 6,
-            "kind": "int",
-            "min": 1,
-            "max": 10,
-            "label": "Maximum Number of S/R",
-        },
-        "loopback": {
-            "default": 290,
-            "kind": "int",
-            "min": 100,
-            "max": 400,
-            "label": "Loopback Period",
-        },
-        "resColor": {"default": "#ef535040", "kind": "color", "label": "Resistance Color"},
-        "supColor": {"default": "#26a69a40", "kind": "color", "label": "Support Color"},
-        "inchColor": {"default": "#787b8640", "kind": "color", "label": "In-Channel Color"},
-        "showPivots": {"default": False, "kind": "bool", "label": "Show Pivot Points"},
-        "showBroken": {"default": False, "kind": "bool", "label": "Show Broken S/R"},
-        "ma1Enabled": {"default": False, "kind": "bool", "label": "MA 1"},
-        "ma1Length": {"default": 50, "kind": "int", "min": 1, "label": "MA 1 Length"},
-        "ma1Type": {
-            "default": "SMA",
-            "kind": "enum",
-            "label": "MA 1 Type",
-            "options": [{"value": "SMA", "label": "SMA"}, {"value": "EMA", "label": "EMA"}],
-        },
-        "ma2Enabled": {"default": False, "kind": "bool", "label": "MA 2"},
-        "ma2Length": {"default": 200, "kind": "int", "min": 1, "label": "MA 2 Length"},
-        "ma2Type": {
-            "default": "SMA",
-            "kind": "enum",
-            "label": "MA 2 Type",
-            "options": [{"value": "SMA", "label": "SMA"}, {"value": "EMA", "label": "EMA"}],
-        },
-        "probeVertical": {
-            "default": False,
-            "kind": "bool",
-            "label": "Probe vertical line (extend both)",
-        },
-    },
-    "plots": [
-        {"key": "ma1", "title": "MA 1", "color": 0, "kind": "line", "width": 1},
-        {"key": "ma2", "title": "MA 2", "color": 1, "kind": "line", "width": 1},
-        {
-            "key": "ph",
-            "title": "Pivot H",
-            "color": 1,
-            "kind": "markers",
-            "shape": "labelDown",
-            "position": "aboveBar",
-            "text": "H",
-            "textColor": "#ef5350",
-        },
-        {
-            "key": "pl",
-            "title": "Pivot L",
-            "color": 2,
-            "kind": "markers",
-            "shape": "labelUp",
-            "position": "belowBar",
-            "text": "L",
-            "textColor": "#26a69a",
-        },
-        {
-            "key": "resBroken",
-            "title": "Res Broken",
-            "color": 2,
-            "kind": "markers",
-            "shape": "triangleUp",
-            "position": "belowBar",
-        },
-        {
-            "key": "supBroken",
-            "title": "Sup Broken",
-            "color": 1,
-            "kind": "markers",
-            "shape": "triangleDown",
-            "position": "aboveBar",
-        },
-    ],
-    "style": {
-        "colors": ["#2196f3", "#ef5350", "#26a69a"],
-        "lineWidths": [1, 1, 1, 1, 1, 1],
-        "opacity": 1,
-    },
-}
 
-
-def _int(inputs: dict, key: str, fallback: int, *, lo: int | None = None, hi: int | None = None) -> int:
-    try:
-        value = int(inputs.get(key, fallback))
-    except (TypeError, ValueError):
-        value = fallback
-    if lo is not None:
-        value = max(lo, value)
-    if hi is not None:
-        value = min(hi, value)
-    return value
-
-
-def _color(inputs: dict, key: str, fallback: str) -> str:
-    value = inputs.get(key, fallback)
-    return value if isinstance(value, str) and value else fallback
+class Params(Inputs):
+    pivotPeriod = Int(10, min=4, max=30, label="Pivot Period")
+    source = Choice("High/Low", options=["High/Low", "Close/Open"], label="Source")
+    channelWidthPct = Int(5, min=1, max=8, label="Maximum Channel Width %")
+    minStrength = Int(1, min=1, label="Minimum Strength")
+    maxChannels = Int(6, min=1, max=10, label="Maximum Number of S/R")
+    loopback = Int(290, min=100, max=400, label="Loopback Period")
+    resColor = ColorInput("#ef535040", label="Resistance Color")
+    supColor = ColorInput("#26a69a40", label="Support Color")
+    inchColor = ColorInput("#787b8640", label="In-Channel Color")
+    showPivots = Bool(False, label="Show Pivot Points")
+    showBroken = Bool(False, label="Show Broken S/R")
+    ma1Enabled = Bool(False, label="MA 1")
+    ma1Length = Int(50, min=1, label="MA 1 Length")
+    ma1Type = Choice("SMA", options=["SMA", "EMA"], label="MA 1 Type")
+    ma2Enabled = Bool(False, label="MA 2")
+    ma2Length = Int(200, min=1, label="MA 2 Length")
+    ma2Type = Choice("SMA", options=["SMA", "EMA"], label="MA 2 Type")
+    probeVertical = Bool(False, label="Probe vertical line (extend both)")
 
 
 def _with_alpha(hex_color: str, alpha: str = "40") -> str:
@@ -153,40 +45,32 @@ def _with_alpha(hex_color: str, alpha: str = "40") -> str:
     return c
 
 
-def calculate(bars, inputs):
+@indicator("Support Resistance Channels", short_name="SRchannel",
+           lookback=(319, Params.pivotPeriod, Params.loopback, Params.ma1Length, Params.ma2Length))
+def calculate(ctx: IndicatorContext[Params]) -> None:
+    bars, p = ctx.bars, ctx.inputs
     n = len(bars)
-    empty = {
-        "series": {
-            "ma1": [None] * n,
-            "ma2": [None] * n,
-            "ph": [None] * n,
-            "pl": [None] * n,
-            "resBroken": [None] * n,
-            "supBroken": [None] * n,
-        },
-        "drawings": [],
-    }
-    if n == 0:
-        return empty
+    if not n:
+        return
 
-    prd = _int(inputs, "pivotPeriod", 10, lo=4, hi=30)
-    ppsrc = str(inputs.get("source", "High/Low"))
-    channel_w = _int(inputs, "channelWidthPct", 5, lo=1, hi=8)
-    min_strength = _int(inputs, "minStrength", 1, lo=1)
-    max_channels = _int(inputs, "maxChannels", 6, lo=1, hi=10)
-    loopback = _int(inputs, "loopback", 290, lo=100, hi=400)
-    res_col = _color(inputs, "resColor", "#ef535040")
-    sup_col = _color(inputs, "supColor", "#26a69a40")
-    inch_col = _color(inputs, "inchColor", "#787b8640")
-    show_pp = bool(inputs.get("showPivots", False))
-    show_broken = bool(inputs.get("showBroken", False))
-    probe = bool(inputs.get("probeVertical", False))
+    prd = p.pivotPeriod
+    ppsrc = p.source
+    channel_w = p.channelWidthPct
+    min_strength = p.minStrength
+    max_channels = p.maxChannels
+    loopback = p.loopback
+    res_col = p.resColor
+    sup_col = p.supColor
+    inch_col = p.inchColor
+    show_pp = p.showPivots
+    show_broken = p.showBroken
+    probe = p.probeVertical
 
-    opens = [float(b["open"]) for b in bars]
-    highs = [float(b["high"]) for b in bars]
-    lows = [float(b["low"]) for b in bars]
-    closes = [float(b["close"]) for b in bars]
-    times = [int(b["time"]) for b in bars]
+    opens = [b.open for b in bars]
+    highs = [b.high for b in bars]
+    lows = [b.low for b in bars]
+    closes = [b.close for b in bars]
+    times = [b.time for b in bars]
 
     if ppsrc == "Close/Open":
         src1 = [max(c, o) for c, o in zip(closes, opens)]
@@ -201,18 +85,18 @@ def calculate(bars, inputs):
     # Optional MAs
     ma1 = [None] * n
     ma2 = [None] * n
-    if bool(inputs.get("ma1Enabled", False)):
-        length = _int(inputs, "ma1Length", 50, lo=1)
+    if p.ma1Enabled:
+        length = p.ma1Length
         ma1 = (
             sma(closes, length)
-            if str(inputs.get("ma1Type", "SMA")) == "SMA"
+            if p.ma1Type == "SMA"
             else ema(closes, length)
         )
-    if bool(inputs.get("ma2Enabled", False)):
-        length = _int(inputs, "ma2Length", 200, lo=1)
+    if p.ma2Enabled:
+        length = p.ma2Length
         ma2 = (
             sma(closes, length)
-            if str(inputs.get("ma2Type", "SMA")) == "SMA"
+            if p.ma2Type == "SMA"
             else ema(closes, length)
         )
 
@@ -221,11 +105,12 @@ def calculate(bars, inputs):
     pivot_locs: list[int] = []
     last_i = n - 1
     for i in range(n):
-        if ph[i] is None and pl[i] is None:
+        pivot = ph[i] if ph[i] is not None else pl[i]
+        if pivot is None:
             continue
         if last_i - i > loopback:
             continue
-        pivot_vals.append(float(ph[i] if ph[i] is not None else pl[i]))
+        pivot_vals.append(pivot)
         pivot_locs.append(i)
 
     # Newest first (Pine unshifts).
@@ -235,8 +120,9 @@ def calculate(bars, inputs):
     hi300 = highest(highs, min(300, n))
     lo300 = lowest(lows, min(300, n))
     cwidth = 0.0
-    if hi300[last_i] is not None and lo300[last_i] is not None:
-        cwidth = (hi300[last_i] - lo300[last_i]) * channel_w / 100.0
+    top, bottom = hi300[last_i], lo300[last_i]
+    if top is not None and bottom is not None:
+        cwidth = (top - bottom) * channel_w / 100.0
 
     def get_sr_vals(ind: int) -> tuple[float, float, float]:
         lo = pivot_vals[ind]
@@ -289,7 +175,6 @@ def calculate(bars, inputs):
         channels.sort(key=lambda c: c[2], reverse=True)
 
     close = closes[last_i]
-    drawings: list[dict] = []
     # Both corners must use real bar times — the bridge maps by exact time and
     # drops shapes whose time is not on a bar (no nearest-bar guess).
     right_t = times[last_i]
@@ -309,23 +194,12 @@ def calculate(bars, inputs):
             col = inch_col
         border = col[:7] if col.startswith("#") and len(col) >= 7 else col
         fill = _with_alpha(border) if len(col) == 7 else col
-        drawings.append(
-            {
-                "kind": "box",
-                "from": {"time": left_t, "value": hi},
-                "to": {"time": right_t, "value": lo},
-                "color": border,
-                "fill": fill,
-                "width": 1,
-                "lineStyle": "solid",
-                "extend": "both",
-            }
-        )
+        ctx.draw.box(left_t, hi, right_t, lo, color=border, fill=fill, style="solid", extend="both")
         shown += 1
 
     # Broken S/R markers
-    res_broken = [None] * n
-    sup_broken = [None] * n
+    res_broken = [False] * n
+    sup_broken = [False] * n
     if show_broken and n > 1:
         not_in = True
         for hi, lo, _ in channels[:max_channels]:
@@ -336,42 +210,23 @@ def calculate(bars, inputs):
             prev = closes[last_i - 1]
             for hi, lo, _ in channels[:max_channels]:
                 if prev <= hi and close > hi:
-                    res_broken[last_i] = 1.0
+                    res_broken[last_i] = True
                 if prev >= lo and close < lo:
-                    sup_broken[last_i] = 1.0
-
-    ph_plot = [None] * n
-    pl_plot = [None] * n
-    if show_pp:
-        for i in range(n):
-            if ph[i] is not None:
-                ph_plot[i] = 1.0
-            if pl[i] is not None:
-                pl_plot[i] = 1.0
+                    sup_broken[last_i] = True
 
     if probe and n > 0:
         # Same time, two prices, extend both — confirms vertical stretch to pane edges.
         span = abs(highs[last_i] - lows[last_i]) or abs(close) * 0.001
-        drawings.append(
-            {
-                "kind": "line",
-                "from": {"time": left_t, "value": close - span},
-                "to": {"time": left_t, "value": close + span},
-                "color": "#fdd835",
-                "width": 1,
-                "lineStyle": "dashed",
-                "extend": "both",
-            }
-        )
+        ctx.draw.line(left_t, close - span, left_t, close + span,
+                      color="#fdd835", style="dashed", extend="both")
 
-    return {
-        "series": {
-            "ma1": ma1,
-            "ma2": ma2,
-            "ph": ph_plot,
-            "pl": pl_plot,
-            "resBroken": res_broken,
-            "supBroken": sup_broken,
-        },
-        "drawings": drawings,
-    }
+    ctx.plot.line(ma1, "MA 1", key="ma1", width=1, color="#2196f3")
+    ctx.plot.line(ma2, "MA 2", key="ma2", width=1, color="#ef5350")
+    ctx.plot.marker([show_pp and x is not None for x in ph], "Pivot H", key="ph", shape=Shape.LABEL_DOWN,
+                    position=Position.ABOVE_BAR, at=1.0, color="#ef5350", text="H", text_color="#ef5350")
+    ctx.plot.marker([show_pp and x is not None for x in pl], "Pivot L", key="pl", shape=Shape.LABEL_UP,
+                    at=1.0, color="#26a69a", text="L", text_color="#26a69a")
+    ctx.plot.marker(res_broken, "Res Broken", key="resBroken",
+                    shape=Shape.TRIANGLE_UP, at=1.0, color="#26a69a")
+    ctx.plot.marker(sup_broken, "Sup Broken", key="supBroken",
+                    shape=Shape.TRIANGLE_DOWN, position=Position.ABOVE_BAR, at=1.0, color="#ef5350")

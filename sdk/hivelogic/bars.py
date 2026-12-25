@@ -10,6 +10,7 @@ from typing import overload
 from .series import Axis, FloatSeries, IntSeries
 
 _INTERVAL_MS = {"15m": 900_000, "1h": 3_600_000}
+_CHART_INTERVAL_MS = {**_INTERVAL_MS, "1m": 60_000, "5m": 300_000, "4h": 14_400_000, "1d": 86_400_000}
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,11 +50,14 @@ class Bars:
         self, records: Iterable[Mapping[str, object]], exchange: str, product: str,
         symbol: str, timeframe: str, as_of_ms: int, *, live: bool,
     ) -> None:
-        if product != "spot" or timeframe not in _INTERVAL_MS:
+        if live:
+            if product not in ("spot", "usdm", "coinm") or timeframe not in _CHART_INTERVAL_MS:
+                raise ValueError("unsupported chart product or timeframe")
+        elif product != "spot" or timeframe not in _INTERVAL_MS:
             raise ValueError("expected spot 15m or 1h")
         if not exchange.strip() or not symbol.strip() or type(as_of_ms) is not int:
             raise ValueError("expected exchange, symbol and integer as_of_ms")
-        interval = _INTERVAL_MS[timeframe]
+        interval = _CHART_INTERVAL_MS[timeframe]
         rows: list[Bar] = []
         for i, row in enumerate(records):
             t = row.get("time")

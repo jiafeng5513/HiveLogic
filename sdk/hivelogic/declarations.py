@@ -21,7 +21,9 @@ class Description:
     name: str
     overlay: bool | None
     schema: type[Inputs]
-    history: int | str
+    history: int | str | tuple[str | int, ...]
+    script_id: str | None = None
+    short_name: str | None = None
 
     @property
     def fields(self) -> dict[str, Field | Group]:
@@ -31,7 +33,16 @@ class Description:
     def resolve(self, overrides: Mapping[str, object] | None = None) -> tuple[Inputs, int]:
         """Return the input snapshot and requested warmup or lookback in bars."""
         inputs = self.schema(overrides, script=self.script)
-        count = self.history if isinstance(self.history, int) else inputs.as_dict()[self.history]
+        if isinstance(self.history, tuple):
+            values = inputs.as_dict()
+            count = 0
+            for key in self.history:
+                value = values[key] if isinstance(key, str) else key
+                if type(value) is not int or value < 0:
+                    raise ValueError(f"{self.script}: {key} 历史需求必须是非负整数")
+                count = max(count, value)
+        else:
+            count = self.history if isinstance(self.history, int) else inputs.as_dict()[self.history]
         if type(count) is not int or count < 0:
             raise ValueError(f"{self.script}: {self.history} 历史需求必须是非负整数")
         return inputs, count
@@ -141,8 +152,13 @@ def parse_declaration(file: Path, source: str) -> Description | None:
             fail(fn, f"{entry} 需要 {context}")
         kwargs = keywords(call, kind)
         ref = kwargs.pop(requirement, None)
-        history: int | str = 0
-        if isinstance(ref, ast.Attribute) and isinstance(ref.value, ast.Name):
+
+        def history_item(ref: ast.expr) -> str | int:
+            if not isinstance(ref, ast.Attribute) or not isinstance(ref.value, ast.Name):
+                value = literal(ref, requirement)
+                if type(value) is not int or value < 0:
+                    fail(ref, f"{requirement}: 需要非负整数或 Int 字段")
+                return value
             owner = schemas.get(ref.value.id)
             if owner is None or not isinstance(vars(owner).get(ref.attr), Int):
                 fail(ref, f"{requirement}: {ref.value.id}.{ref.attr} 需要当前脚本的 Int 字段")
@@ -152,17 +168,18 @@ def parse_declaration(file: Path, source: str) -> Description | None:
             ]
             if len(paths) != 1:
                 fail(ref, f"{requirement}: 字段未绑定或分组不唯一")
-            history = paths[0]
+            return paths[0]
+
+        history: int | str | tuple[str | int, ...] = 0
+        if is_indicator and isinstance(ref, ast.Tuple) and ref.elts:
+            history = tuple(history_item(item) for item in ref.elts)
         elif ref is not None:
-            value = literal(ref, requirement)
-            if type(value) is not int or value < 0:
-                fail(ref, f"{requirement}: 需要非负整数或 Int 字段")
-            history = value
+            history = history_item(ref)
         if len(call.args) == 1 and "name" not in kwargs:
             kwargs["name"] = call.args[0]
         elif call.args:
             fail(call, "仅名称可作为位置参数")
-        if "name" not in kwargs or set(kwargs) - ({"name", "overlay"} if is_indicator else {"name"}):
+        if "name" not in kwargs or set(kwargs) - ({"name", "overlay", "id", "short_name"} if is_indicator else {"name"}):
             fail(call, f"@{kind} 缺少名称或存在未知参数")
         name = literal(kwargs["name"], "name")
         if not isinstance(name, str) or not name.strip():
@@ -170,7 +187,17 @@ def parse_declaration(file: Path, source: str) -> Description | None:
         overlay = literal(kwargs["overlay"], "overlay") if "overlay" in kwargs else True
         if type(overlay) is not bool:
             fail(call, "overlay 需要布尔值")
-        desc = Description(str(file), kind, name, overlay if is_indicator else None, schema, history)
+
+        def optional_text(key: str) -> str | None:
+            if key not in kwargs:
+                return None
+            text = literal(kwargs[key], key)
+            if not isinstance(text, str) or not text.strip():
+                fail(kwargs[key], f"{key} 必须为非空文本")
+            return text
+
+        desc = Description(str(file), kind, name, overlay if is_indicator else None, schema, history,
+                           optional_text("id"), optional_text("short_name"))
         try:
             desc.resolve()
         except ValueError as exc:

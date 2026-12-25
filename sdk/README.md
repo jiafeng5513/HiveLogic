@@ -15,7 +15,7 @@ pip install -e ".[dev]"
 
 ## 15.1 声明预览
 
-[计划 15 的两个示例](../docs/implementation/15-Python%20SDK%20声明体系与开发体验重构.md#2-用户写下的代码)可在外部编辑器中检查类型。选择上面的虚拟环境，将仓库的 workspace 加入 Python 分析路径以解析 library。收盘突破已迁移至新指标入口，其余指标仍使用下方的 META 写法。两个突破策略已接入新回测入口。
+[计划 15 的两个示例](../docs/implementation/15-Python%20SDK%20声明体系与开发体验重构.md#2-用户写下的代码)可在外部编辑器中检查类型。选择上面的虚拟环境，将仓库的 workspace 加入 Python 分析路径以解析 library。工作区全部 12 个示例指标已使用新入口。下方 META 仅供旧脚本过渡参考。两个突破策略已接入新回测入口。
 
 - 从 hivelogic 直接导入声明，使用同文件、按顺序定义的 Inputs 子类。无参数时用 `IndicatorContext[Inputs]` 或 `StrategyContext[Inputs]`，无需另建 Params。
 - 用 Int、Float、Bool、Text、Choice 和 ColorInput 声明字段。例如 `mode = Choice("EMA", options=["EMA", "SMA"])`、`tint = ColorInput(Color.YELLOW)`。颜色接受六位或八位十六进制值。Group 支持一级分组，脚本用 `ctx.inputs.boll.period` 读取，面板用 `"boll.period"` 传值。
@@ -52,6 +52,34 @@ print(desc.name, list(desc.fields), params.as_dict(), warmup)
 每根收盘时通过 `ctx.record` 记录观察值和条件，通过 `ctx.trade` 返回交易意图。当前策略绘图支持 `ctx.plot.line(前高, "前高")`，每根每个名称最多写一个有限数值，省略或传入 `None` 会断线。点击成交时，线上的圆点对应决策所在的 K 线，箭头对应下一根开盘。
 
 修改参数后重新运行才会更新报告和图层。取消勾选「策略图层」只隐藏本次报告的线，独立指标保持原样。回测请求传入 `collectPlots: false` 可关闭图层数据采集，撮合规则不变。
+
+## 15.4 绘图覆盖
+
+- [Vegas](../workspace/indicators/vegas.py) 的 `lookback` 可以写成多个整数字段组成的元组。预检取最大值作为前序根数，再加当前根。填充引用同一次计算的两条线。
+- [WaveTrend](../workspace/indicators/wavetrend.py) 演示 `ctx.plot.dots`、`area` 和 `level`。[ADX](../workspace/indicators/adx_di.py) 的水平线随阈值参数更新。可用 `key` 保持原来的序列标识。
+- 指标支持客户端的 1m、5m、15m、1h、4h、1d 周期。研究与回测仍限定 15m、1h 现货。
+- [MACD](../workspace/indicators/macd.py) 的线、柱和交叉点接受逐根颜色序列。[Supertrend](../workspace/indicators/supertrend.py) 将相同方式用于填充。[UT Bot](../workspace/indicators/ut_bot.py) 用 `ctx.plot.bar_color` 着色，传入 `None` 保留原蜡烛颜色。
+- [ICT Killzones](../workspace/indicators/ict_killzones.py) 演示时间坐标、延伸方向、标签和表格。静态标签的文字颜色与底色相同时，客户端交由图表库自动选择对比色。
+- Demo SMA 与 Vegas 当前全量重算，已验证末根替换和追加的结果。桌面验收在 BTC 和 ETH 两个标签页分别运行 Vegas，参数相互独立。
+
+### 长样本测量
+
+本机将 tests.baseline15.cases 的 768 根行情循环扩展为连续的 10,000 根 1h K 线，沿用该模块的参数覆盖。预热一次，取后五次 SDK 计算耗时中位数。输出为 series、meta、palette、drawings 的紧凑 JSON 总字节，计时不含序列化、传输或渲染。
+
+| 指标 | 毫秒 | 字节 |
+| --- | ---: | ---: |
+| Demo SMA | 23.66 | 146261 |
+| Vegas | 22.77 | 890147 |
+| 收盘突破 | 33.62 | 59804 |
+| ADX | 26.59 | 548752 |
+| WaveTrend | 22.21 | 565883 |
+| MACD | 24.83 | 682157 |
+| Squeeze Momentum | 71.97 | 268346 |
+| Williams Vix Fix | 48.08 | 786630 |
+| Supertrend | 29.48 | 499850 |
+| UT Bot | 23.99 | 160435 |
+| SR Channels | 117.72 | 536924 |
+| ICT Killzones | 50.25 | 65123 |
 
 ## 用户脚本
 

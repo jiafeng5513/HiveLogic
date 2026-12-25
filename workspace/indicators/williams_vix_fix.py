@@ -6,102 +6,45 @@ Reference: docs/pine_scripts/indicators/CM_Williams_Vix_Fix.pine
 
 from __future__ import annotations
 
+from hivelogic import Bool, Float, IndicatorContext, Inputs, Int, indicator
 from hivelogic.ta import highest, lowest, sma, stdev
 
-META = {
-    "id": "williams_vix_fix",
-    "name": "Williams Vix Fix",
-    "shortName": "WVF",
-    "placement": "panel",
-    "lookback": 80,
-    "inputs": {
-        "pd": {"default": 22, "kind": "int", "min": 1, "label": "LookBack Period Stdev High"},
-        "bbl": {"default": 20, "kind": "int", "min": 1, "label": "Bollinger Band Length"},
-        "mult": {
-            "default": 2.0,
-            "kind": "float",
-            "min": 1.0,
-            "max": 5.0,
-            "step": 0.1,
-            "label": "BB Stdev Up",
-        },
-        "lb": {"default": 50, "kind": "int", "min": 1, "label": "Look Back Period Percentile High"},
-        "ph": {
-            "default": 0.85,
-            "kind": "float",
-            "min": 0.01,
-            "max": 1.0,
-            "step": 0.01,
-            "label": "Highest Percentile",
-        },
-        "pl": {
-            "default": 1.01,
-            "kind": "float",
-            "min": 0.01,
-            "step": 0.01,
-            "label": "Lowest Percentile",
-        },
-        "hp": {"default": False, "kind": "bool", "label": "Show High Range"},
-        "sd": {"default": False, "kind": "bool", "label": "Show Standard Deviation Line"},
-    },
-    "plots": [
-        {
-            "key": "wvf",
-            "title": "Williams Vix Fix",
-            "color": 0,
-            "kind": "histogram",
-            "paletteBy": "wvf_color",
-            "width": 4,
-        },
-        {"key": "rangeHigh", "title": "Range High", "color": 2, "kind": "line", "width": 2},
-        {"key": "rangeLow", "title": "Range Low", "color": 2, "kind": "line", "width": 2},
-        {"key": "upperBand", "title": "Upper Band", "color": 3, "kind": "line", "width": 2},
-    ],
-    "scale": {"zero": True},
-    "style": {
-        "colors": ["#00e676", "#787b86", "#ff9800", "#00bcd4"],
-        "lineWidths": [4, 2, 2, 2],
-        "opacity": 1,
-    },
-}
+
+class Params(Inputs):
+    pd = Int(22, min=1, label="LookBack Period Stdev High")
+    bbl = Int(20, min=1, label="Bollinger Band Length")
+    mult = Float(2.0, min=1.0, max=5.0, label="BB Stdev Up")
+    lb = Int(50, min=1, label="Look Back Period Percentile High")
+    ph = Float(0.85, min=0.01, max=1.0, label="Highest Percentile")
+    pl = Float(1.01, min=0.01, label="Lowest Percentile")
+    hp = Bool(False, label="Show High Range")
+    sd = Bool(False, label="Show Standard Deviation Line")
 
 
-def _int(inputs: dict, key: str, fallback: int) -> int:
-    try:
-        value = int(inputs.get(key, fallback))
-    except (TypeError, ValueError):
-        value = fallback
-    return value if value >= 1 else 1
+@indicator("Williams Vix Fix", short_name="WVF", overlay=False,
+           lookback=(79, Params.pd, Params.bbl, Params.lb))
+def calculate(ctx: IndicatorContext[Params]) -> None:
+    bars, p = ctx.bars, ctx.inputs
+    pd = p.pd
+    bbl = p.bbl
+    mult = p.mult
+    lb = p.lb
+    ph = p.ph
+    pl = p.pl
+    show_hp = p.hp
+    show_sd = p.sd
 
-
-def _float(inputs: dict, key: str, fallback: float) -> float:
-    try:
-        return float(inputs.get(key, fallback))
-    except (TypeError, ValueError):
-        return fallback
-
-
-def calculate(bars, inputs):
-    pd = _int(inputs, "pd", 22)
-    bbl = _int(inputs, "bbl", 20)
-    mult = _float(inputs, "mult", 2.0)
-    lb = _int(inputs, "lb", 50)
-    ph = _float(inputs, "ph", 0.85)
-    pl = _float(inputs, "pl", 1.01)
-    show_hp = bool(inputs.get("hp", False))
-    show_sd = bool(inputs.get("sd", False))
-
-    closes = [float(b["close"]) for b in bars]
-    lows = [float(b["low"]) for b in bars]
+    closes = [b.close for b in bars]
+    lows = [b.low for b in bars]
     n = len(bars)
 
     hh = highest(closes, pd)
     wvf: list[float | None] = []
-    for i in range(n):
-        if hh[i] is None or hh[i] == 0:
+    for i, peak in enumerate(hh):
+        if peak is None or peak == 0:
             wvf.append(None)
         else:
-            wvf.append((hh[i] - lows[i]) / hh[i] * 100.0)
+            wvf.append((peak - lows[i]) / peak * 100.0)
 
     s_dev = [None if s is None else mult * s for s in stdev(wvf, bbl)]
     mid = sma(wvf, bbl)
@@ -118,17 +61,13 @@ def calculate(bars, inputs):
         None if v is None else v * pl for v in range_low_raw
     ]
 
-    wvf_color: list[float | None] = []
-    for i in range(n):
-        if wvf[i] is None:
+    wvf_color: list[str | None] = []
+    for value, ceiling, high in zip(wvf, upper_band, range_high):
+        if value is None:
             wvf_color.append(None)
             continue
-        hot = False
-        if upper_band[i] is not None and wvf[i] >= upper_band[i]:
-            hot = True
-        if range_high[i] is not None and wvf[i] >= range_high[i]:
-            hot = True
-        wvf_color.append(0.0 if hot else 1.0)
+        hot = (ceiling is not None and value >= ceiling) or (high is not None and value >= high)
+        wvf_color.append("#00e676" if hot else "#787b86")
 
     if not show_hp:
         range_high = [None] * n
@@ -136,13 +75,7 @@ def calculate(bars, inputs):
     if not show_sd:
         upper_band = [None] * n
 
-    return {
-        "series": {
-            "wvf": wvf,
-            "wvf_color": wvf_color,
-            "rangeHigh": range_high,
-            "rangeLow": range_low,
-            "upperBand": upper_band,
-        },
-        "palette": ["#00e676", "#787b86"],
-    }
+    ctx.plot.histogram(wvf, "Williams Vix Fix", key="wvf", color=wvf_color, fallback="#00e676", width=4)
+    ctx.plot.line(range_high, "Range High", key="rangeHigh", color="#ff9800", width=2)
+    ctx.plot.line(range_low, "Range Low", key="rangeLow", color="#ff9800", width=2)
+    ctx.plot.line(upper_band, "Upper Band", key="upperBand", color="#00bcd4", width=2)

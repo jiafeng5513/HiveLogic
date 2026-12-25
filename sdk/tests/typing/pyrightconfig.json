@@ -6,7 +6,7 @@
     "../../hivelogic/authoring.py",
     "../../hivelogic/indicator_runtime.py",
     "../../hivelogic/runtime.py",
-    "../../../workspace/indicators/breakout.py",
+    "../../../workspace/indicators",
     "../../hivelogic/declarations.py",
     "../../hivelogic/bars.py",
     "../../hivelogic/series.py",

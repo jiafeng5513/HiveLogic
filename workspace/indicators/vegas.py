@@ -1,95 +1,28 @@
-"""Vegas Tunnel — five EMAs with tunnel fills (mid / long bands)."""
+"""Vegas Tunnel — five EMAs and two filled bands."""
 
+from hivelogic import IndicatorContext, Inputs, Int, indicator
 from hivelogic.ta import ema
 
-META = {
-    "id": "vegas",
-    "name": "Vegas",
-    "shortName": "Vegas",
-    "placement": "overlay",
-    # H1: floor for warm-up; effective lookback = max(lookback, max(int inputs)).
-    "lookback": 676,
-    "inputs": {
-        "ema_filter": {"default": 12, "kind": "int", "min": 1, "label": "EMA Filter"},
-        "ema_mid_1": {"default": 144, "kind": "int", "min": 1, "label": "EMA Mid 1"},
-        "ema_mid_2": {"default": 169, "kind": "int", "min": 1, "label": "EMA Mid 2"},
-        "ema_long_1": {"default": 576, "kind": "int", "min": 1, "label": "EMA Long 1"},
-        "ema_long_2": {"default": 676, "kind": "int", "min": 1, "label": "EMA Long 2"},
-    },
-    "plots": [
-        {"key": "ema_filter", "title": "Filter", "color": 0},
-        {"key": "ema_mid_1", "title": "Mid 1", "color": 1},
-        {"key": "ema_mid_2", "title": "Mid 2", "color": 1},
-        {"key": "ema_long_1", "title": "Long 1", "color": 2},
-        {"key": "ema_long_2", "title": "Long 2", "color": 2},
-    ],
-    "fills": [
-        {"between": ["ema_mid_1", "ema_mid_2"], "color": 1, "opacity": 0.18},
-        {"between": ["ema_long_1", "ema_long_2"], "color": 2, "opacity": 0.18},
-    ],
-    "style": {
-        "colors": ["#f0c14a", "#4fc3f7", "#ab47bc"],
-        "lineWidths": [1.5, 1, 1, 1, 1],
-        "opacity": 1,
-    },
-}
+
+class Params(Inputs):
+    ema_filter = Int(12, min=1, label="EMA Filter")
+    ema_mid_1 = Int(144, min=1, label="EMA Mid 1")
+    ema_mid_2 = Int(169, min=1, label="EMA Mid 2")
+    ema_long_1 = Int(576, min=1, label="EMA Long 1")
+    ema_long_2 = Int(676, min=1, label="EMA Long 2")
 
 
-def _period(inputs: dict, key: str, fallback: int) -> int:
-    try:
-        value = int(inputs.get(key, fallback))
-    except (TypeError, ValueError):
-        value = fallback
-    return value if value >= 1 else 1
-
-
-def calculate(bars, inputs):
-    closes = [float(bar["close"]) for bar in bars]
-    periods = {
-        "ema_filter": _period(inputs, "ema_filter", 12),
-        "ema_mid_1": _period(inputs, "ema_mid_1", 144),
-        "ema_mid_2": _period(inputs, "ema_mid_2", 169),
-        "ema_long_1": _period(inputs, "ema_long_1", 576),
-        "ema_long_2": _period(inputs, "ema_long_2", 676),
-    }
-    return {key: ema(closes, period) for key, period in periods.items()}
-
-
-def update(bars, inputs, prev, from_index):
-    """Continue EMAs from from_index using previous values (tip / new-bar path)."""
-    closes = [float(bar["close"]) for bar in bars]
-    n = len(closes)
-    start = max(0, int(from_index))
-    periods = {
-        "ema_filter": _period(inputs, "ema_filter", 12),
-        "ema_mid_1": _period(inputs, "ema_mid_1", 144),
-        "ema_mid_2": _period(inputs, "ema_mid_2", 169),
-        "ema_long_1": _period(inputs, "ema_long_1", 576),
-        "ema_long_2": _period(inputs, "ema_long_2", 676),
-    }
-    out: dict[str, list[float | None]] = {}
-    for key, period in periods.items():
-        prev_vals = list(prev.get(key) or [])
-        series: list[float | None] = [
-            prev_vals[i] if i < len(prev_vals) else None for i in range(n)
-        ]
-        k = 2.0 / (period + 1)
-        seed_i = start - 1
-        while seed_i >= 0 and series[seed_i] is None:
-            seed_i -= 1
-        if seed_i < 0 or series[seed_i] is None:
-            out[key] = ema(closes, period)
-            continue
-        prev_ema = float(series[seed_i])
-        for i in range(seed_i + 1, n):
-            if i < period - 1:
-                series[i] = None
-                continue
-            if i == period - 1 and series[i] is None:
-                series[i] = sum(closes[:period]) / period
-                prev_ema = float(series[i])
-                continue
-            prev_ema = closes[i] * k + prev_ema * (1.0 - k)
-            series[i] = prev_ema
-        out[key] = series
-    return out
+@indicator("Vegas", lookback=(
+    Params.ema_filter, Params.ema_mid_1, Params.ema_mid_2, Params.ema_long_1, Params.ema_long_2,
+))
+def calculate(ctx: IndicatorContext[Params]) -> None:
+    p = ctx.inputs
+    close = list(ctx.bars.close)
+    mid, long = "#4fc3f7", "#ab47bc"
+    ctx.plot.line(ema(close, p.ema_filter), "Filter", key="ema_filter", color="#f0c14a", width=1.5)
+    m1 = ctx.plot.line(ema(close, p.ema_mid_1), "Mid 1", key="ema_mid_1", color=mid)
+    m2 = ctx.plot.line(ema(close, p.ema_mid_2), "Mid 2", key="ema_mid_2", color=mid)
+    l1 = ctx.plot.line(ema(close, p.ema_long_1), "Long 1", key="ema_long_1", color=long)
+    l2 = ctx.plot.line(ema(close, p.ema_long_2), "Long 2", key="ema_long_2", color=long)
+    ctx.plot.fill(m1, m2, color=mid, opacity=0.18)
+    ctx.plot.fill(l1, l2, color=long, opacity=0.18)

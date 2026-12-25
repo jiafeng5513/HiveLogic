@@ -64,3 +64,18 @@ for (const [i, frame] of frames.entries()) {
   }
 }
 console.log('Breakout: 4 API frames × 2 chart windows passed')
+
+// Static labels should remain readable. Preserve distinct and per-point colours.
+for (const [textColor, dynamic, expected] of [
+  ['#EF5350', false, undefined], ['#ffffff', false, '#ffffff'], ['#ef5350', true, '#ef5350']
+]) {
+  const frame = frames[0]
+  const plot = { ...frame.meta.plots[0], textColor, color: 0, ...(dynamic ? { paletteBy: 'tone' } : {}) }
+  const plugin = bridgeFromCache({
+    ...frame, scriptId: frame.meta.id, symbol: 'BTC-USDT', timeframe: '1h',
+    meta: { ...frame.meta, plots: [plot], style: { colors: ['#ef5350'] } },
+    barTimes: frame.bars.map(row => row.time)
+  })
+  assert.equal(plugin.descriptor.plots[0].textColor, expected)
+}
+console.log('Label contrast: static, custom and dynamic colours passed')

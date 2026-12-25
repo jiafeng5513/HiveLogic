@@ -151,3 +151,53 @@ shape = Shape.
     diag = run_read_meta(script_path=str(script))["diagnostics"]
     assert diag["file"] == str(script)
     assert diag["line"] == 2
+
+
+@pytest.mark.parametrize("period,ms", [("1m", 60000), ("5m", 300000), ("4h", 4*HOUR), ("1d", 24*HOUR)])
+def test_chart_intervals_do_not_expand_backtest_scope(period, ms):
+    market = replace(MARKET, timeframe=period, product="usdm")
+    rows = [dict(row, time=i * ms) for i, row in enumerate(ROWS)]
+    assert list(IndicatorBars(rows, market=market, as_of_ms=4*ms-1).confirmed) == [True]*3 + [False]
+    with pytest.raises(ValueError, match="spot"):
+        Bars(rows, symbol=market.symbol, exchange=market.exchange, product="spot",
+             timeframe=period, as_of_ms=4*ms)
+
+
+def test_typed_plot_keys_and_styles():
+    chart = ChartOutput(live())
+    chart.dots(chart.bars.high, "dots", key="high", width=2)
+    with pytest.raises(ValueError, match="重复"):
+        chart.line(chart.bars.low, "low", key="high")
+    with pytest.raises(ValueError, match="线宽"):
+        chart.line(chart.bars.low, "bad", width=-1)
+    with pytest.raises(ValueError, match="透明度"):
+        chart.area(chart.bars.low, "bad", opacity=1.1)
+    with pytest.raises(ValueError, match="有限"):
+        chart.level(float("nan"))
+
+
+def test_marker_zero_dynamic_fill_and_bar_mask():
+    chart = ChartOutput(live())
+    upper = chart.line(chart.bars.high, "upper", key="hi")
+    lower = chart.line(chart.bars.low, "lower", key="lo")
+    colors = [None, Color.GREEN, Color.RED, None]
+    chart.fill(upper, lower, color=colors, fallback=Color.BLUE)
+    chart.marker([False, True, True, False], "zero", at=0.0, key="zero", position=Position.VALUE)
+    chart.bar_color(colors, "paint", key="paint")
+    assert chart.series["zero"] == [None, 0.0, 0.0, None]
+    assert chart.series["paint"] == [None, 1.0, 1.0, None]
+    assert chart.fills[0]["between"] == ["hi", "lo"]
+    assert chart.series[chart.fills[0]["paletteBy"]] == [None, 0, 1, None]
+    assert chart.series[chart.plots[-1]["paletteBy"]] == [None, 0, 1, None]
+
+
+def test_table_rejects_inconsistent_rows():
+    from hivelogic.indicator_runtime import Drawings
+
+    items = []
+    draw = Drawings(items)
+    with pytest.raises(ValueError, match="列数"):
+        draw.table(["name", "range"], [["Asia"]])
+    assert items == []
+    draw.table(["name", "range"], [["Asia", "10-12"]])
+    assert items[0]["cells"][-1]["text"] == "10-12"

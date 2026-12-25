@@ -11,58 +11,30 @@ ADX itself is ``sma(DX, length)`` here (not SMA-seeded ``ta.adx``).
 
 from __future__ import annotations
 
+from hivelogic import IndicatorContext, Inputs, Int, indicator
 from hivelogic.ta import rma, sma
 
-META = {
-    "id": "adx_di",
-    "name": "ADX and DI",
-    "shortName": "ADX",
-    "placement": "panel",
-    "lookback": 40,
-    "inputs": {
-        "length": {"default": 14, "kind": "int", "min": 1, "label": "Length"},
-        "threshold": {"default": 20, "kind": "int", "min": 0, "label": "Threshold"},
-    },
-    "plots": [
-        {"key": "diPlus", "title": "DI+", "color": 0, "kind": "line", "width": 1.5},
-        {"key": "diMinus", "title": "DI-", "color": 1, "kind": "line", "width": 1.5},
-        {"key": "adx", "title": "ADX", "color": 2, "kind": "line", "width": 2},
-    ],
-    "levelsFrom": ["threshold"],
-    "levelLooks": [{"price": 20, "title": "Threshold", "lineStyle": "solid"}],
-    "style": {
-        "colors": ["#4caf50", "#ef5350", "#1a237e"],
-        "lineWidths": [1.5, 1.5, 2],
-        "opacity": 1,
-    },
-}
+
+class Params(Inputs):
+    length = Int(14, min=1, label="Length")
+    threshold = Int(20, min=0, label="Threshold")
 
 
-def _int(inputs: dict, key: str, fallback: int) -> int:
-    try:
-        value = int(inputs.get(key, fallback))
-    except (TypeError, ValueError):
-        value = fallback
-    return value if value >= 1 else 1
-
-
-def calculate(bars, inputs):
-    length = _int(inputs, "length", 14)
-    n = len(bars)
-    if n == 0:
-        return {"diPlus": [], "diMinus": [], "adx": []}
-
-    highs = [float(b["high"]) for b in bars]
-    lows = [float(b["low"]) for b in bars]
-    closes = [float(b["close"]) for b in bars]
+@indicator("ADX and DI", short_name="ADX", overlay=False, lookback=(39, Params.length))
+def calculate(ctx: IndicatorContext[Params]) -> None:
+    length = ctx.inputs.length
+    n = len(ctx.bars)
+    highs = [bar.high for bar in ctx.bars]
+    lows = [bar.low for bar in ctx.bars]
+    closes = [bar.close for bar in ctx.bars]
 
     true_range: list[float | None] = [None] * n
     dm_plus: list[float | None] = [None] * n
     dm_minus: list[float | None] = [None] * n
 
-    true_range[0] = highs[0] - lows[0]
-    dm_plus[0] = 0.0
-    dm_minus[0] = 0.0
+    if n:
+        true_range[0] = highs[0] - lows[0]
+        dm_plus[0] = dm_minus[0] = 0.0
 
     for i in range(1, n):
         up = highs[i] - highs[i - 1]
@@ -102,4 +74,7 @@ def calculate(bars, inputs):
             dx.append(abs(dip - dim) / denom * 100.0)
 
     adx = sma(dx, length)
-    return {"diPlus": di_plus, "diMinus": di_minus, "adx": adx}
+    ctx.plot.line(di_plus, "DI+", key="diPlus", color="#4caf50", width=1.5)
+    ctx.plot.line(di_minus, "DI-", key="diMinus", color="#ef5350", width=1.5)
+    ctx.plot.line(adx, "ADX", key="adx", color="#1a237e", width=2)
+    ctx.plot.level(ctx.inputs.threshold, "Threshold")

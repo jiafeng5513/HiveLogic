@@ -7,58 +7,24 @@ Reference: docs/pine_scripts/indicators/WaveTrend.pine
 
 from __future__ import annotations
 
+from hivelogic import IndicatorContext, Inputs, Int, indicator
 from hivelogic.ta import ema, sma
 
-META = {
-    "id": "wavetrend",
-    "name": "WaveTrend",
-    "shortName": "WT",
-    "placement": "panel",
-    "lookback": 45,
-    "inputs": {
-        "channelLength": {"default": 10, "kind": "int", "min": 1, "label": "Channel Length"},
-        "averageLength": {"default": 21, "kind": "int", "min": 1, "label": "Average Length"},
-        "obLevel1": {"default": 60, "kind": "int", "label": "Over Bought Level 1"},
-        "obLevel2": {"default": 53, "kind": "int", "label": "Over Bought Level 2"},
-        "osLevel1": {"default": -60, "kind": "int", "label": "Over Sold Level 1"},
-        "osLevel2": {"default": -53, "kind": "int", "label": "Over Sold Level 2"},
-    },
-    "plots": [
-        {"key": "wt1", "title": "WT1", "color": 0, "kind": "line", "width": 1.5},
-        {"key": "wt2", "title": "WT2", "color": 1, "kind": "dots", "width": 2},
-        {"key": "hist", "title": "WT1-WT2", "color": 2, "kind": "area", "opacity": 0.2},
-    ],
-    "levels": [0],
-    "levelLooks": [{"price": 0, "title": "Zero", "lineStyle": "solid"}],
-    "levelsFrom": ["obLevel1", "obLevel2", "osLevel1", "osLevel2"],
-    "scale": {"zero": True},
-    "style": {
-        "colors": ["#4caf50", "#ef5350", "#2196f3"],
-        "lineWidths": [1.5, 2, 1],
-        "opacity": 1,
-    },
-}
+
+class Params(Inputs):
+    channelLength = Int(10, min=1, label="Channel Length")
+    averageLength = Int(21, min=1, label="Average Length")
+    obLevel1 = Int(60, label="Over Bought Level 1")
+    obLevel2 = Int(53, label="Over Bought Level 2")
+    osLevel1 = Int(-60, label="Over Sold Level 1")
+    osLevel2 = Int(-53, label="Over Sold Level 2")
 
 
-def _period(inputs: dict, key: str, fallback: int) -> int:
-    try:
-        value = int(inputs.get(key, fallback))
-    except (TypeError, ValueError):
-        value = fallback
-    return value if value >= 1 else 1
-
-
-def calculate(bars, inputs):
-    n1 = _period(inputs, "channelLength", 10)
-    n2 = _period(inputs, "averageLength", 21)
-
-    ap: list[float] = []
-    for bar in bars:
-        high = float(bar["high"])
-        low = float(bar["low"])
-        close = float(bar["close"])
-        ap.append((high + low + close) / 3.0)
-
+@indicator("WaveTrend", short_name="WT", overlay=False, lookback=(44, Params.channelLength, Params.averageLength))
+def calculate(ctx: IndicatorContext[Params]) -> None:
+    p = ctx.inputs
+    n1, n2 = p.channelLength, p.averageLength
+    ap = [(bar.high + bar.low + bar.close) / 3.0 for bar in ctx.bars]
     esa = ema(ap, n1)
     abs_dev: list[float | None] = []
     for i, price in enumerate(ap):
@@ -84,4 +50,9 @@ def calculate(bars, inputs):
         else:
             hist.append(a - b)
 
-    return {"wt1": wt1, "wt2": wt2, "hist": hist}
+    ctx.plot.line(wt1, "WT1", key="wt1", color="#4caf50", width=1.5)
+    ctx.plot.dots(wt2, "WT2", key="wt2", color="#ef5350", width=2)
+    ctx.plot.area(hist, "WT1-WT2", key="hist", color="#2196f3", opacity=0.2)
+    ctx.plot.level(0, "Zero")
+    for level in (p.obLevel1, p.obLevel2, p.osLevel1, p.osLevel2):
+        ctx.plot.level(level)

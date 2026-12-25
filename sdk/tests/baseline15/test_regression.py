@@ -94,3 +94,30 @@ def test_compare_resolved_colors():
     assert visual(result, bars) == expected
     result.palette[:] = ["#123456"] * len(result.palette)
     assert visual(result, bars) != expected
+
+
+def test_vegas_instances_and_dynamic_levels():
+    from hivelogic.runtime import run_calculate, run_read_meta
+    from .cases import MARKET, HOUR
+
+    bars = candles()
+
+    def render(name, **inputs):
+        result = run_calculate(request_id="typed", script_path=str(ROOT / "indicators" / f"{name}.py"),
+                               bars=bars, inputs=inputs, force_reload=False,
+                               context={**MARKET, "asOfMs": bars[-1]["time"] + HOUR})
+        assert not result.diagnostics
+        return result
+
+    first = render("vegas", ema_filter=5)
+    second = render("vegas", ema_filter=42)
+    assert first.series["ema_filter"] != second.series["ema_filter"]
+    assert first.series["ema_long_2"] == second.series["ema_long_2"]
+    assert first.series == render("vegas", ema_filter=5).series
+    assert first.meta["style"]["colors"] == ["#f0c14a", "#4fc3f7", "#ab47bc"]
+    path = str(ROOT / "indicators/vegas.py")
+    assert run_read_meta(script_path=path, inputs={"ema_mid_2": 900})["lookback"] == 901
+    adx = render("adx_di", threshold=37)
+    assert adx.meta["levels"] == [37]
+    assert adx.meta["levelLooks"][0]["price"] == 37
+    assert render("wavetrend", osLevel2=-48).meta["levels"] == [0, 60, 53, -60, -48]

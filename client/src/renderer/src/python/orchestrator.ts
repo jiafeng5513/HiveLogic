@@ -809,7 +809,10 @@ async function recalculateOnePythonIndicator(
     timeframe, inputsFingerprint(inputs), lookback, sourceEpoch])
   if (!data.length) return
   const asOfMs = Date.now()
-  const interval = timeframe === '15m' ? 900_000 : timeframe === '1h' ? 3_600_000 : 0
+  const intervals: Record<string, number> = {
+    '1m': 60_000, '5m': 300_000, '15m': 900_000, '1h': 3_600_000, '4h': 14_400_000, '1d': 86_400_000
+  }
+  const interval = intervals[timeframe] ?? 0
   const closeAt = data[data.length - 1].time + interval
   const pending = confirmedBars && interval > 0 && closeAt > asOfMs
   if (pending && closeAt - asOfMs <= interval) scheduleConfirmation(chart, closeAt)

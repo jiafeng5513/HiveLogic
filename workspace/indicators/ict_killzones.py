@@ -17,78 +17,41 @@ string inputs instead of a multiline text area.
 
 from __future__ import annotations
 
+from hivelogic import Bool, Choice, ColorInput, IndicatorContext, Inputs, Int, Text, indicator
 from hivelogic.ta.session import in_session, period_id
 
-META = {
-    "id": "ict_killzones",
-    "name": "ICT Killzones",
-    "shortName": "KZP",
-    "placement": "overlay",
-    "lookback": 400,
-    "inputs": {
-        "showBoxes": {"default": True, "kind": "bool", "label": "Show Boxes"},
-        "sessionLimit": {"default": 3, "kind": "int", "min": 1, "max": 10, "label": "Session Limit"},
-        "timezone": {
-            "default": "America/New_York",
-            "kind": "choice",
-            "label": "Timezone",
-            "options": [
-                {"value": "America/New_York", "label": "America/New_York"},
-                {"value": "GMT+8", "label": "GMT+8"},
-                {"value": "UTC", "label": "UTC"},
-            ],
-        },
-        "showPivots": {"default": True, "kind": "bool", "label": "Show Pivots"},
-        "showLabels": {"default": True, "kind": "bool", "label": "Pivot Labels"},
-        "showTable": {"default": True, "kind": "bool", "label": "Show Data Table"},
-        "showOpens": {"default": True, "kind": "bool", "label": "Show Opening Prices"},
-        "showTimestamps": {"default": True, "kind": "bool", "label": "Show Timestamps"},
-        "kz1Enabled": {"default": True, "kind": "bool", "label": "KZ1 Enabled"},
-        "kz1Name": {"default": "ASIA", "kind": "text", "label": "KZ1 Name"},
-        "kz1Session": {"default": "2000-0000", "kind": "text", "label": "KZ1 Session"},
-        "kz1Color": {"default": "#2196f340", "kind": "color", "label": "KZ1 Color"},
-        "kz2Enabled": {"default": True, "kind": "bool", "label": "KZ2 Enabled"},
-        "kz2Name": {"default": "LNDN", "kind": "text", "label": "KZ2 Name"},
-        "kz2Session": {"default": "0200-0500", "kind": "text", "label": "KZ2 Session"},
-        "kz2Color": {"default": "#ef535040", "kind": "color", "label": "KZ2 Color"},
-        "kz3Enabled": {"default": True, "kind": "bool", "label": "KZ3 Enabled"},
-        "kz3Name": {"default": "NYAM", "kind": "text", "label": "KZ3 Name"},
-        "kz3Session": {"default": "0930-1100", "kind": "text", "label": "KZ3 Session"},
-        "kz3Color": {"default": "#00897b40", "kind": "color", "label": "KZ3 Color"},
-        "kz4Enabled": {"default": True, "kind": "bool", "label": "KZ4 Enabled"},
-        "kz4Name": {"default": "NYPM", "kind": "text", "label": "KZ4 Name"},
-        "kz4Session": {"default": "1330-1600", "kind": "text", "label": "KZ4 Session"},
-        "kz4Color": {"default": "#ab47bc40", "kind": "color", "label": "KZ4 Color"},
-        "open1": {"default": "0930", "kind": "text", "label": "Open Time 1 (HHMM)"},
-        "open1Label": {"default": "NY Open", "kind": "text", "label": "Open Label 1"},
-        "open2": {"default": "1600", "kind": "text", "label": "Open Time 2 (HHMM)"},
-        "open2Label": {"default": "Close", "kind": "text", "label": "Open Label 2"},
-        "ts1": {"default": "0930", "kind": "text", "label": "Timestamp 1 (HHMM)"},
-        "ts2": {"default": "1600", "kind": "text", "label": "Timestamp 2 (HHMM)"},
-    },
-    "plots": [
-        {"key": "anchor", "title": "", "color": 0, "kind": "line", "width": 0, "opacity": 0},
-    ],
-    "style": {"colors": ["#787b86"], "lineWidths": [0], "opacity": 1},
-}
 
-
-def _int(inputs: dict, key: str, fallback: int) -> int:
-    try:
-        value = int(inputs.get(key, fallback))
-    except (TypeError, ValueError):
-        value = fallback
-    return max(1, value)
-
-
-def _str(inputs: dict, key: str, fallback: str) -> str:
-    value = inputs.get(key, fallback)
-    return str(value) if value is not None else fallback
-
-
-def _color(inputs: dict, key: str, fallback: str) -> str:
-    value = inputs.get(key, fallback)
-    return value if isinstance(value, str) and value else fallback
+class Params(Inputs):
+    showBoxes = Bool(True, label="Show Boxes")
+    sessionLimit = Int(3, min=1, max=10, label="Session Limit")
+    timezone = Choice("America/New_York", options=["America/New_York", "GMT+8", "UTC"], label="Timezone")
+    showPivots = Bool(True, label="Show Pivots")
+    showLabels = Bool(True, label="Pivot Labels")
+    showTable = Bool(True, label="Show Data Table")
+    showOpens = Bool(True, label="Show Opening Prices")
+    showTimestamps = Bool(True, label="Show Timestamps")
+    kz1Enabled = Bool(True, label="KZ1 Enabled")
+    kz1Name = Text("ASIA", label="KZ1 Name")
+    kz1Session = Text("2000-0000", label="KZ1 Session")
+    kz1Color = ColorInput("#2196f340", label="KZ1 Color")
+    kz2Enabled = Bool(True, label="KZ2 Enabled")
+    kz2Name = Text("LNDN", label="KZ2 Name")
+    kz2Session = Text("0200-0500", label="KZ2 Session")
+    kz2Color = ColorInput("#ef535040", label="KZ2 Color")
+    kz3Enabled = Bool(True, label="KZ3 Enabled")
+    kz3Name = Text("NYAM", label="KZ3 Name")
+    kz3Session = Text("0930-1100", label="KZ3 Session")
+    kz3Color = ColorInput("#00897b40", label="KZ3 Color")
+    kz4Enabled = Bool(True, label="KZ4 Enabled")
+    kz4Name = Text("NYPM", label="KZ4 Name")
+    kz4Session = Text("1330-1600", label="KZ4 Session")
+    kz4Color = ColorInput("#ab47bc40", label="KZ4 Color")
+    open1 = Text("0930", label="Open Time 1 (HHMM)")
+    open1Label = Text("NY Open", label="Open Label 1")
+    open2 = Text("1600", label="Open Time 2 (HHMM)")
+    open2Label = Text("Close", label="Open Label 2")
+    ts1 = Text("0930", label="Timestamp 1 (HHMM)")
+    ts2 = Text("1600", label="Timestamp 2 (HHMM)")
 
 
 def _border(fill: str) -> str:
@@ -102,43 +65,39 @@ def _hhmm_ok(token: str) -> bool:
     return len(digits) == 4
 
 
-def calculate(bars, inputs, context=None):
+@indicator("ICT Killzones", short_name="KZP",
+           lookback=399)
+def calculate(ctx: IndicatorContext[Params]) -> None:
+    bars, p = ctx.bars, ctx.inputs
     n = len(bars)
-    empty_series = {"anchor": [None] * n}
-    if n == 0:
-        return {"series": empty_series, "drawings": []}
+    if not n:
+        return
+    chart_tz = ctx.market.timezone
+    session_tz = p.timezone
+    show_boxes = p.showBoxes
+    show_pivots = p.showPivots
+    show_labels = p.showLabels
+    show_table = p.showTable
+    show_opens = p.showOpens
+    show_ts = p.showTimestamps
+    limit = p.sessionLimit
 
-    ctx = context or {}
-    chart_tz = str(ctx.get("timezone") or "UTC")
-    session_tz = _str(inputs, "timezone", "America/New_York")
-    show_boxes = bool(inputs.get("showBoxes", True))
-    show_pivots = bool(inputs.get("showPivots", True))
-    show_labels = bool(inputs.get("showLabels", True))
-    show_table = bool(inputs.get("showTable", True))
-    show_opens = bool(inputs.get("showOpens", True))
-    show_ts = bool(inputs.get("showTimestamps", True))
-    limit = _int(inputs, "sessionLimit", 3)
-
-    times = [int(b["time"]) for b in bars]
-    highs = [float(b["high"]) for b in bars]
-    lows = [float(b["low"]) for b in bars]
-    opens = [float(b["open"]) for b in bars]
-    closes = [float(b["close"]) for b in bars]
+    times = [b.time for b in bars]
+    highs = [b.high for b in bars]
+    lows = [b.low for b in bars]
+    opens = [b.open for b in bars]
+    closes = [b.close for b in bars]
     day_ids = period_id(times, "D", chart_tz)
 
-    zones = []
-    for idx in (1, 2, 3, 4):
-        if not bool(inputs.get(f"kz{idx}Enabled", True)):
-            continue
-        zones.append(
-            {
-                "name": _str(inputs, f"kz{idx}Name", f"KZ{idx}"),
-                "session": _str(inputs, f"kz{idx}Session", "0930-1100"),
-                "color": _color(inputs, f"kz{idx}Color", "#2196f340"),
-            }
-        )
-
-    drawings: list[dict] = []
+    zones = [
+        {"name": label, "session": session, "color": color}
+        for enabled, label, session, color in (
+            (p.kz1Enabled, p.kz1Name, p.kz1Session, p.kz1Color),
+            (p.kz2Enabled, p.kz2Name, p.kz2Session, p.kz2Color),
+            (p.kz3Enabled, p.kz3Name, p.kz3Session, p.kz3Color),
+            (p.kz4Enabled, p.kz4Name, p.kz4Session, p.kz4Color),
+        ) if enabled
+    ]
     table_rows: list[dict] = []
 
     for zone in zones:
@@ -197,64 +156,15 @@ def calculate(bars, inputs, context=None):
             if any(lows[j] <= s["lo"] for j in after):
                 hits_lo += 1
 
+            border = _border(zone["color"])
             if show_boxes:
-                drawings.append(
-                    {
-                        "kind": "box",
-                        "from": {"time": s["start_t"], "value": s["hi"]},
-                        "to": {"time": s["end_t"], "value": s["lo"]},
-                        "color": _border(zone["color"]),
-                        "fill": zone["color"],
-                        "width": 1,
-                        "extend": "none",
-                    }
-                )
+                ctx.draw.box(s["start_t"], s["hi"], s["end_t"], s["lo"], color=border, fill=zone["color"])
             if show_pivots:
-                drawings.append(
-                    {
-                        "kind": "line",
-                        "from": {"time": s["hi_t"], "value": s["hi"]},
-                        "to": {"time": times[n - 1], "value": s["hi"]},
-                        "color": _border(zone["color"]),
-                        "width": 1,
-                        "lineStyle": "solid",
-                        "extend": "right",
-                    }
-                )
-                drawings.append(
-                    {
-                        "kind": "line",
-                        "from": {"time": s["lo_t"], "value": s["lo"]},
-                        "to": {"time": times[n - 1], "value": s["lo"]},
-                        "color": _border(zone["color"]),
-                        "width": 1,
-                        "lineStyle": "solid",
-                        "extend": "right",
-                    }
-                )
+                ctx.draw.line(s["hi_t"], s["hi"], times[-1], s["hi"], color=border, extend="right")
+                ctx.draw.line(s["lo_t"], s["lo"], times[-1], s["lo"], color=border, extend="right")
             if show_labels:
-                drawings.append(
-                    {
-                        "kind": "label",
-                        "at": {"time": s["hi_t"], "value": s["hi"]},
-                        "text": f"{zone['name']} High",
-                        "position": "above",
-                        "style": "text",
-                        "textColor": _border(zone["color"]),
-                        "size": 10,
-                    }
-                )
-                drawings.append(
-                    {
-                        "kind": "label",
-                        "at": {"time": s["lo_t"], "value": s["lo"]},
-                        "text": f"{zone['name']} Low",
-                        "position": "below",
-                        "style": "text",
-                        "textColor": _border(zone["color"]),
-                        "size": 10,
-                    }
-                )
+                ctx.draw.label(s["hi_t"], s["hi"], f"{zone['name']} High", color=border)
+                ctx.draw.label(s["lo_t"], s["lo"], f"{zone['name']} Low", color=border, position="below")
 
         if kept:
             last = kept[-1]
@@ -273,7 +183,6 @@ def calculate(bars, inputs, context=None):
     def first_hits(hhmm: str) -> list[int]:
         if not _hhmm_ok(hhmm):
             return []
-        sess = f"{hhmm}-{hhmm}"  # degenerate; use exact minute via in_session span 1 min
         # Build one-minute window HHMM-(HHMM+1)
         digits = "".join(ch for ch in hhmm if ch.isdigit())
         if len(digits) == 3:
@@ -298,82 +207,21 @@ def calculate(bars, inputs, context=None):
         return hits[-limit:]
 
     if show_opens:
-        for key, label_key, color in (
-            ("open1", "open1Label", "#2196f3"),
-            ("open2", "open2Label", "#ff9800"),
-        ):
-            hhmm = _str(inputs, key, "")
-            label = _str(inputs, label_key, hhmm)
+        for hhmm, label, color in ((p.open1, p.open1Label, "#2196f3"), (p.open2, p.open2Label, "#ff9800")):
             for i in first_hits(hhmm):
-                drawings.append(
-                    {
-                        "kind": "line",
-                        "from": {"time": times[i], "value": opens[i]},
-                        "to": {"time": times[n - 1], "value": opens[i]},
-                        "color": color,
-                        "width": 1,
-                        "lineStyle": "dashed",
-                        "extend": "right",
-                    }
-                )
-                drawings.append(
-                    {
-                        "kind": "label",
-                        "at": {"time": times[i], "value": opens[i]},
-                        "text": label,
-                        "position": "left",
-                        "style": "text",
-                        "textColor": color,
-                        "size": 10,
-                    }
-                )
+                ctx.draw.line(times[i], opens[i], times[-1], opens[i], color=color, style="dashed", extend="right")
+                ctx.draw.label(times[i], opens[i], label, color=color, position="left")
 
     if show_ts:
-        span = abs(closes[n - 1]) * 0.002 or 1.0
-        for key, color in (("ts1", "#4caf50"), ("ts2", "#ef5350")):
-            hhmm = _str(inputs, key, "")
+        span = abs(closes[-1]) * 0.002 or 1.0
+        for hhmm, color in ((p.ts1, "#4caf50"), (p.ts2, "#ef5350")):
             for i in first_hits(hhmm):
-                drawings.append(
-                    {
-                        "kind": "line",
-                        "from": {"time": times[i], "value": closes[i] - span},
-                        "to": {"time": times[i], "value": closes[i] + span},
-                        "color": color,
-                        "width": 1,
-                        "lineStyle": "dotted",
-                        "extend": "both",
-                    }
-                )
+                ctx.draw.line(times[i], closes[i] - span, times[i], closes[i] + span,
+                              color=color, style="dotted", extend="both")
 
     if show_table and table_rows:
-        cells = [
-            {"column": 0, "row": 0, "text": "KZ", "textColor": "#ffffff", "color": "#424242"},
-            {"column": 1, "row": 0, "text": "Range", "textColor": "#ffffff", "color": "#424242"},
-            {"column": 2, "row": 0, "text": "Hi hit", "textColor": "#ffffff", "color": "#424242"},
-            {"column": 3, "row": 0, "text": "Lo hit", "textColor": "#ffffff", "color": "#424242"},
-        ]
-        for r, row in enumerate(table_rows, start=1):
-            cells.extend(
-                [
-                    {"column": 0, "row": r, "text": row["name"], "textColor": "#e0e0e0"},
-                    {"column": 1, "row": r, "text": row["range"], "textColor": "#e0e0e0"},
-                    {"column": 2, "row": r, "text": row["hi_rate"], "textColor": "#e0e0e0"},
-                    {"column": 3, "row": r, "text": row["lo_rate"], "textColor": "#e0e0e0"},
-                ]
-            )
-        drawings.append(
-            {
-                "kind": "table",
-                "position": "top-right",
-                "columns": 4,
-                "rows": len(table_rows) + 1,
-                "cells": cells,
-                "background": "#1e1e1ecc",
-                "frameColor": "#616161",
-                "borderColor": "#424242",
-            }
-        )
+        ctx.draw.table(["KZ", "Range", "Hi hit", "Lo hit"],
+                       [[r["name"], r["range"], r["hi_rate"], r["lo_rate"]] for r in table_rows])
 
-    # Invisible anchor so series shape validation / empty-output checks stay quiet.
-    anchor = [closes[i] if i == n - 1 else None for i in range(n)]
-    return {"series": {"anchor": anchor}, "drawings": drawings}
+    anchor = [None] * (n - 1) + [closes[-1]]
+    ctx.plot.line(anchor, "", key="anchor", width=0, opacity=0, color="#787b86")

@@ -10,77 +10,31 @@ common LazyBear formula (`mult` for BB, `multKC` for KC).
 
 from __future__ import annotations
 
+from hivelogic import Bool, Float, IndicatorContext, Inputs, Int, Position, Shape, indicator
 from hivelogic.ta import highest, linreg, lowest, sma, stdev, true_range
 
-META = {
-    "id": "squeeze_momentum",
-    "name": "Squeeze Momentum",
-    "shortName": "SQZ",
-    "placement": "panel",
-    "lookback": 40,
-    "inputs": {
-        "bbLength": {"default": 20, "kind": "int", "min": 1, "label": "BB Length"},
-        "bbMult": {"default": 2.0, "kind": "float", "min": 0.1, "step": 0.1, "label": "BB MultFactor"},
-        "kcLength": {"default": 20, "kind": "int", "min": 1, "label": "KC Length"},
-        "kcMult": {"default": 1.5, "kind": "float", "min": 0.1, "step": 0.1, "label": "KC MultFactor"},
-        "useTrueRange": {"default": True, "kind": "bool", "label": "Use TrueRange (KC)"},
-    },
-    "plots": [
-        {
-            "key": "val",
-            "title": "Momentum",
-            "color": 0,
-            "kind": "histogram",
-            "paletteBy": "val_color",
-            "width": 4,
-        },
-        {
-            "key": "zero",
-            "title": "Squeeze",
-            "color": 4,
-            "kind": "markers",
-            "shape": "cross",
-            "position": "value",
-            "paletteBy": "sqz_color",
-            "width": 2,
-        },
-    ],
-    "levels": [0],
-    "scale": {"zero": True},
-    "style": {
-        # 0 lime, 1 green, 2 red, 3 maroon, 4 blue, 5 black, 6 gray
-        "colors": ["#00e676", "#00897b", "#ef5350", "#8b0000", "#2196f3", "#000000", "#787b86"],
-        "lineWidths": [4, 2],
-        "opacity": 1,
-    },
-}
+
+class Params(Inputs):
+    bbLength = Int(20, min=1, label="BB Length")
+    bbMult = Float(2.0, min=0.1, label="BB MultFactor")
+    kcLength = Int(20, min=1, label="KC Length")
+    kcMult = Float(1.5, min=0.1, label="KC MultFactor")
+    useTrueRange = Bool(True, label="Use TrueRange (KC)")
 
 
-def _int(inputs: dict, key: str, fallback: int) -> int:
-    try:
-        value = int(inputs.get(key, fallback))
-    except (TypeError, ValueError):
-        value = fallback
-    return value if value >= 1 else 1
+@indicator("Squeeze Momentum", short_name="SQZ", overlay=False,
+           lookback=(39, Params.bbLength, Params.kcLength))
+def calculate(ctx: IndicatorContext[Params]) -> None:
+    bars, p = ctx.bars, ctx.inputs
+    length = p.bbLength
+    mult = p.bbMult
+    length_kc = p.kcLength
+    mult_kc = p.kcMult
+    use_tr = p.useTrueRange
 
-
-def _float(inputs: dict, key: str, fallback: float) -> float:
-    try:
-        return float(inputs.get(key, fallback))
-    except (TypeError, ValueError):
-        return fallback
-
-
-def calculate(bars, inputs):
-    length = _int(inputs, "bbLength", 20)
-    mult = _float(inputs, "bbMult", 2.0)
-    length_kc = _int(inputs, "kcLength", 20)
-    mult_kc = _float(inputs, "kcMult", 1.5)
-    use_tr = bool(inputs.get("useTrueRange", True))
-
-    closes = [float(b["close"]) for b in bars]
-    highs = [float(b["high"]) for b in bars]
-    lows = [float(b["low"]) for b in bars]
+    closes = [b.close for b in bars]
+    highs = [b.high for b in bars]
+    lows = [b.low for b in bars]
     n = len(bars)
 
     basis = sma(closes, length)
@@ -110,57 +64,51 @@ def calculate(bars, inputs):
     mid_sma = sma(closes, length_kc)
     # source - avg(avg(highest, lowest), sma(close))
     src: list[float | None] = []
-    for i in range(n):
-        if hi[i] is None or lo[i] is None or mid_sma[i] is None:
+    for i, (high, low, avg) in enumerate(zip(hi, lo, mid_sma)):
+        if high is None or low is None or avg is None:
             src.append(None)
             continue
-        mid_hl = (hi[i] + lo[i]) / 2.0
-        mid = (mid_hl + mid_sma[i]) / 2.0
+        mid_hl = (high + low) / 2.0
+        mid = (mid_hl + avg) / 2.0
         src.append(closes[i] - mid)
 
     val = linreg(src, length_kc, 0)
 
-    val_color: list[float | None] = []
-    sqz_color: list[float | None] = []
+    val_color: list[str | None] = []
+    sqz_color: list[str | None] = []
     zero: list[float | None] = []
     prev = None
-    for i in range(n):
-        v = val[i]
-        if v is None or upper_bb[i] is None or lower_bb[i] is None or upper_kc[i] is None or lower_kc[i] is None:
+    for v, bb_top, bb_bottom, kc_top, kc_bottom in zip(val, upper_bb, lower_bb, upper_kc, lower_kc):
+        if v is None or bb_top is None or bb_bottom is None or kc_top is None or kc_bottom is None:
             val_color.append(None)
             sqz_color.append(None)
             zero.append(None)
             prev = v
             continue
 
-        sqz_on = lower_bb[i] > lower_kc[i] and upper_bb[i] < upper_kc[i]
-        sqz_off = lower_bb[i] < lower_kc[i] and upper_bb[i] > upper_kc[i]
+        sqz_on = bb_bottom > kc_bottom and bb_top < kc_top
+        sqz_off = bb_bottom < kc_bottom and bb_top > kc_top
         no_sqz = (not sqz_on) and (not sqz_off)
 
         if v > 0:
             # lime if rising else green
-            color = 0 if prev is None or v > prev else 1
+            color = "#00e676" if prev is None or v > prev else "#00897b"
         else:
             # red if falling else maroon
-            color = 2 if prev is None or v < prev else 3
-        val_color.append(float(color))
+            color = "#ef5350" if prev is None or v < prev else "#8b0000"
+        val_color.append(color)
 
         # blue / black / gray
         if no_sqz:
-            sqz_color.append(4.0)
+            sqz_color.append("#2196f3")
         elif sqz_on:
-            sqz_color.append(5.0)
+            sqz_color.append("#000000")
         else:
-            sqz_color.append(6.0)
+            sqz_color.append("#787b86")
         zero.append(0.0)
         prev = v
 
-    return {
-        "series": {
-            "val": val,
-            "val_color": val_color,
-            "zero": zero,
-            "sqz_color": sqz_color,
-        },
-        "palette": ["#00e676", "#00897b", "#ef5350", "#8b0000", "#2196f3", "#000000", "#787b86"],
-    }
+    ctx.plot.histogram(val, "Momentum", key="val", color=val_color, fallback="#00e676", width=4)
+    ctx.plot.marker([v is not None for v in zero], "Squeeze", key="zero", shape=Shape.CROSS,
+                    position=Position.VALUE, at=0.0, color=sqz_color, fallback="#2196f3", width=2)
+    ctx.plot.level(0)
