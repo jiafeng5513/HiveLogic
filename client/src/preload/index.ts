@@ -43,8 +43,8 @@ const api = {
     ipcRenderer.invoke(IPC.writeTextFile, filePath, content),
   listIndicators: (workspacePath: string): Promise<IndicatorFile[]> =>
     ipcRenderer.invoke(IPC.listIndicators, workspacePath),
-  createStrategy: (workspace: string, filename: string, source: string): Promise<StrategyFile> =>
-    ipcRenderer.invoke(IPC.createStrategy, workspace, filename, source),
+  createScript: (workspace: string, folder: 'indicators' | 'strategies', filename: string, source: string): Promise<StrategyFile> =>
+    ipcRenderer.invoke(IPC.createScript, workspace, folder, filename, source),
   listStrategies: (workspacePath: string): Promise<StrategyFile[]> =>
     ipcRenderer.invoke(IPC.listStrategies, workspacePath),
   listWorkspaceTree: (workspacePath: string): Promise<WorkspaceTreeNode[]> =>

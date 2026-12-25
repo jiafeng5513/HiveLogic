@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from hivelogic.meta import validate_meta
-from hivelogic.runtime import run_calculate
+from hivelogic.runtime import run_calculate, run_read_meta
 
 
 def test_illegal_plot_kind():
@@ -84,68 +84,43 @@ def _write_script(tmp_path, body: str) -> str:
     return str(path)
 
 
-def test_legacy_return_unchanged(tmp_path):
-    script = _write_script(
-        tmp_path,
-        """
-META = {"id": "legacy", "plots": [{"key": "sma"}]}
+def test_legacy_migration_before_import(tmp_path):
+    for entry in (
+        "def calculate(bars, inputs): pass",
+        "META = {}",
+        "META = {}\n@indicator('Mixed')\ndef calculate(ctx: IndicatorContext): pass",
+    ):
+        source = "raise RuntimeError('must not run')\n" + entry
+        script = _write_script(tmp_path, source)
+        info = run_read_meta(script_path=script)
+        result = run_calculate(request_id="1", script_path=script, bars=[])
+        assert "indicators/demo.py" in info["diagnostics"]["message"]
+        assert result.diagnostics and "indicators/demo.py" in result.diagnostics.message
+        assert (tmp_path / "ind.py").read_text() == source
 
-def calculate(bars, inputs):
-    return {"sma": [float(i) for i in range(len(bars))]}
-""",
-    )
-    bars = [{"time": i, "open": 1, "high": 1, "low": 1, "close": 1, "volume": 0} for i in range(3)]
-    result = run_calculate(request_id="1", script_path=script, bars=bars, force_reload=True)
+
+def _calculate(tmp_path, statement):
+    script = _write_script(tmp_path, """
+from hivelogic import IndicatorContext, indicator
+@indicator("Test")
+def calculate(ctx: IndicatorContext) -> None:
+    """ + statement)
+    bars = [dict(time=i*3600000, open=1, high=1, low=1, close=1, volume=0) for i in range(4)]
+    return run_calculate(request_id="2", script_path=script, bars=bars,
+                         context=dict(exchange="okx", product="spot", symbol="BTC-USDT",
+                                      timeframe="1h", asOfMs=14400000))
+
+
+def test_envelope_palette(tmp_path):
+    result = _calculate(tmp_path, 'ctx.plot.histogram(ctx.bars.close, "Hist", key="hist", '
+                                  'color=["#26a69a", "#ef5350"] * 2)')
     assert result.diagnostics is None
-    assert result.series["sma"] == [0.0, 1.0, 2.0]
-    assert result.palette is None
-    assert result.drawings is None
-
-
-def test_envelope_unpacks_palette(tmp_path):
-    script = _write_script(
-        tmp_path,
-        """
-META = {
-    "id": "env",
-    "plots": [{"key": "hist", "kind": "histogram", "paletteBy": "hist_color"}],
-}
-
-def calculate(bars, inputs):
-    n = len(bars)
-    return {
-        "series": {
-            "hist": [1.0] * n,
-            "hist_color": [0] * n,
-        },
-        "palette": ["#26a69a", "#ef5350"],
-        "drawings": [],
-    }
-""",
-    )
-    bars = [{"time": i, "open": 1, "high": 1, "low": 1, "close": 1, "volume": 0} for i in range(4)]
-    result = run_calculate(request_id="2", script_path=script, bars=bars, force_reload=True)
-    assert result.diagnostics is None
-    assert result.series["hist"] == [1.0, 1.0, 1.0, 1.0]
-    assert result.series["hist_color"] == [0, 0, 0, 0]
-    assert result.palette == ["#26a69a", "#ef5350"]
-    assert result.drawings == []
     payload = result.to_dict()
+    assert payload["series"]["hist"] == [1.0] * 4
+    assert payload["series"][payload["meta"]["plots"][0]["paletteBy"]] == [0, 1, 0, 1]
     assert payload["palette"] == ["#26a69a", "#ef5350"]
-    assert payload["drawings"] == []
 
 
-def test_envelope_rejects_non_dict_series(tmp_path):
-    script = _write_script(
-        tmp_path,
-        """
-META = {"id": "bad", "plots": [{"key": "a"}]}
-
-def calculate(bars, inputs):
-    return {"series": [1, 2, 3], "palette": []}
-""",
-    )
-    bars = [{"time": 0, "open": 1, "high": 1, "low": 1, "close": 1, "volume": 0}]
-    result = run_calculate(request_id="3", script_path=script, bars=bars, force_reload=True)
+def test_reject_return_dict(tmp_path):
+    result = _calculate(tmp_path, 'return {"series": [1, 2, 3]}')
     assert result.diagnostics is not None
-    assert "series" in result.diagnostics.message

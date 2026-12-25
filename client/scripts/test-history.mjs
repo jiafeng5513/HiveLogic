@@ -105,7 +105,7 @@ try {
   // Force enough trades for multiple pages and an incomplete last page.
   mkdirSync(join(dir, 'strategies'))
   const script = join(dir, 'strategies', 'alternate.py')
-  writeFileSync(script, 'def on_bar(ctx):\n    return (ctx.exit_long if ctx.position.active else ctx.enter_long)(reason="test")\n')
+  writeFileSync(script, 'from hivelogic import StrategyContext, strategy\n@strategy("Plain")\ndef on_bar(ctx: StrategyContext):\n    return (ctx.trade.exit_long if ctx.position.active else ctx.trade.enter_long)(reason="test")\n')
   const body = { ...request, sizing: { percent: 0.5 }, workspace: dir, strategy: 'alternate.py', inputs: {}, warmup: 0,
     history: { start: 3 * step, end: 206 * step } }
   const short = await prepareHistory(path, body, offline)
@@ -136,7 +136,7 @@ try {
   }
   jobs.release('many')
   await assert.rejects(jobs.page('many', 'fills', 0), /已释放/)
-  writeFileSync(script, 'import time\ndef on_bar(ctx): time.sleep(10)\n')
+  writeFileSync(script, 'import time\nfrom hivelogic import StrategyContext, strategy\n@strategy("Plain")\ndef on_bar(ctx: StrategyContext): time.sleep(10)\n')
   const slow = new StudyJobs(e => { if (e.id === 'cancel') slow.release(e.id) }, 2000)
   await assert.rejects(slow.run('cancel', body, async () => short), /已取消/)
   await assert.rejects(slow.run('timeout', body, async () => short), /超时/)

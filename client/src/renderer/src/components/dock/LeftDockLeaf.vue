@@ -2,7 +2,7 @@
 import { requestStudy } from '../../stores/study'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import StudyConfigDock from '../StudyConfigDock.vue'
-import StrategyWizard from '../StrategyWizard.vue'
+import ScriptWizard from '../ScriptWizard.vue'
 import ParamsPanel from '../ParamsPanel.vue'
 import {
   LEFT_DOCK_ADDABLE,
@@ -140,7 +140,7 @@ function onToggleIndicator(path: string, ev: Event): void {
   }
 }
 
-const creatingStrategy = ref(false)
+const creatingScript = ref(false)
 function startStudy(strategy: string) {
   requestStudy(strategy)
   leftDockStore.openBuiltin('backtest')
@@ -301,6 +301,11 @@ onBeforeUnmount(() => {
       <div v-if="dropPos" class="drop-overlay" :class="`pos-${dropPos}`" />
 
       <ul v-if="activeTab?.kind === 'indicators'" class="list panel-list">
+        <li class="list-item">
+          <button class="study-btn new-script" :disabled="!workspaceStore.state.current"
+            @click="creatingScript = true">＋ 新建指标</button>
+          <ScriptWizard folder="indicators" v-if="creatingScript" @close="creatingScript = false" />
+        </li>
         <li v-if="!workspaceStore.state.indicators.length" class="muted empty">暂无指标文件</li>
         <li
           v-for="file in workspaceStore.state.indicators"
@@ -331,9 +336,9 @@ onBeforeUnmount(() => {
 
       <ul v-else-if="activeTab?.kind === 'strategies'" class="list panel-list">
         <li class="list-item">
-          <button class="study-btn new-strategy" :disabled="!workspaceStore.state.current"
-            @click="creatingStrategy = true">＋ 新建策略</button>
-          <StrategyWizard v-if="creatingStrategy" @close="creatingStrategy = false" />
+          <button class="study-btn new-script" :disabled="!workspaceStore.state.current"
+            @click="creatingScript = true">＋ 新建策略</button>
+          <ScriptWizard folder="strategies" v-if="creatingScript" @close="creatingScript = false" />
         </li>
         <li v-if="!workspaceStore.state.strategies.length" class="muted empty">
           暂无策略文件（strategies/）
@@ -396,7 +401,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .study-btn { margin-left: auto; color: var(--accent); background: var(--bg-active); padding: 2px 5px; border-radius: 4px; cursor: pointer; border: 0; white-space: nowrap; }
-.new-strategy { margin-left: 0; padding: 4px 8px }
+.new-script { margin-left: 0; padding: 4px 8px }
 .dock-leaf {
   height: 100%;
   min-height: 0;

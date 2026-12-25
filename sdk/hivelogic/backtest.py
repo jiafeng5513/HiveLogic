@@ -344,7 +344,6 @@ def run(
 ) -> Replay:
     """Run a module or stateless object defining on_bar(ctx). Rates are fractions."""
     from .protocol import validate_strategy_module
-    from .runtime import merge_inputs
 
     issues = validate_strategy_module(strategy)
     if issues:
@@ -354,12 +353,15 @@ def run(
     interval = _INTERVAL_MS[bars.timeframe]
     if any(bars[i].time != bars[i - 1].time + interval for i in range(1, len(bars))):
         raise ValueError("replay requires ascending continuous bars")
-    values = merge_inputs(getattr(strategy, "META", None) or {}, inputs)
+    values = dict(inputs or {})
     if any(type(x) not in (bool, int, float, str, type(None)) for x in values.values()):
         raise TypeError("S0.2 accepts only scalar inputs")
     if getattr(strategy.on_bar, "__hivelogic_strategy__", False):
         from .strategy_runtime import StrategyLines, StrategyRunner
-        strategy = StrategyRunner(strategy.on_bar, bars, values, lines or StrategyLines(False), timezone)
+        on_bar = StrategyRunner(strategy.on_bar, bars, values, lines or StrategyLines(False), timezone).on_bar
+    else:
+        # Direct engine callbacks receive the internal replay context.
+        on_bar = cast(Callable[[Context], Intent | None], strategy.on_bar)
     params = MappingProxyType(values)
     start, rate, slip = (Decimal(str(x)) for x in (initial_cash, fee_rate, slippage))
     if (
@@ -397,7 +399,7 @@ def run(
             ctx = Context(
                 bars[: i + 1], params, pos, account, last_fill, {} if cache else None
             )
-            intent = strategy.on_bar(ctx)
+            intent = on_bar(ctx)
             status: Status
             if intent is None:
                 status = "idle"

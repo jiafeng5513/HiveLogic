@@ -1,6 +1,6 @@
 {
   "name": "hivelogic-client",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "HiveLogic trading desktop client (TradeCanvas)",
   "main": "./out/main/index.js",
   "author": "HiveLogic",

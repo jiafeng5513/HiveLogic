@@ -15,7 +15,7 @@ pip install -e ".[dev]"
 
 ## 15.1 声明预览
 
-[计划 15 的两个示例](../docs/implementation/15-Python%20SDK%20声明体系与开发体验重构.md#2-用户写下的代码)可在外部编辑器中检查类型。选择上面的虚拟环境，将仓库的 workspace 加入 Python 分析路径以解析 library。工作区全部 12 个示例指标已使用新入口。下方 META 仅供旧脚本过渡参考。两个突破策略已接入新回测入口。
+[计划 15 的两个示例](../docs/implementation/15-Python%20SDK%20声明体系与开发体验重构.md#2-用户写下的代码)可在外部编辑器中检查类型。选择上面的虚拟环境，将仓库的 workspace 加入 Python 分析路径以解析 library。工作区全部 12 个示例指标已使用新入口。两个突破策略已接入新回测入口。
 
 - 从 hivelogic 直接导入声明，使用同文件、按顺序定义的 Inputs 子类。无参数时用 `IndicatorContext[Inputs]` 或 `StrategyContext[Inputs]`，无需另建 Params。
 - 用 Int、Float、Bool、Text、Choice 和 ColorInput 声明字段。例如 `mode = Choice("EMA", options=["EMA", "SMA"])`、`tint = ColorInput(Color.YELLOW)`。颜色接受六位或八位十六进制值。Group 支持一级分组，脚本用 `ctx.inputs.boll.period` 读取，面板用 `"boll.period"` 传值。
@@ -81,40 +81,32 @@ print(desc.name, list(desc.fields), params.as_dict(), warmup)
 | SR Channels | 117.72 | 536924 |
 | ICT Killzones | 50.25 | 65123 |
 
-## 用户脚本
+## 15.5 新建与迁移
+
+客户端 0.2.0 要求 SDK 0.3.0 或更新版本。升级后在所选虚拟环境中执行 `python -m hivelogic.doctor`，确认 sdkVersion。已有工作区的文件不会自动改写。
+
+从「指标 → 新建指标」选择简单均线或收盘突破。勾选「参数声明」可在参数面板调整回看根数。确认预览后选择「创建并打开」，在编辑器保存，再打开指标列表中的开关。下面是一个可直接运行的例子。
 
 ```python
-from hivelogic.ta import ema, sma
+from hivelogic import Color, IndicatorContext, Inputs, Int, indicator
+from hivelogic.ta import sma
 
-META = {
-    "id": "demo_sma",
-    "name": "Demo SMA",
-    "placement": "overlay",
-    "lookback": 20,
-    "inputs": {"length": {"default": 20, "kind": "int", "min": 1}},
-    "plots": [{"key": "sma", "title": "SMA"}],
-}
 
-def calculate(bars, inputs):
-    closes = [float(b["close"]) for b in bars]
-    return {"sma": sma(closes, int(inputs.get("length", 20)))}
+class Params(Inputs):
+    period = Int(20, min=1, label="回看根数")
+
+
+@indicator("我的均线", lookback=Params.period)
+def calculate(ctx: IndicatorContext[Params]) -> None:
+    average = sma(list(ctx.bars.close), ctx.inputs.period)
+    ctx.plot.line(average, "SMA", color=Color.BLUE)
 ```
 
-返回值两种都合法：旧式 `{plotKey: [...]}`，或信封：
+旧版 META 和无装饰器入口已停用。建议另建文件，对照[均线](../workspace/indicators/demo.py)或[突破策略](../workspace/strategies/breakout.py)迁移计算逻辑，再核对原始信号和参数。
 
-```python
-return {
-    "series": {"hist": [...], "hist_color": [...]},  # 均与 bars 等长；辅助序列可不进 plots
-    "palette": ["#26a69a", "#ef5350"],               # 可选；paletteBy 下标
-    "drawings": [],                                  # 可选；line/box/label/table（点用 time+value）
-}
-```
-
-`drawings` 由桥按精确 `time` 映射到 bar 下标；对不上的对象丢弃，不就近取整。`table` 不依赖 bar time，按 `position` 锚在窗格角。
-
-`calculate(bars, inputs)` 仍是两参；若函数再接受第三个 `context`，runtime 传入 `{symbol, timeframe, timezone}`（交易所时区未知则为 `UTC`）。
-
-`META.plots[]` 可选字段与 TradeCanvas 对齐：`kind`（默认 `line`）/ `shape` / `position` / `paletteBy` / `colorBy` / `width` / `opacity` / `lineStyle`。副图可设 `levels`、`levelsFrom`、`scale.zero`。输入 `kind` 接受 META 别名（`float`/`bool`/`string`/`enum`）与图表名（`number`/`boolean`/`text`/`choice`/`color`）。
+- 保留原来的指标 id、参数名和类型，便于恢复实例。参数写在 Inputs 子类，标题、历史需求和主副图位置写在装饰器。无参数时省略 Params 和泛型。
+- 指标通过 ctx.plot 或 ctx.draw 输出，不再返回序列字典。策略在 on_bar 返回交易意图或 None。
+- 旧指标配置含无法解析的字段时，查看日志中的参数诊断。回测面板列出未沿用的旧策略字段。重命名或分组后请核对默认值并重新设置。
 
 基础件：`sma` · `ema` · `rma`（`seed="sma"|"zero"`）· `stdev` · `highest` · `lowest` · `true_range` · `change` · `atr` · `linreg` · `cross` / `crossover` / `crossunder` · `pivothigh` / `pivotlow` · `hl2` / `hlc3` / `ohlc4`。
 
@@ -199,32 +191,32 @@ assert result.final_equity == Decimal("1098.90")
 
 第 5 根收盘请求买入，第 6 根以 100 买入 10 单位，扣费 1。同根收盘再触发时记录 already_long。第 7 根收盘请求卖出，第 8 根按 110 卖出，扣费 1.1。第 20 根新意图记为 no_next_open。每个 step 的 fill 来自上一根决策，intent 来自本根收盘。time 是开盘标签，available_time 是本根收盘时间，两者均为 UTC 毫秒。
 
-- 策略提供同步 on_bar(ctx)，返回 ctx.enter_long、ctx.exit_long 创建的意图或 None。传入无状态模块或为每次运行新建的策略实例。账户金额与数量使用 Decimal，行情价格为 float。手续费与滑点按比例传入，买入加滑点，卖出减滑点。全仓现货允许小数数量，未模拟交易所精度、部分成交或盘口。末端持仓按收盘估值，不强平。
-- warmup 根仅作为历史供计算，不触发回调。ctx.compute(fn, ...) 等价于 fn(ctx.bars, ...)，并检查输出轴。cache=True 仅对纯函数和标量参数启用单次回调内复用。默认逐根重算，适用于小样本对账，长历史优化后置。
+- 策略提供同步 on_bar(ctx)，返回 ctx.trade.enter_long、ctx.trade.exit_long 创建的意图或 None。传入无状态模块或为每次运行新建的策略实例。账户金额与数量使用 Decimal，行情价格为 float。手续费与滑点按比例传入，买入加滑点，卖出减滑点。全仓现货允许小数数量，未模拟交易所精度、部分成交或盘口。末端持仓按收盘估值，不强平。
+- warmup 根仅作为历史供计算，不触发回调。直接调用 fn(ctx.bars, ...) 复用算法。默认逐根重算，适用于小样本对账，长历史优化后置。
 - 用 hivelogic.backtest.check_prefixes(bars, fn) 比较全量与每个可见前缀，发现历史回写即报错。此检查仅覆盖给定样本。进程内运行可信脚本，不隔离外部数据访问或用户模块全局状态。
 
 ## S3.1 · 在桌面运行自己的策略
 
-使用已更新的 SDK 和客户端，在工作区 `strategies/` 下放一个 Python 文件。打开 Binance 或 OKX 现货 15m、1h 图，从左侧「策略」点击对应文件的「基础回测」。只运行可信脚本。首次读取参数和执行回测会分别导入策略，模块顶层避免写文件或发起网络请求。
+使用已更新的 SDK 和客户端，在工作区 `strategies/` 下放一个 Python 文件。打开 Binance 或 OKX 现货 15m、1h 图，从左侧「策略」点击对应文件的「基础回测」。只运行可信脚本。读取参数时只解析声明，执行回测时才导入策略。
 
-最小示例可以不声明 META，不依赖指标或研究脚本。
+最简策略只需要一个带类型注解的入口。
 
 ```python
-from hivelogic.backtest import Context, Intent
+from hivelogic import Intent, StrategyContext, strategy
 
 
-def on_bar(ctx: Context) -> Intent | None:
+@strategy("突破上一根")
+def on_bar(ctx: StrategyContext) -> Intent | None:
     if len(ctx.bars) < 2:
         return None
-    if not ctx.position.active and ctx.bar.close > ctx.bars[-2].high:
-        return ctx.enter_long(reason="收盘突破上一根最高价")
-    if ctx.position.active and ctx.bar.close < ctx.bars[-2].low:
-        return ctx.exit_long(reason="收盘跌破上一根最低价")
+    if not ctx.position.active and ctx.bars[-1].close > ctx.bars[-2].high:
+        return ctx.trade.enter_long(reason="收盘突破上一根最高价")
+    if ctx.position.active and ctx.bars[-1].close < ctx.bars[-2].low:
+        return ctx.trade.exit_long(reason="收盘跌破上一根最低价")
     return None
 ```
 
-- `META.inputs` 可选。每项提供 `default`，支持 int、float、bool、string，可设 label 和数值上下限 min、max。运行参数从 `ctx.inputs` 读取。
-- `META.warmup` 为 0–100 的整数或整数参数名，默认 0。预热根可供读取，预热结束后才开始评估。图表模式取最多 300 根已收盘 K 线，含预热。本地历史另取预热。
+- 使用 `StrategyContext[Params]` 声明参数，通过 `ctx.inputs.period` 读取。预热可写成 `@strategy("突破", warmup=Params.period)`，范围为 0–100，默认 0。预热根可供读取，预热结束后才开始评估。图表模式取最多 300 根已收盘 K 线，含预热。本地历史另取预热。
 - [突破](../workspace/strategies/breakout.py)按 period 预热。[放量突破](../workspace/strategies/volume_breakout.py)按 window 预热，要求突破且当前成交量至少为此前 window 根均量的 ratio 倍。两个样例都复用 library/patterns.py。已有外部工作区不会被覆盖。
 - 同一图表按策略文件分别保留报告。点击成交可回图定位，点击成交理由查看决策根。源码或公共库变更后手动重跑。短版本号标识策略与公共库的源码内容。
 - S1 的指标、事件与买入意图一致性检查仅用于原样例回归。通用入口不加载同名指标和研究脚本，事件后续表现留给 Research。
@@ -257,8 +249,8 @@ def on_bar(ctx: Context) -> Intent | None:
 在 `on_bar` 中按需记录已经算好的变量。例如在判断价格突破后记录以下两行。
 
 ```python
-ctx.observe(前高=setup.resistance[-1], 收盘=ctx.bar.close)
-ctx.check(**{"价格突破": price_ok})
+ctx.record.observe(前高=setup.resistance[-1], 收盘=ctx.bars[-1].close)
+ctx.record.check(**{"价格突破": price_ok})
 ```
 
 - `observe` 接受有限的 int、float、Decimal 或 None。`check` 接受 True、False 或 None。同一根内多次调用会合并字段，重名保留最后一次值。
@@ -278,24 +270,24 @@ result = run(bars, breakout, warmup=3, default_amount=500.5)
 策略可在单次买入时覆盖默认值。例如以下三种写法可分别用于不同的入场条件。
 
 ```python
-ctx.enter_long(reason="突破")                  # 本次运行的默认规则
-ctx.enter_long(percent=0.3, reason="试仓")     # 可用现金的 30%，含费
-ctx.enter_long(quantity=2, reason="定量买入")  # 2 单位标的资产
+ctx.trade.enter_long(reason="突破")                  # 本次运行的默认规则
+ctx.trade.enter_long(percent=0.3, reason="试仓")     # 可用现金的 30%，含费
+ctx.trade.enter_long(quantity=2, reason="定量买入")  # 2 单位标的资产
 ```
 
-在 `on_bar` 中用 `return` 返回选定的意图。比例取值大于 0 且不超过 1，数量为有限正数，两者互斥。只支持一次建仓，`ctx.exit_long` 仍一次卖出全部持仓。平仓后现金包含建仓时留存的余款。
+在 `on_bar` 中用 `return` 返回选定的意图。比例取值大于 0 且不超过 1，数量为有限正数，两者互斥。只支持一次建仓，`ctx.trade.exit_long` 仍一次卖出全部持仓。平仓后现金包含建仓时留存的余款。
 
 按下一根开盘计入滑点后的价格换算买入数量。指定数量时，按实际价格加手续费核对资金。余额不足则整笔拒绝，无手续费、无成交。决策行显示拒绝时间和所需金额，SDK 在执行根的 `step.rejection` 记录拒绝，`signal_time` 指向决策根。
 
 ## S3.5 · 新建策略
 
-打开「策略 → ＋ 新建策略」。名称写入 Python 模块说明，文件名可以使用中文或英文，省略扩展名会自动补上 `.py`。默认模板用当前收盘与上一根收盘比较。区间突破模板用此前的最高价和最低价判断进出场，不包含当前 K 线。
+打开「策略 → ＋ 新建策略」。名称写入 @strategy 装饰器，文件名可以使用中文或英文，省略扩展名会自动补上 `.py`。默认模板用当前收盘与上一根收盘比较。区间突破模板用此前的最高价和最低价判断进出场，不包含当前 K 线。
 
 - 勾选「参数声明」后，回测可调整回看根数。收盘涨跌与 N 根前比较，区间突破使用前 N 根的价格区间。
-- 「观测值」和「条件记录」分别生成 `ctx.observe` 和 `ctx.check`。「交易理由」为意图加入 `reason`。使用当前 SDK 时可直接调用 `ctx.enter_long()` 和 `ctx.exit_long()`，省略的理由为空。
+- 「观测值」和「条件记录」分别生成 `ctx.record.observe` 和 `ctx.record.check`。「交易理由」为意图加入 `reason`。使用当前 SDK 时可直接调用 `ctx.trade.enter_long()` 和 `ctx.trade.exit_long()`，省略的理由为空。
 - 「创建并打开」将预览写入 `strategies/`，同名文件不会被覆盖。之后直接修改 Python 文件，保存后点击策略列表里的「基础回测」。也可继续使用外部编辑器。
 
-在 client 目录运行 `npm run test:wizard` 可验证两个模板的全部组合，默认使用 ../sdk/.venv/bin/python，可通过 PYTHON 指定已安装当前 SDK 的解释器。
+在 client 目录运行 `npm run test:wizard` 可验证 32 种策略和 4 种指标组合，默认使用 ../sdk/.venv/bin/python，可通过 PYTHON 指定已安装当前 SDK 的解释器。
 
 ## S3.6 · 回测配置 Dock
 

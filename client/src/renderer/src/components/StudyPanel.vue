@@ -25,6 +25,7 @@ const status = ref('准备中')
 const progress = shallowRef<StudyProgress>()
 const previous = computed(() => !!report.value && status.value !== '已完成')
 const error = ref('')
+const unmatchedInputs = ref<string[]>([])
 const schema = shallowRef<StrategyDescription>()
 let runRevision = props.revision
 const draft = reactive<StudyInputs>({
@@ -528,6 +529,8 @@ async function run(configureOnly = false) {
       if (!info.fields) throw new Error('请更新 Python SDK 后再运行策略')
       schema.value = info
       schemaRevision = props.revision
+      unmatchedInputs.value = Object.keys(values.value).filter(name =>
+        !Object.hasOwn(info.fields, name) || typeof values.value[name] !== typeof info.fields[name].default)
       values.value = Object.fromEntries(Object.entries(info.fields).map(([name, field]) =>
         [name, typeof values.value[name] === typeof field.default ? values.value[name] : field.default]))
     }
@@ -581,7 +584,8 @@ async function run(configureOnly = false) {
     window.api.releaseStudy(id)
     runningId.value = ''
     status.value = String(e).includes('回测超时') ? '已超时' : '运行失败'
-    error.value = props.strategy + ' · ' + String(e)
+    const message = e instanceof Error ? e.message : String(e)
+    error.value = props.strategy + ' · ' + message.replace(/^Error invoking remote method '[^']+': Error: /, '')
     schemaRevision = undefined
     emit('ready', !!report.value && !stale.value)
   } finally {
@@ -650,6 +654,9 @@ onBeforeUnmount(() => {
       </template>
     </header>
     <div v-if="locationHint" role="status" class="caption">{{ locationHint }}</div>
+    <div v-if="unmatchedInputs.length && !frozen" role="status" class="caption">
+      未沿用旧参数 {{ unmatchedInputs.join('、') }}，请在回测配置中核对。
+    </div>
     <pre v-if="error && !frozen">{{ error }}</pre>
     <div v-else-if="!report && !busy" class="empty">请在「回测配置」中确认参数并运行 {{ strategy }}</div>
     <template v-if="snapshot && report">

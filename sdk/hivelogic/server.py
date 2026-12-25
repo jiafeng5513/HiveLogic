@@ -83,10 +83,8 @@ def _prepare_workspace(script: str) -> None:
 def meta(body: MetaRequest) -> dict[str, Any]:
     with workspace_lock:
         return run_read_meta(
-            prepare_legacy=_prepare_workspace,
             script_path=body.scriptPath,
             inputs=body.inputs,
-            force_reload=body.forceReload,
         )
 
 

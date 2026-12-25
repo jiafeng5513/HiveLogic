@@ -12,7 +12,7 @@ def indicator(fn: F) -> F:
     """
     No-op marker decorator for documentation / future tooling.
 
-    Scripts remain META + calculate; inheritance is never required.
+    Use @indicator with calculate(ctx).
     """
     return fn
 

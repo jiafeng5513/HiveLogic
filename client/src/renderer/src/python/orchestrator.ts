@@ -768,7 +768,7 @@ async function recalculateOnePythonIndicator(
           : 0
     }
   } catch (error) {
-    layoutStore.appendLog(`[python] 读 META 失败: ${String(error)}`)
+    layoutStore.appendLog(`[python] 读取指标声明失败: ${String(error)}`)
   }
   if (generation !== runGeneration) return
 

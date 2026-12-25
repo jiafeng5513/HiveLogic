@@ -1,4 +1,4 @@
-import { createStrategy } from './createStrategy'
+import { createScript } from './createScript'
 import { prepareHistory } from './history'
 import { StudyJobs } from './study'
 import type { StudyRequest, StudyTable } from '../shared/ipc'
@@ -680,9 +680,9 @@ function registerIpc(): void {
     if (!watchedIndicatorsDir || resolve(workspace, 'indicators') !== watchedIndicatorsDir)
       throw new Error('工作区已切换，请重新打开研究')
   }
-  ipcMain.handle(IPC.createStrategy, (_event, workspace: string, filename: string, source: string) => {
+  ipcMain.handle(IPC.createScript, (_event, workspace: string, folder: 'indicators' | 'strategies', filename: string, source: string) => {
     checkWorkspace(workspace)
-    return createStrategy(workspace, filename, source)
+    return createScript(workspace, folder, filename, source)
   })
   ipcMain.handle(IPC.describeStrategy, ({ sender }, workspace: string, strategy: string, id: string) => {
     checkWorkspace(workspace)

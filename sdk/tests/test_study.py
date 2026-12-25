@@ -243,7 +243,8 @@ def test_plain_script_no_other_workspace_files(tmp_path, request_data):
     directory.mkdir()
     path = directory / "breakout.py"
     request_data.update(strategy=path.name)
-    path.write_text("def on_bar(ctx):\n    assert not ctx.inputs\n")
+    plain_source = 'from hivelogic import StrategyContext, strategy\n@strategy("Plain")\ndef on_bar(ctx: StrategyContext): pass'
+    path.write_text(plain_source)
     plain = invoke(request_data, tmp_path)
     assert plain["inputs"] == {} and plain["warmup"] == 0
     assert not plain["fills"] and len(plain["performance"]["curve"]) == 20
@@ -251,6 +252,12 @@ def test_plain_script_no_other_workspace_files(tmp_path, request_data):
     with pytest.raises(AssertionError, match="on_bar"):
         invoke(request_data, tmp_path)
     path.write_text("META = {'warmup': 2}\ndef on_bar(ctx): pass")
+    with pytest.raises(AssertionError, match="strategies/breakout.py") as error:
+        invoke({**request_data, "describe": True}, tmp_path)
+    assert "Traceback" not in str(error.value)
+    with pytest.raises(AssertionError, match="strategies/breakout.py"):
+        invoke(request_data, tmp_path)
+    path.write_text(plain_source.replace('"Plain"', '"Plain", warmup=2'))
     fixed = invoke(request_data, tmp_path)
     assert fixed["revision"] != plain["revision"] and fixed["warmup"] == 2
 
@@ -312,8 +319,8 @@ def test_sizing_source_and_gap_report(tmp_path, request_data):
     directory = tmp_path / "strategies"
     directory.mkdir()
     path = directory / "entry.py"
-    path.write_text('def on_bar(ctx):\n    if len(ctx.bars) == 1:\n'
-                    '        return ctx.enter_long(quantity=10, reason="test")\n')
+    path.write_text('from hivelogic import StrategyContext, strategy\n@strategy("Plain")\ndef on_bar(ctx: StrategyContext):\n    if len(ctx.bars) == 1:\n'
+                    '        return ctx.trade.enter_long(quantity=10, reason="test")\n')
     request_data.update(strategy=path.name, sizing={"percent": 0.3})
     request_data["bars"][1].update(open=101, high=102)
     rejected = invoke(request_data, tmp_path)

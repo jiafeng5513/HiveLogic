@@ -1,40 +1,45 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { strategyFilename, strategySource, type StrategyOptions } from '@shared/strategyTemplate'
+import { scriptFilename, indicatorSource, strategySource, type StrategyOptions } from '@shared/scriptTemplate'
 import { workspaceStore } from '../stores/workspace'
 
+const props = defineProps<{ folder: 'indicators' | 'strategies' }>()
+const indicator = props.folder === 'indicators'
+const label = indicator ? '指标' : '策略'
+const files = computed(() => workspaceStore.state[props.folder])
 const emit = defineEmits<{ close: [] }>()
 const root = workspaceStore.workspacePath.value
 const dialog = ref<HTMLDialogElement>()
 const busy = ref(false)
 const error = ref('')
 const options = reactive<StrategyOptions>({
-  name: '我的策略', template: 'change',
+  name: '我的' + label, template: 'change',
   parameters: false, observations: false, checks: false, reasons: false
 })
 const snippets = [
   ['parameters', '参数声明', '回看根数'],
-  ['observations', '观测值', 'ctx.observe'],
-  ['checks', '条件记录', 'ctx.check'],
+  ['observations', '观测值', 'ctx.record.observe'],
+  ['checks', '条件记录', 'ctx.record.check'],
   ['reasons', '交易理由', 'reason']
 ] as const
 function nextFilename() {
-  const names = new Set(workspaceStore.state.strategies.map(file => file.name.toLowerCase()))
-  let candidate = 'my_strategy.py'
-  for (let i = 2; names.has(candidate); i++) candidate = 'my_strategy_' + i + '.py'
+  const names = new Set(files.value.map(file => file.name.toLowerCase()))
+  const stem = indicator ? 'my_indicator' : 'my_strategy'
+  let candidate = stem + '.py'
+  for (let i = 2; names.has(candidate); i++) candidate = stem + '_' + i + '.py'
   return candidate
 }
 const filename = ref(nextFilename())
-const source = computed(() => strategySource(options))
+const source = computed(() => indicator ? indicatorSource(options) : strategySource(options))
 const validation = computed(() => {
-  if (!options.name.trim()) return '请输入策略名称'
+  if (!options.name.trim()) return '请输入' + label + '名称'
   try {
-    const name = strategyFilename(filename.value)
-    if (workspaceStore.state.strategies.some(file => file.name === name)) return name + ' 已存在，请更换文件名'
+    const name = scriptFilename(filename.value)
+    if (files.value.some(file => file.name.toLowerCase() === name.toLowerCase())) return name + ' 已存在，请更换文件名'
   } catch (e) { return (e as Error).message }
   return ''
 })
-const target = computed(() => validation.value ? 'strategies/' : 'strategies/' + strategyFilename(filename.value))
+const target = computed(() => props.folder + '/' + (validation.value ? '' : scriptFilename(filename.value)))
 watch(filename, () => { error.value = '' })
 watch(workspaceStore.workspacePath, () => emit('close'))
 onMounted(() => dialog.value?.showModal())
@@ -44,7 +49,7 @@ async function create() {
   busy.value = true
   error.value = ''
   try {
-    const file = await window.api.createStrategy(root, strategyFilename(filename.value), source.value)
+    const file = await window.api.createScript(root, props.folder, scriptFilename(filename.value), source.value)
     if (root !== workspaceStore.workspacePath.value) return
     workspaceStore.openEditorFile(file.path)
     emit('close')
@@ -62,21 +67,21 @@ async function create() {
     <dialog ref="dialog" aria-labelledby="wizard-title" @cancel.prevent="!busy && emit('close')">
       <form @submit.prevent="create">
         <header>
-          <h2 id="wizard-title">新建策略</h2>
+          <h2 id="wizard-title">新建{{ label }}</h2>
           <button type="button" aria-label="关闭" :disabled="busy" @click="emit('close')">×</button>
         </header>
         <main>
           <fieldset :disabled="busy">
-            <label>策略名称<input v-model="options.name" maxlength="80" autofocus /></label>
+            <label>{{ label }}名称<input v-model="options.name" maxlength="80" autofocus /></label>
             <label>文件名<input v-model="filename" spellcheck="false" /></label>
             <label>基础模板
               <select v-model="options.template">
-                <option value="change">最简示例 · 收盘涨跌</option>
-                <option value="breakout">区间突破 · 前高前低</option>
+                <option value="change">{{ indicator ? '最简示例 · 简单均线' : '最简示例 · 收盘涨跌' }}</option>
+                <option value="breakout">{{ indicator ? '收盘突破 · 标记突破点' : '区间突破 · 前高前低' }}</option>
               </select>
             </label>
             <h3>可选代码</h3>
-            <label v-for="[key, title, hint] in snippets" :key="key" class="option">
+            <label v-for="[key, title, hint] in (indicator ? snippets.slice(0, 1) : snippets)" :key="key" class="option">
               <input v-model="options[key]" type="checkbox" />{{ title }}<small>{{ hint }}</small>
             </label>
           </fieldset>

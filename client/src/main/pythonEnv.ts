@@ -17,7 +17,7 @@ import {
 import { dirname, join, resolve, basename } from 'path'
 import { randomUUID } from 'crypto'
 
-export const MIN_SDK_VERSION = '0.2.0'
+export const MIN_SDK_VERSION = '0.3.0'
 
 export type InterpreterKind = 'python' | 'venv' | 'conda' | 'uv'
 

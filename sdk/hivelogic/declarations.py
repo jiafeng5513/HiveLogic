@@ -50,20 +50,16 @@ class Description:
 
 def describe(path: str | Path) -> Description:
     """Parse one UTF-8 module. No import, eval, or traversal of executable bodies."""
-    result = try_describe(path)
-    if result is None:
-        raise ValueError(f"{path}: 未找到 @indicator 或 @strategy 入口")
-    return result
-
-
-def try_describe(path: str | Path) -> Description | None:
-    """Return None only for modules without a declaration during migration."""
     file = Path(path)
     return parse_declaration(file, file.read_text(encoding="utf-8-sig"))
 
 
+class MigrationRequired(ValueError):
+    """A workspace script still uses the retired entry point."""
+
+
 @lru_cache(maxsize=32)
-def parse_declaration(file: Path, source: str) -> Description | None:
+def parse_declaration(file: Path, source: str) -> Description:
     # Meta and calculation share a parse, even for edits with the same mtime.
     tree = ast.parse(source, filename=str(file))
     schemas: dict[str, type[Inputs]] = {"Inputs": Inputs}
@@ -204,7 +200,19 @@ def parse_declaration(file: Path, source: str) -> Description | None:
             fail(call, str(exc))
         return desc
 
+    def migration_error() -> ValueError:
+        strategy = file.parent.name == "strategies" or any(
+            isinstance(n, ast.FunctionDef) and n.name == "on_bar" for n in tree.body
+        )
+        hint = ("@strategy 和 on_bar(ctx: StrategyContext)，参见 strategies/breakout.py"
+                if strategy else "@indicator 和 calculate(ctx: IndicatorContext)，参见 indicators/demo.py")
+        return MigrationRequired(f"旧版 META 和无装饰器脚本已停用，请迁移到 {hint}")
+
     for node in tree.body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if any(isinstance(t, ast.Name) and t.id == "META" for t in targets):
+                raise migration_error()
         if isinstance(node, ast.ClassDef) and any(isinstance(b, ast.Name) and b.id == "Inputs" for b in node.bases):
             schemas[node.name] = read_schema(node)
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -216,6 +224,8 @@ def parse_declaration(file: Path, source: str) -> Description | None:
                     if result is not None:
                         fail(dec, "仅支持一个入口")
                     result = read_entry(node, dec, target.id)
+    if result is None:
+        raise migration_error()
     return result
 
 

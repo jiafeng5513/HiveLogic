@@ -8,7 +8,7 @@ export const IPC = {
   readTextFile: 'fs:readText',
   writeTextFile: 'fs:writeText',
   listIndicators: 'workspace:listIndicators',
-  createStrategy: 'workspace:createStrategy',
+  createScript: 'workspace:createScript',
   listStrategies: 'workspace:listStrategies',
   listWorkspaceTree: 'workspace:listTree',
   ensureDemoIndicator: 'workspace:ensureDemo',

@@ -11,54 +11,12 @@ from tempfile import TemporaryDirectory
 from . import __version__
 from .backtest import Sizing, check_prefixes, intent_id, run
 from .bars import Bars
-from .declarations import input_specs, parse_declaration
+from .declarations import MigrationRequired, input_specs, parse_declaration
 from .strategy_runtime import StrategyLines
 from .history import read_snapshot
 from .performance import performance
-from .protocol import validate_strategy_module
-from .runtime import load_script, merge_inputs, run_calculate
+from .runtime import load_script, run_calculate
 from .workspace import bind_library, version
-
-
-def strategy_config(module, overrides: dict) -> tuple[dict, dict, int]:
-    issues = validate_strategy_module(module)
-    if issues:
-        raise TypeError(", ".join(issues))
-    meta = getattr(module, "META", {})
-    specs = meta.get("inputs", {})
-    if not isinstance(specs, dict) or not isinstance(overrides, dict):
-        raise TypeError("META.inputs 和运行参数必须是字典")
-    unknown = overrides.keys() - specs.keys()
-    if unknown:
-        raise ValueError(f"未知策略参数 {sorted(unknown)}，请重新加载策略")
-    values = merge_inputs(meta, overrides)
-    fields = {}
-    allowed = {"int": (int,), "float": (int, float), "bool": (bool,), "string": (str,)}
-    for key, spec in specs.items():
-        if not isinstance(key, str) or not isinstance(spec, dict) or "default" not in spec:
-            raise ValueError(f"META.inputs[{key!r}] 需要 default")
-        kind = spec.get("kind", type(spec["default"]).__name__)
-        if kind == "str":
-            kind = "string"
-        if kind not in allowed:
-            raise ValueError(f"不支持的策略参数类型 {key}: {kind}")
-        for value in (spec["default"], values[key]):
-            if type(value) not in allowed[kind]:
-                raise TypeError(f"参数 {key} 应为 {kind}")
-            if kind in ("int", "float"):
-                if (
-                    not math.isfinite(value)
-                    or value < spec.get("min", -math.inf)
-                    or value > spec.get("max", math.inf)
-                ):
-                    raise ValueError(f"参数 {key} 超出范围")
-        fields[key] = {k: spec[k] for k in ("label", "default", "min", "max") if k in spec}
-        fields[key]["kind"] = kind
-    rule = meta.get("warmup", 0)
-    warmup = values.get(rule) if isinstance(rule, str) else rule
-    if type(warmup) is not int or not 0 <= warmup <= 100:
-        raise ValueError("META.warmup 应为 0–100 的整数或对应的整数参数名")
-    return {"fields": fields, "warmup": rule}, values, warmup
 
 
 def study(root: Path, request: dict, *, progress=None) -> dict:
@@ -88,27 +46,22 @@ def study(root: Path, request: dict, *, progress=None) -> dict:
     path = entries[-1]
     source = path.read_text(encoding="utf-8-sig")
     desc = parse_declaration(path, source)
-    if desc is not None:
-        if desc.kind != "strategy":
-            raise ValueError("策略目录需要 @strategy 入口")
-        if not isinstance(overrides, dict):
-            raise TypeError("策略参数必须是字典")
-        try:
-            params, warmup = desc.resolve(overrides)
-        except ValueError as exc:
-            raise ValueError(f"策略参数无效: {exc}") from exc
-        if warmup > 100:
-            raise ValueError("策略预热不能超过 100 根")
-        args = params.as_dict()
-        if request.get("describe"):
-            return {"fields": input_specs(desc), "name": desc.name,
-                    "warmup": desc.history, "revision": revision}
+    if desc.kind != "strategy":
+        raise ValueError("策略目录需要 @strategy 入口")
+    if not isinstance(overrides, dict):
+        raise TypeError("策略参数必须是字典")
+    try:
+        params, warmup = desc.resolve(overrides)
+    except ValueError as exc:
+        raise ValueError(f"策略参数无效: {exc}") from exc
+    if warmup > 100:
+        raise ValueError("策略预热不能超过 100 根")
+    args = params.as_dict()
+    if request.get("describe"):
+        return {"fields": input_specs(desc), "name": desc.name,
+                "warmup": desc.history, "revision": revision}
     bind_library(root)
     strategy = load_script(str(path), source=source)
-    if desc is None:
-        schema, args, warmup = strategy_config(strategy, overrides)
-        if request.get("describe"):
-            return {**schema, "revision": revision}
     if not sample and request.get("warmup", warmup) != warmup:
         raise ValueError("预热设置已变化，请重新加载策略")
     market = {k: request[k] for k in ("exchange", "product", "symbol", "timeframe")}
@@ -342,4 +295,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except MigrationRequired as exc:
+        raise SystemExit(str(exc)) from None

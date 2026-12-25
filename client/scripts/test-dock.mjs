@@ -149,7 +149,7 @@ test('bottom dock preserves the running study, selection and preferred height', 
           value: String(Object.values(sizing)[0] ?? '') },
         revision: 'test', equity: '104', strategy, warmup, inputs,
         runtime: { strategyPath: '/strategies/' + strategy, python: '3.12', interpreter: '/bin/python',
-          platform: 'darwin', sdk: '0.2.0', firstBar: times[0] },
+          platform: 'darwin', sdk: '0.3.0', firstBar: times[0] },
         decisionIndex: [{ time: times[3], states: '0-' }, { time: times[4], states: '11' }, { time: times[6], states: '--' }],
         decisionCount: 3, checkNames: ['突破', '放量'], observationNames: ['前高'],
         tradeCount: trades.length, fillCount: trades.length * 2,
@@ -569,7 +569,7 @@ test('bottom dock preserves the running study, selection and preferred height', 
   first.querySelector('nav button:nth-child(5)').click()
   await settle()
   assert.equal(crosshair.size, 0)
-  assert.match(first.querySelector('.run-info').textContent, /strategies.*breakout.py.*period.*UTC\+8.*3.12.*0.2.0/s)
+  assert.match(first.querySelector('.run-info').textContent, /strategies.*breakout.py.*period.*UTC\+8.*3.12.*0.3.0/s)
   window.api.studyPage = async (_, table) => {
     if (table === 'fills') return { fills: [{ time: times[5], side: 'buy', signalTime: times[4], reason: '放量突破' }] }
     throw new Error('已缓存的决策页不应重复读取')
@@ -717,6 +717,14 @@ test('bottom dock preserves the running study, selection and preferred height', 
   assert.match(fixed.textContent, /源码已更新 · 保留原版本/)
   assert.match(active().textContent, /源码已更新/)
   assert.match(active().textContent, /period=30/)
+  window.api.describeStrategy = async () => ({
+    revision: 'renamed', warmup: 0, fields: { window: { default: 4, kind: 'int' } }
+  })
+  window.api.pythonStudy = async body => { requests.push(body); return original(body) }
+  await rerun()
+  await settle()
+  assert.match(active().textContent, /未沿用旧参数 period/)
+  assert.deepEqual(requests.at(-1).inputs, { window: 4 })
   assert.deepEqual(errors, [])
 })
 

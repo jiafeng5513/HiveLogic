@@ -28,7 +28,7 @@ def _parse_version(text: str) -> tuple[int, ...]:
     return tuple(parts) if parts else (0,)
 
 
-def probe(*, min_sdk: str = "0.2.0") -> dict[str, Any]:
+def probe(*, min_sdk: str = "0.3.0") -> dict[str, Any]:
     errors: list[str] = []
     py_version = platform.python_version()
     executable = sys.executable
@@ -97,8 +97,8 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="HiveLogic environment doctor")
     parser.add_argument(
         "--min-sdk",
-        default="0.2.0",
-        help="Minimum hivelogic version required (default: 0.2.0)",
+        default="0.3.0",
+        help="Minimum hivelogic version required (default: 0.3.0)",
     )
     args = parser.parse_args(argv)
     report = probe(min_sdk=args.min_sdk)

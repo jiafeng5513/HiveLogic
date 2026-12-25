@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from hivelogic.runtime import merge_inputs, run_calculate
+from hivelogic.runtime import run_calculate
 from hivelogic.study import study
 
 ROOT = Path(__file__).resolve().parents[3] / "workspace"
@@ -59,7 +59,8 @@ def indicator(name, bars, *, before_close=False, **incremental):
 def visual(result, bars):
     """Resolve color references before comparison. Preserve draw order and nulls."""
     meta = result.meta
-    inputs = merge_inputs(meta, OVERRIDES.get(meta["id"], {}))
+    inputs = {key: spec["default"] for key, spec in meta["inputs"].items()}
+    inputs.update(OVERRIDES.get(meta["id"], {}))
     style = dict(meta.get("style", {}))
     colors = style.pop("colors", [])
     series = result.series.copy()
