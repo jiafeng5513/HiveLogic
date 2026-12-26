@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Splitpanes, Pane } from 'splitpanes'
+import { editorExpanded } from './dock/placement'
+import { changeEditorLayout } from '../composables/editorLayout'
 import GlobalMenu from './GlobalMenu.vue'
 import DropTarget from './dock/DropTarget.vue'
 import DockSurfaces from './dock/DockSurfaces.vue'
@@ -24,6 +26,16 @@ import {
 } from '../utils/splitpanesEvent'
 
 const { chrome } = useWindowChrome()
+
+function editorShortcut(event: KeyboardEvent) {
+  if (event.code !== 'KeyE' || !(event.metaKey || event.ctrlKey) || !event.altKey ||
+    event.shiftKey || event.isComposing || event.getModifierState('AltGraph') || document.querySelector('dialog[open]')) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (!event.repeat) void changeEditorLayout()
+}
+onMounted(() => window.addEventListener('keydown', editorShortcut, true))
+onUnmounted(() => window.removeEventListener('keydown', editorShortcut, true))
 
 const activeKind = computed(() => tabsStore.activeTab.value?.kind ?? null)
 const screenerAlive = ref(false)
@@ -65,7 +77,8 @@ const centerSize = computed(() => {
 
 <template>
   <div class="workbench">
-    <div class="body">
+    <div class="content">
+    <div class="body" :inert="editorExpanded" :class="{ covered: editorExpanded }">
       <Splitpanes class="mid-split" @resized="onMidResize">
         <Pane v-if="layoutStore.state.leftOpen" :size="layoutStore.state.leftSize" :min-size="10">
           <div class="col left-col">
@@ -155,11 +168,13 @@ const centerSize = computed(() => {
         </Pane>
 
         <Pane v-if="layoutStore.state.rightOpen" :size="layoutStore.state.rightSize" :min-size="22">
-          <IdeDock />
+          <IdeDock v-if="!editorExpanded" />
         </Pane>
       </Splitpanes>
     </div>
-    <DropTarget zone="right" />
+    <IdeDock v-if="editorExpanded" class="expanded-ide" />
+    <DropTarget v-else zone="right" />
+    </div>
     <DockSurfaces />
     <StatusBar />
   </div>
@@ -175,6 +190,9 @@ const centerSize = computed(() => {
   min-height: 0;
 }
 
+.content { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column }
+.body.covered { visibility: hidden }
+.expanded-ide { position: absolute; inset: 0; z-index: 10; height: 100% }
 .body {
   flex: 1;
   min-height: 0;

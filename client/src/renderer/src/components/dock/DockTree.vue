@@ -30,6 +30,7 @@ function onResized(payload: SplitpanesResizePayload): void {
     :chrome-host="chromeHostLeafId === node.id"
   />
   <Splitpanes
+    :key="node.id"
     v-else
     class="dock-split"
     :horizontal="node.direction === 'horizontal'"

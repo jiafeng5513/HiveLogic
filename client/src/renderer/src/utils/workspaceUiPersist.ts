@@ -31,6 +31,7 @@ export type WorkspaceLocalFile = {
   workbench?: PersistedWorkbenchSlice
   leftDockTree?: unknown
   ideDockTree?: unknown
+  expandedDockTree?: unknown
   tabs?: {
     tabs: unknown[]
     activeTabId?: string | null

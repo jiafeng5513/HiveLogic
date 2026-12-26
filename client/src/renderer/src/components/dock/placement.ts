@@ -10,6 +10,8 @@ export interface DocumentView {
   close: () => void
   focus?: () => void
 }
+export const editorExpanded = ref(false)
+export const changingLayout = ref(false)
 export const documents = shallowReactive(new Map<string, DocumentView>())
 export const activeDocument = ref('')
 export const bottomLogs = shallowRef<DocumentView>()
@@ -30,6 +32,7 @@ export function removeDocument(id: string) {
   if (activeDocument.value === id) activateDocument('')
 }
 export function focusMoved(id: string) {
+  if (editorExpanded.value) return false
   if (documents.has(id)) activateDocument(id)
   else if (id === 'logs' && bottomLogs.value) bottomLogs.value.focus?.()
   else return false

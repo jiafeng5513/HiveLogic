@@ -2,7 +2,7 @@ import { nextTick, shallowRef } from 'vue'
 import type { editor } from 'monaco-editor'
 import { ideDockStore as dock } from './ideDock'
 import { initialZone } from './dockLayout'
-import { documents, editors, previews, removeDocument, openingZones } from '../components/dock/placement'
+import { editorExpanded, documents, editors, previews, removeDocument, openingZones } from '../components/dock/placement'
 import { modified, previewTabs } from './editorDocuments'
 
 export type Location = {
@@ -33,7 +33,7 @@ function snapshot(path: string | null): Location | undefined {
   if (!group) return
   const id = dock.fileTabId(path)
   return {
-    path, group: group.id, main: documents.has(id), view: editors.get(id)?.snapshot(),
+    path, group: group.id, main: !editorExpanded.value && documents.has(id), view: editors.get(id)?.snapshot(),
     markdownPreview: previews.get(id) ?? /\.md$/i.test(path)
   }
 }
@@ -83,7 +83,7 @@ export function openLocation(destination: Location, current: string | null) {
   const group = (destination.group && dock.findLeaf(destination.group)) ||
     (current && groupFor(current)) || dock.collectLeaves().find(l => l.tabs.some(t => t.kind === 'editor')) ||
     dock.collectLeaves()[0]
-  const main = existing ? documents.has(id) : destination.main ??
+  const main = editorExpanded.value ? false : existing ? documents.has(id) : destination.main ??
     (current && groupFor(current) ? documents.has(dock.fileTabId(current)) : initialZone('editor') === 'main')
   if (line || view) previews.set(id, destination.markdownPreview ?? false)
   pendingLocation.value = destination
@@ -92,7 +92,7 @@ export function openLocation(destination: Location, current: string | null) {
   else {
     const slot = dock.collectLeaves().flatMap(leaf => leaf.tabs.map(tab => ({ leaf, tab })))
       .find(({ leaf, tab }) => tab.kind === 'editor' && previewTabs.has(tab.id) && !modified(tab.path)
-        && (main ? documents.has(tab.id) : !documents.has(tab.id) && leaf.id === group?.id))
+        && (main ? documents.has(tab.id) : (editorExpanded.value || !documents.has(tab.id)) && leaf.id === group?.id))
     previewTabs.add(id)
     openingZones.set(id, main ? 'main' : 'right')
     if (group) dock.openFileInLeaf(group.id, path)

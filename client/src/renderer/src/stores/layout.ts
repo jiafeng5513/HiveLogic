@@ -1,4 +1,5 @@
 import { reactive, readonly } from 'vue'
+import { editorExpanded } from '../components/dock/placement'
 import { ideDockStore } from './ideDock'
 import { leftDockStore } from './leftDock'
 import {
@@ -221,6 +222,7 @@ function closeLeftToEmpty(): void {
 }
 
 function ensureRightOpen(): void {
+  if (editorExpanded.value) return
   if (!state.rightOpen) {
     state.rightOpen = true
     if (ideDockStore.isEmpty()) ideDockStore.resetToDefault()
@@ -229,6 +231,7 @@ function ensureRightOpen(): void {
 }
 
 function closeRightToEmpty(): void {
+  if (editorExpanded.value) return
   state.rightOpen = false
   persistWorkbench()
 }

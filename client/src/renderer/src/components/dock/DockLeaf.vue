@@ -4,9 +4,9 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Splitpanes, Pane } from 'splitpanes'
 import type { MdViewMode } from '../CodeEditor.vue'
 import MoveMenu from './MoveMenu.vue'
-import { editors, previews, startTransfer, vOutlet } from './placement'
+import { changingLayout, editorExpanded, editors, previews, startTransfer, vOutlet } from './placement'
 import { moveOut } from './idePlacement'
-import AgentPanel from '../AgentPanel.vue'
+import EditorExpandButton from '../EditorExpandButton.vue'
 import WorkspaceTree from '../WorkspaceTree.vue'
 import WindowControls from '../WindowControls.vue'
 import PanelToggle from '../PanelToggle.vue'
@@ -88,7 +88,7 @@ const fileTreeSize = computed(() => props.leaf.fileTreeSize)
 
 const addableItems = computed(() => {
   const openIds = new Set(ideDockStore.collectLeaves().flatMap((l) => l.tabs.map((t) => t.id)))
-  return DOCK_ADDABLE.map((item) => ({
+  return DOCK_ADDABLE.filter(item => item.id !== (editorExpanded.value ? 'editor' : 'files')).map((item) => ({
     ...item,
     // editor always addable (opens tree); builtins disabled if already open elsewhere optional — allow re-focus
     alreadyOpen: item.id !== 'editor' && openIds.has(item.id)
@@ -109,7 +109,7 @@ function scrollTabs(event: WheelEvent) {
 }
 
 watch(activeEditorPath, (path) => {
-  if (path) workspaceStore.syncActiveEditor(path)
+  if (path && !changingLayout.value) workspaceStore.syncActiveEditor(path)
 }, { immediate: true })
 
 function selectTab(tab: DockTab): void {
@@ -142,7 +142,7 @@ function onPlusPick(id: (typeof DOCK_ADDABLE)[number]['id']): void {
       workspaceStore.state.indicators[0]?.path ||
       null
     ideDockStore.openFileView(props.leaf.id, { fileTree: true, path })
-    if (path) workspaceStore.syncActiveEditor(path)
+    if (path && !changingLayout.value) workspaceStore.syncActiveEditor(path)
     layoutStore.ensureRightOpen()
     void workspaceStore.refreshWorkspaceLists()
     return
@@ -186,7 +186,7 @@ function onTabDragStart(ev: DragEvent, tab: DockTab): void {
   previewTabs.delete(tab.id)
   showActiveTab()
   ensureDockDragCleanup()
-  if (tab.kind === 'logs' || (tab.kind === 'editor' && tab.path)) {
+  if (!editorExpanded.value && (tab.kind === 'logs' || (tab.kind === 'editor' && tab.path))) {
     startTransfer(ev, tab.kind === 'logs' ? 'bottom' : 'main', () => moveOut(tab))
   }
   clearDockDropHighlight()
@@ -322,7 +322,7 @@ onBeforeUnmount(() => {
           @drop="onTabBarDrop($event, tab.id)"
         >
           <span class="tab-label">{{ dockTabLabel(tab) }}</span>
-          <MoveMenu v-if="tab.kind === 'logs'" to="bottom" @move="moveOut(tab)" />
+          <MoveMenu v-if="!editorExpanded && tab.kind === 'logs'" to="bottom" @move="moveOut(tab)" />
           <span class="tab-close" :class="{ dirty: tab.kind === 'editor' && modified(tab.path) }" title="关闭" @click="closeTab(tab, $event)">×</span>
         </button>
       </div>
@@ -346,6 +346,7 @@ onBeforeUnmount(() => {
       <div class="tabs-spacer" :class="{ drag: chromeHost }" />
 
       <template v-if="chromeHost">
+        <EditorExpandButton />
         <PanelToggle side="right" :open="true" @click="layoutStore.toggleRight()" />
         <WindowControls v-if="showWindowControls" />
       </template>
@@ -398,6 +399,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="tool-btn"
+          v-if="!editorExpanded"
           :class="{ active: leaf.fileTreeOpen }"
           :title="leaf.fileTreeOpen ? '收起文件树' : '展开文件树'"
           @click="onToggleFileTree"
@@ -438,7 +440,11 @@ onBeforeUnmount(() => {
       <div v-if="dropPos" class="drop-overlay" :class="`pos-${dropPos}`" />
 
       <template v-if="activeTab?.kind === 'agent'">
-        <AgentPanel />
+        <div v-outlet="'agent'" class="logs-host" />
+      </template>
+      <template v-else-if="activeTab?.kind === 'files'">
+        <WorkspaceTree :nodes="workspaceStore.state.workspaceTree" :active-path="workspaceStore.state.activeEditorPath"
+          @open-file="workspaceStore.navigate({ path: $event, main: false })" />
       </template>
       <template v-else-if="activeTab?.kind === 'logs'">
         <div v-outlet="'logs'" class="logs-host" />
@@ -447,7 +453,7 @@ onBeforeUnmount(() => {
         <Splitpanes class="editor-split" @resized="onFileTreeSplit">
           <Pane :size="editorPaneSize" :min-size="35">
             <div v-if="activeEditorPath" :key="activeTab.id" v-outlet="activeTab.id" class="logs-host" />
-            <div v-else class="empty muted">从右侧文件树打开文件</div>
+            <div v-else class="empty muted">从文件树打开文件</div>
           </Pane>
           <Pane v-if="leaf.fileTreeOpen" :size="fileTreeSize" :min-size="16">
             <div class="file-tree-pane">

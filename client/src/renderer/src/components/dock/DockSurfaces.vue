@@ -5,8 +5,9 @@ import { workspaceStore } from '../../stores/workspace'
 import { initialZone, restoredLayout } from '../../stores/dockLayout'
 import { toWorkspaceRelative } from '../../utils/workspacePaths'
 import { moveOut } from './idePlacement'
-import { activeDocument, documents, openingZones, movedFiles, activateDocument, bottomLogs, editors, previews, removeDocument, targets, type EditorHandle } from './placement'
+import { changingLayout, editorExpanded, activeDocument, documents, openingZones, movedFiles, activateDocument, bottomLogs, editors, previews, removeDocument, targets, type EditorHandle } from './placement'
 import CodeEditor from '../CodeEditor.vue'
+import AgentPanel from '../AgentPanel.vue'
 import LogsPane from '../LogsPane.vue'
 
 // Lazy, single owner per open file. Parking keeps a hidden editor's document, selection and undo stack.
@@ -33,10 +34,10 @@ watch([open, restoredLayout], ([tabs, saved], previous) => {
     if (active) activateDocument(active.id)
     return
   }
-  if (!before) return
+  if (!before || editorExpanded.value || changingLayout.value) return
   for (const tab of tabs) {
     if (before.some(old => old.id === tab.id) || movedFiles.has(tab.id)) continue
-    if (tab.kind !== 'agent' && (openingZones.get(tab.id) ?? initialZone(tab.kind)) !== 'right') moveOut(tab, 'open')
+    if ((tab.kind === 'editor' || tab.kind === 'logs') && (openingZones.get(tab.id) ?? initialZone(tab.kind)) !== 'right') moveOut(tab, 'open')
   }
 }, { immediate: true, flush: 'post' })
 
@@ -68,9 +69,9 @@ watch([open, () => [...targets.keys()]], () => {
     mounted.delete(id)
     previews.delete(id)
     removeDocument(id)
-    if (id === 'logs') bottomLogs.value = undefined
+    if (id === 'logs' && !editorExpanded.value) bottomLogs.value = undefined
   }
-  for (const tab of open.value) if (targets.has(tab.id)) mounted.add(tab.id)
+  for (const tab of open.value) if (tab.kind === 'editor' && targets.has(tab.id)) mounted.add(tab.id)
 }, { immediate: true })
 const surfaces = computed(() => open.value.filter(tab => mounted.has(tab.id)))
 function register(id: string, instance: unknown) {
@@ -87,10 +88,11 @@ onBeforeUnmount(() => editors.clear())
 </script>
 
 <template>
+  <Teleport :to="targets.get('logs') ?? parking"><LogsPane /></Teleport>
+  <Teleport :to="targets.get('agent') ?? parking"><AgentPanel /></Teleport>
   <Teleport v-for="tab in surfaces" :key="workspaceStore.workspacePath.value + ':' + identities.get(tab.id)"
     :to="targets.get(tab.id) ?? parking">
-    <LogsPane v-if="tab.kind === 'logs'" />
-    <CodeEditor v-else-if="tab.kind === 'editor'" :path="tab.path"
+    <CodeEditor v-if="tab.kind === 'editor'" :path="tab.path"
       :ref="instance => register(tab.id, instance)"
       :md-view-mode="(previews.get(tab.id) ?? /\.md$/i.test(tab.path)) ? 'preview' : 'source'" />
   </Teleport>

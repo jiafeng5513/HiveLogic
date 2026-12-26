@@ -8,7 +8,7 @@ import { workspaceStore } from '../../stores/workspace'
 import { dockLayout, initialZone, recordMove } from '../../stores/dockLayout'
 import { requestWorkspaceUiPersist } from '../../utils/workspaceUiPersist'
 import MoveMenu from './MoveMenu.vue'
-import { activeDocument, activateDocument, documents, removeDocument, bottomLogs, showLogs,
+import { editorExpanded, activeDocument, activateDocument, documents, removeDocument, bottomLogs, showLogs,
   resetPlacement, startTransfer, vOutlet, previews, editors } from './placement'
 import StudyPanel from '../StudyPanel.vue'
 
@@ -268,7 +268,7 @@ function adjust(event: KeyboardEvent) {
           </button>
         </div>
       </div>
-      <div v-if="activeDocument && !mainReport" :key="activeDocument" class="main-surface" tabindex="-1">
+      <div v-if="!editorExpanded && activeDocument && !mainReport" :key="activeDocument" class="main-surface" tabindex="-1">
         <div class="main-tools">
           <span class="file-path" :title="activeDocument.slice(5)">{{ activeDocument.slice(5) }}</span>
           <button v-if="markdown" class="pin" @click="previews.set(activeDocument, !preview)">
@@ -326,7 +326,7 @@ function adjust(event: KeyboardEvent) {
           </button>
         </div>
         <div v-show="!collapsed" id="study-body">
-          <div v-if="bottomLogs" v-show="showLogs" v-outlet="'logs'" class="log-slot" />
+          <div v-if="bottomLogs && !editorExpanded" v-show="showLogs" v-outlet="'logs'" class="log-slot" />
           <Teleport v-for="item in items" :key="item.id" to="#report-main" :disabled="!inMain(item)">
             <StudyPanel v-show="current === item || mainReport === item"
               :active="(review === item.id || (!review && (mainReport ?? current) === item)) && sourceKey(item.source) === key"

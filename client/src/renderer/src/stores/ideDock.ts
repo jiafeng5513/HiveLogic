@@ -1,10 +1,10 @@
-import { focusMoved, documents, bottomLogs } from '../components/dock/placement'
+import { focusMoved, documents, bottomLogs, editorExpanded, removeDocument, showLogs } from '../components/dock/placement'
 import { initialZone } from './dockLayout'
 import { reactive, readonly } from 'vue'
 import { requestWorkspaceUiPersist } from '../utils/workspaceUiPersist'
 
 /** Builtin panel kinds (unique across the dock tree). */
-export type BuiltinDockKind = 'agent' | 'logs'
+export type BuiltinDockKind = 'agent' | 'logs' | 'files'
 
 export type DockTab =
   | { id: BuiltinDockKind; kind: BuiltinDockKind }
@@ -39,6 +39,7 @@ export type DockDragPayload = {
 
 export const DOCK_ADDABLE: { id: BuiltinDockKind | 'editor'; label: string; disabled?: boolean }[] = [
   { id: 'editor', label: '文件' },
+  { id: 'files', label: '文件树' },
   { id: 'agent', label: 'Agent' },
   { id: 'logs', label: '日志' }
 ]
@@ -78,6 +79,7 @@ export function dockTabLabel(tab: DockTab): string {
     const i = n.lastIndexOf('/')
     return i >= 0 ? n.slice(i + 1) : n
   }
+  if (tab.kind === 'files') return '文件树'
   if (tab.kind === 'agent') return 'Agent'
   return '日志'
 }
@@ -219,6 +221,7 @@ function prune(node: DockNode): DockNode | null {
 function rightTree(): DockNode | null {
   if (!state.tree) return null
   const tree = cloneNode(state.tree)
+  if (editorExpanded.value) return tree
   for (const leaf of collectLeaves(tree)) {
     leaf.tabs = leaf.tabs.filter(tab => !documents.has(tab.id) && !(tab.id === 'logs' && bottomLogs.value))
     ensureActive(leaf)
@@ -230,7 +233,7 @@ function isDockTab(raw: unknown): raw is DockTab {
   if (!raw || typeof raw !== 'object') return false
   const t = raw as DockTab
   // Legacy 'params' tabs are dropped — params now live in the left dock.
-  if (t.kind === 'agent' || t.kind === 'logs') {
+  if (t.kind === 'agent' || t.kind === 'logs' || t.kind === 'files') {
     return t.id === t.kind
   }
   if (t.kind === 'editor') {
@@ -283,6 +286,72 @@ const state = reactive<IdeDockState>({
   tree: createDefaultDockTree()
 })
 
+// The inactive tree stores geometry and tool placement. Only the active tree owns
+// the list of open files. Reconcile by tab ID before switching or serializing.
+let other: DockNode | null = null
+
+function expandedDefault(): DockNode {
+  return {
+    type: 'split', id: uid('split'), direction: 'vertical', sizes: [18, 58, 24],
+    children: [
+      createLeaf([builtinTab('files')]),
+      { type: 'split', id: uid('split'), direction: 'horizontal', sizes: [74, 26],
+        children: [createLeaf([emptyEditorTab()]), createLeaf([builtinTab('logs')])] },
+      createLeaf([builtinTab('agent')])
+    ]
+  }
+}
+
+function withOpenFiles(layout: DockNode | null, active?: string | null): DockNode | null {
+  const paths = listOpenEditorPaths().filter(Boolean)
+  const pending = new Map(paths.map(path => [fileTabId(path), editorTab(path)]))
+  if (!layout) return paths.length ? createLeaf([...pending.values()], active) : null
+  const tree = cloneNode(layout)
+  const leaves = collectLeaves(tree)
+  const target = leaves.find(l => l.tabs.some(t => t.kind === 'editor')) ?? leaves[0]
+  for (const leaf of leaves) {
+    const wasEditor = leaf.tabs.some(t => t.kind === 'editor')
+    leaf.tabs = leaf.tabs.filter(tab => tab.kind !== 'editor' || pending.delete(tab.id))
+    if (wasEditor && !paths.length && leaf === target) leaf.tabs.push(emptyEditorTab())
+  }
+  target.tabs.push(...pending.values())
+  for (const leaf of leaves) {
+    if (active && leaf.tabs.some(t => t.id === active)) leaf.activeTabId = active
+    ensureActive(leaf)
+  }
+  return prune(tree)
+}
+
+function switchLayout(activePath: string | null) {
+  const current = exportTree()
+  const next = withOpenFiles(!editorExpanded.value && !other ? expandedDefault() : other,
+    activePath ? fileTabId(activePath) : null)
+  other = current
+  editorExpanded.value = !editorExpanded.value
+  setTree(next)
+}
+
+function resetLayout(activePath: string | null) {
+  const base = editorExpanded.value ? expandedDefault() : createDefaultDockTree()
+  if (!editorExpanded.value) {
+    for (const id of documents.keys()) if (id.startsWith('file:')) removeDocument(id)
+    bottomLogs.value = undefined
+    showLogs.value = false
+  }
+  setTree(withOpenFiles(base, activePath ? fileTabId(activePath) : null))
+}
+
+function exportLayouts() {
+  const current = exportTree()
+  const inactive = other || editorExpanded.value ? withOpenFiles(other) : null
+  return editorExpanded.value ? { normal: inactive, full: current } : { normal: current, full: inactive }
+}
+
+function restoreExpanded(raw?: unknown) {
+  editorExpanded.value = false
+  other = raw ? withOpenFiles(hydrateNode(raw)) : null
+}
+
 type TreeListener = () => void
 const listeners = new Set<TreeListener>()
 
@@ -314,12 +383,14 @@ async function checkedTree(raw: unknown): Promise<DockNode | null> {
 
 /** Replace tree from disk / migration (caller suppresses persist). */
 function hydrateFromDisk(raw: unknown): void {
+  restoreExpanded()
   const parsed = hydrateNode(raw)
   state.tree = raw === null ? null : parsed ?? createDefaultDockTree()
   for (const fn of listeners) fn()
 }
 
 function resetForWorkspace(): void {
+  restoreExpanded()
   state.tree = createDefaultDockTree()
   for (const fn of listeners) fn()
 }
@@ -371,6 +442,9 @@ function closeTab(leafId: string, tabId: string): DockNode | null {
     const leaf = findLeaf(root, leafId)
     if (!leaf) return root
     leaf.tabs = leaf.tabs.filter((t) => t.id !== tabId)
+    if (editorExpanded.value && !leaf.tabs.length && tabId.startsWith('file:') && tabId !== 'file:') {
+      leaf.tabs.push(emptyEditorTab())
+    }
     ensureActive(leaf)
     return root
   })
@@ -664,14 +738,16 @@ function onChange(fn: TreeListener): () => void {
 }
 
 function opensOnRight(id: string): boolean {
+  if (editorExpanded.value) return false
   if (documents.has(id) || (id === 'logs' && bottomLogs.value)) return false
   if (state.tree && findTabLocation(state.tree, id)) return true
   return initialZone(id === 'logs' ? 'logs' : 'editor') === 'right'
 }
 
 export const ideDockStore = {
+  switchLayout, resetLayout, exportLayouts, restoreExpanded,
   moveEditor(oldPath: string, path: string) {
-    replaceRoot(root => {
+    function rename(root: DockNode) {
       const from = fileTabId(oldPath)
       for (const leaf of collectLeaves(root)) {
         const index = leaf.tabs.findIndex(tab => tab.id === from)
@@ -680,7 +756,9 @@ export const ideDockStore = {
         if (leaf.activeTabId === from) leaf.activeTabId = fileTabId(path)
       }
       return root
-    })
+    }
+    if (other) rename(other)
+    replaceRoot(rename)
   },
   opensOnRight,
   state: readonly(state),

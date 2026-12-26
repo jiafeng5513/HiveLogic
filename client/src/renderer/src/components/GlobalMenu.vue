@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { changeEditorLayout } from '../composables/editorLayout'
 import { history, picker, navigationKeys } from '../stores/editorNavigation'
 import { saveAll, saveFile, hasChanges, modified } from '../stores/editorDocuments'
 import { workspaceStore } from '../stores/workspace'
@@ -81,6 +82,8 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
       <button role="menuitem" :disabled="!history.forward.value.length" @click="close(); workspaceStore.go('forward')">前进　{{ navigationKeys[1] }}</button>
       <div class="sep" />
       <div class="section-label muted">布局模式</div>
+      <button role="menuitem" @mousedown.prevent @click="close(); changeEditorLayout()">最大化编辑工作区</button>
+      <button role="menuitem" @mousedown.prevent @click="close(); changeEditorLayout(true)">重置右栏布局</button>
       <button
         type="button"
         role="menuitem"

@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as monaco from 'monaco-editor'
 import { workspaceStore } from '../stores/workspace'
 import { layoutStore } from '../stores/layout'
+import { changingLayout } from './dock/placement'
 import { pendingLocation } from '../stores/editorNavigation'
 import { canCloseDocuments, modified, registerDocument } from '../stores/editorDocuments'
 import { renderMarkdown } from '../utils/markdown'
@@ -151,7 +152,7 @@ onMounted(async () => {
   editor.onDidFocusEditorText(() => {
     if (currentPath.value) workspaceStore.syncActiveEditor(currentPath.value)
   })
-  editor.onDidBlurEditorWidget(() => binding?.blur())
+  editor.onDidBlurEditorWidget(() => { if (!changingLayout.value) binding?.blur() })
   await loadActiveFile()
   applyLocation()
 })

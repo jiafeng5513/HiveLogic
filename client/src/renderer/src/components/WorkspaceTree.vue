@@ -191,7 +191,14 @@ function drag(e: DragEvent) {
   dragging = path
   e.dataTransfer?.setData('application/x-hivelogic-file', path)
 }
+function acceptFileDrag(e: DragEvent) {
+  if (!dragging) return false
+  e.preventDefault()
+  e.stopPropagation()
+  return true
+}
 function drop(e: DragEvent) {
+  if (!acceptFileDrag(e)) return
   const path = dragging
   dragging = ''
   const dest = row(e)
@@ -251,7 +258,7 @@ defineExpose({ expandAll, collapseAll })
     <ScriptWizard v-if="wizard" :folder="wizard" :subdir="directory.split('/').slice(1).join('/')"
       @close="wizard = undefined" />
     <ul class="tree-list" role="tree" @click.capture="selectRow" @contextmenu.prevent.stop="context"
-      @dragstart.stop="drag" @dragend="dragging = ''" @dragover.prevent.stop @drop.prevent.stop="drop">
+      @dragstart.stop="drag" @dragend="dragging = ''" @dragover="acceptFileDrag" @drop="drop">
       <WorkspaceTreeNodeRow
         v-for="node in visibleNodes"
         :key="node.path"

@@ -97,12 +97,13 @@ const state = reactive<WorkspaceState>({
 
 function buildLocalPayload(): WorkspaceLocalFile {
   const root = state.current?.path
-  const ideRaw = ideDockStore.exportTree()
+  const { normal: ideRaw, full } = ideDockStore.exportLayouts()
   return {
     version: LOCAL_CONFIG_VERSION,
     workbench: layoutStore.exportWorkbench(),
     dock: exportDockLayout(root ?? ''),
     leftDockTree: leftDockStore.exportTree(),
+    expandedDockTree: root && full ? rewriteIdeDockPaths(full, root, 'toRel') : undefined,
     ideDockTree: root && ideRaw ? rewriteIdeDockPaths(ideRaw, root, 'toRel') : ideRaw,
     tabs: tabsStore.exportSession(),
     chartLayouts: layoutsStore.exportUserLayouts(),
@@ -130,6 +131,8 @@ function applyLocalConfig(root: string, data: WorkspaceLocalFile | null): void {
       ideDockStore.resetForWorkspace()
     }
 
+    if (data?.expandedDockTree)
+      ideDockStore.restoreExpanded(rewriteIdeDockPaths(data.expandedDockTree, root, 'toAbs'))
     hydrateDockLayout(data?.dock)
     layoutsStore.bootstrapWorkspace(root, data?.chartLayouts ?? null)
     tabsStore.bootstrapWorkspace(root, data?.tabs ?? null)
