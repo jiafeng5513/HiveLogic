@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modified } from '../../stores/editorDocuments'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Splitpanes, Pane } from 'splitpanes'
 import type { MdViewMode } from '../CodeEditor.vue'
@@ -94,6 +95,19 @@ const addableItems = computed(() => {
   }))
 })
 
+const tabStrip = ref<HTMLElement>()
+function showActiveTab() {
+  tabStrip.value?.querySelector<HTMLElement>('.tab.active')?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
+}
+watch(() => props.leaf.activeTabId, showActiveTab, { flush: 'post' })
+function scrollTabs(event: WheelEvent) {
+  const strip = tabStrip.value
+  if (strip && strip.scrollWidth > strip.clientWidth && Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+    event.preventDefault()
+    strip.scrollLeft += event.deltaY
+  }
+}
+
 watch(activeEditorPath, (path) => {
   if (path) workspaceStore.syncActiveEditor(path)
 }, { immediate: true })
@@ -174,6 +188,7 @@ function onFileTreeSplit(payload: SplitpanesResizePayload): void {
 
 function onTabDragStart(ev: DragEvent, tab: DockTab): void {
   if (!ev.dataTransfer) return
+  showActiveTab()
   ensureDockDragCleanup()
   if (tab.kind === 'logs' || (tab.kind === 'editor' && tab.path)) {
     startTransfer(ev, tab.kind === 'logs' ? 'bottom' : 'main', () => moveOut(tab))
@@ -268,6 +283,7 @@ function onDocClick(event: MouseEvent): void {
 }
 
 onMounted(() => {
+  showActiveTab()
   ensureDockDragCleanup()
   document.addEventListener('mousedown', onDocClick)
 })
@@ -293,24 +309,26 @@ onBeforeUnmount(() => {
       @drop="onTabBarDrop($event)"
     >
       <div v-if="chromeHost" class="tabs-drag-fill" aria-hidden="true" />
-      <button
-        v-for="tab in leaf.tabs"
-        :key="tab.id"
-        type="button"
-        class="tab"
-        :class="{ active: tab.id === leaf.activeTabId }"
-        draggable="true"
-        :title="tab.kind === 'editor' ? tab.path : dockTabLabel(tab)"
-        @click="selectTab(tab)"
-        @dragstart="onTabDragStart($event, tab)"
-        @dragend="onTabDragEnd"
-        @dragover="onTabBarDragOver"
-        @drop="onTabBarDrop($event, tab.id)"
-      >
-        <span class="tab-label">{{ dockTabLabel(tab) }}</span>
-        <MoveMenu v-if="tab.kind === 'logs'" to="bottom" @move="moveOut(tab)" />
-        <span class="tab-close" title="关闭" @click="closeTab(tab, $event)">×</span>
-      </button>
+      <div ref="tabStrip" class="tab-strip" @wheel="scrollTabs">
+        <button
+          v-for="tab in leaf.tabs"
+          :key="tab.id"
+          type="button"
+          class="tab"
+          :class="{ active: tab.id === leaf.activeTabId }"
+          draggable="true"
+          :title="tab.kind === 'editor' ? tab.path : dockTabLabel(tab)"
+          @click="selectTab(tab)"
+          @dragstart="onTabDragStart($event, tab)"
+          @dragend="onTabDragEnd"
+          @dragover="onTabBarDragOver"
+          @drop="onTabBarDrop($event, tab.id)"
+        >
+          <span class="tab-label">{{ dockTabLabel(tab) }}</span>
+          <MoveMenu v-if="tab.kind === 'logs'" to="bottom" @move="moveOut(tab)" />
+          <span class="tab-close" :class="{ dirty: tab.kind === 'editor' && modified(tab.path) }" title="关闭" @click="closeTab(tab, $event)">×</span>
+        </button>
+      </div>
 
       <div ref="plusRoot" class="plus-wrap">
         <button type="button" class="plus-btn" title="添加面板" @click="togglePlus">+</button>
@@ -498,6 +516,14 @@ onBeforeUnmount(() => {
   -webkit-app-region: no-drag;
 }
 
+.tab-strip {
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 2px;
+}
+
 .tab {
   display: inline-flex;
   align-items: center;
@@ -527,6 +553,7 @@ onBeforeUnmount(() => {
 }
 
 .tab-close {
+  flex-shrink: 0;
   display: inline-flex;
   width: 14px;
   height: 14px;
@@ -536,6 +563,18 @@ onBeforeUnmount(() => {
   opacity: 0.5;
   font-size: 13px;
   line-height: 1;
+}
+
+.tab-close.dirty:not(:hover) {
+  font-size: 0;
+  opacity: 1;
+}
+.tab-close.dirty:not(:hover)::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
 .tab-close:hover {

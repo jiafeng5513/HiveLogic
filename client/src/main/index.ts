@@ -1,3 +1,4 @@
+import { applyFileAction, listPyFilesInDir } from './workspaceFiles'
 import { createScript } from './createScript'
 import { prepareHistory } from './history'
 import { StudyJobs } from './study'
@@ -10,6 +11,7 @@ import {
   readdirSync,
   readFileSync,
   writeFileSync,
+  lstatSync,
   statSync,
   cpSync,
   watch,
@@ -360,15 +362,12 @@ function toWorkspaceResult(dir: string): WorkspaceResult {
   return { path: dir, name: basename(dir) }
 }
 
-let studyWatcher: FSWatcher | null = null
 let indicatorWatcher: FSWatcher | null = null
 let watchedIndicatorsDir: string | null = null
 /** Paths we wrote ourselves — ignore fs.watch echo briefly. */
 const selfWriteIgnoreUntil = new Map<string, number>()
 
 function stopWatchingIndicators(): void {
-  studyWatcher?.close()
-  studyWatcher = null
   indicatorWatcher?.close()
   indicatorWatcher = null
   watchedIndicatorsDir = null
@@ -380,33 +379,15 @@ function startWatchingIndicators(workspacePath: string, win: BrowserWindow | nul
   stopWatchingIndicators()
   watchedIndicatorsDir = dir
   try {
-    indicatorWatcher = watch(dir, { persistent: true }, (_event, filename) => {
-      if (!filename) return
-      const name = String(filename)
-      if (!name.endsWith('.py')) return
-      const full = join(dir, name)
-      const until = selfWriteIgnoreUntil.get(full) ?? 0
-      if (Date.now() < until) return
-      const target = win && !win.isDestroyed() ? win : BrowserWindow.getAllWindows()[0]
-      if (!target || target.isDestroyed()) return
-      try {
-        const { webContents } = target
-        if (!webContents || webContents.isDestroyed()) return
-        webContents.send(IPC.indicatorFileChanged, { path: full, event: String(_event) })
-      } catch {
-        /* destroyed race */
-      }
-    })
-  } catch (error) {
-    broadcastAppLog('main', `watch indicators failed: ${String(error)}`, 'error')
-    stopWatchingIndicators()
-  }
-  try {
-    studyWatcher = watch(workspacePath, { persistent: false, recursive: true }, (_, filename) => {
+    indicatorWatcher = watch(workspacePath, { recursive: true }, (_, filename) => {
       if (!filename || !win || win.isDestroyed() || win.webContents.isDestroyed()) return
       const rel = String(filename).replaceAll('\\', '/')
-      if (!/^(library|research|strategies)\/.*\.py$/.test(rel) && rel !== 'indicators/breakout.py') return
-      win.webContents.send(IPC.indicatorFileChanged, { path: join(workspacePath, rel), event: 'source' })
+      if (!/^(library|research|strategies|indicators)(\/|$)/.test(rel) || /(^|\/)(\.|__pycache__)/.test(rel)) return
+      const path = join(workspacePath, rel)
+      const until = selfWriteIgnoreUntil.get(path)
+      if (until && Date.now() < until && existsSync(path)) return
+      selfWriteIgnoreUntil.delete(path)
+      win.webContents.send(IPC.indicatorFileChanged, { path, event: rel.endsWith('.py') ? 'source' : 'tree' })
     })
   } catch (error) {
     broadcastAppLog('main', `工作区监听失败: ${String(error)}`, 'error')
@@ -440,26 +421,8 @@ const TREE_SKIP = new Set([
   '.mypy_cache'
 ])
 
-function listPyFilesInDir(dir: string): IndicatorFile[] {
-  if (!existsSync(dir)) return []
-  return readdirSync(dir)
-    .filter((name) => name.endsWith('.py'))
-    .map((name) => ({
-      name,
-      path: join(dir, name)
-    }))
-    .filter((item) => {
-      try {
-        return statSync(item.path).isFile()
-      } catch {
-        return false
-      }
-    })
-    .sort((a, b) => a.name.localeCompare(b.name))
-}
-
 function buildWorkspaceTree(dir: string, depth = 0): WorkspaceTreeNode[] {
-  if (depth > 8 || !existsSync(dir)) return []
+  if (!existsSync(dir)) return []
   let names: string[] = []
   try {
     names = readdirSync(dir)
@@ -476,7 +439,7 @@ function buildWorkspaceTree(dir: string, depth = 0): WorkspaceTreeNode[] {
     const full = join(dir, name)
     let st
     try {
-      st = statSync(full)
+      st = lstatSync(full)
     } catch {
       continue
     }
@@ -525,7 +488,7 @@ function seedWorkspaceFromTemplate(targetDir: string): void {
   mkdirSync(join(targetDir, 'strategies'), { recursive: true })
 }
 
-function windowFromEvent(event: Electron.IpcMainInvokeEvent): BrowserWindow | null {
+function windowFromEvent(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): BrowserWindow | null {
   return BrowserWindow.fromWebContents(event.sender)
 }
 
@@ -601,6 +564,32 @@ function registerIpc(): void {
     })
   )
 
+  ipcMain.on(IPC.confirmEditor, (event, paths: string[], run: boolean) => {
+    const owner = windowFromEvent(event)
+    if (!owner) { event.returnValue = 'cancel'; return }
+    const choice = dialog.showMessageBoxSync(owner, {
+      type: 'question', defaultId: 0, cancelId: 2, noLink: true,
+      message: run ? '策略或公共算法有未保存的修改' : '保存对以下文件的修改吗？',
+      detail: paths.join('\n') + (run ? '\n使用已保存版本会保留编辑器中的草稿。' : '\n选择不保存将丢失未保存的修改。'),
+      buttons: run ? ['保存后运行', '使用已保存版本', '取消'] : ['保存', '不保存', '取消']
+    })
+    event.returnValue = ['save', 'skip', 'cancel'][choice] ?? 'cancel'
+  })
+
+  ipcMain.on(IPC.saveEditorFile, (event, path: string, text: string, disk: string) => {
+    try {
+      const current = readFileSync(path, 'utf-8')
+      if (current !== disk && current !== text) throw new Error('磁盘文件已被外部修改，请先核对内容，避免覆盖。')
+      if (current !== text) {
+        writeFileSync(path, text, 'utf-8')
+        selfWriteIgnoreUntil.set(path, Date.now() + 1000)
+      }
+      event.returnValue = null
+    } catch (error) {
+      event.returnValue = String(error)
+    }
+  })
+
   ipcMain.handle(IPC.readTextFile, async (_event, filePath: string): Promise<string> => {
     return readFileSync(filePath, 'utf-8')
   })
@@ -642,6 +631,10 @@ function registerIpc(): void {
       if (!existsSync(workspacePath) || !statSync(workspacePath).isDirectory()) {
         return []
       }
+      for (const name of ['library', 'research']) {
+        const dir = join(workspacePath, name)
+        if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+      }
       return buildWorkspaceTree(workspacePath)
     }
   )
@@ -680,9 +673,13 @@ function registerIpc(): void {
     if (!watchedIndicatorsDir || resolve(workspace, 'indicators') !== watchedIndicatorsDir)
       throw new Error('工作区已切换，请重新打开研究')
   }
-  ipcMain.handle(IPC.createScript, (_event, workspace: string, folder: 'indicators' | 'strategies', filename: string, source: string) => {
+  ipcMain.handle(IPC.workspaceFile, (_, workspace: string, action: import('../shared/ipc').FileAction) => {
     checkWorkspace(workspace)
-    return createScript(workspace, folder, filename, source)
+    return applyFileAction(workspace, action, shell)
+  })
+  ipcMain.handle(IPC.createScript, (_event, workspace: string, folder: 'indicators' | 'strategies', filename: string, source: string, subdir?: string) => {
+    checkWorkspace(workspace)
+    return createScript(workspace, folder, filename, source, subdir)
   })
   ipcMain.handle(IPC.describeStrategy, ({ sender }, workspace: string, strategy: string, id: string) => {
     checkWorkspace(workspace)
@@ -767,7 +764,7 @@ app.whenReady().then(() => {
   })
 })
 
-app.on('before-quit', () => {
+app.on('will-quit', () => {
   stopWatchingIndicators()
   void stopPythonRuntime()
 })

@@ -38,6 +38,7 @@ export type WorkspaceLocalFile = {
   chartLayouts?: unknown[]
   /** Workspace-relative indicator script paths. */
   enabledIndicators?: string[]
+  scripts?: import('../stores/scriptSettings').ScriptSettings
   /** Chart watchlist: `{ symbol, market }` or legacy plain symbol strings. */
   watchlist?: unknown[]
   /** 宫格拖拽比例，键为 `hivelogic:grid-tracks:${tabId}:${layout}` */

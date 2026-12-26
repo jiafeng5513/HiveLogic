@@ -2,8 +2,10 @@
 import { computed } from 'vue'
 import { version as appVersion } from '../../../../package.json'
 import { workspaceStore } from '../stores/workspace'
+import { activeIndicatorErrors } from '../python/orchestrator'
 import { tabsStore } from '../stores/tabs'
 
+const failures = computed(activeIndicatorErrors)
 const pythonLabel = computed(() => {
   const err = workspaceStore.state.pythonLastError || ''
   if (err.includes('未配置') || err.includes('sdk/.venv')) {
@@ -54,6 +56,9 @@ function openPythonSettings(): void {
     >
       {{ pythonLabel }}
     </button>
+    <span v-if="failures.length" class="item" role="status" :title="failures.join('\n')">
+      ⚠ {{ failures.length }} 个指标更新失败
+    </span>
     <span class="spacer" />
     <span class="item path" :title="workspaceStore.workspacePath.value">
       {{ workspaceStore.workspacePath.value }}

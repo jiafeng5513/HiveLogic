@@ -7,7 +7,9 @@ import type {
   WorkspaceTreeNode
 } from '../../../shared/ipc'
 import { exportDockLayout, hydrateDockLayout } from './dockLayout'
-import { resetPlacement } from '../components/dock/placement'
+import { exportScripts, hydrateScripts, relocateScripts } from './scriptSettings'
+import { fromWorkspaceRelative } from '../utils/workspacePaths'
+import { movedFiles, resetPlacement } from '../components/dock/placement'
 import { tabsStore } from './tabs'
 import { layoutsStore } from './layouts'
 import { layoutStore } from './layout'
@@ -15,7 +17,7 @@ import { ideDockStore } from './ideDock'
 import { leftDockStore } from './leftDock'
 import { chartStore } from './chart'
 import { exportGridTracks, hydrateGridTracks } from '../utils/gridTrackResize'
-import { invalidateSources, schedulePythonRecalculate } from '../python/orchestrator'
+import { unloadPythonIndicator, invalidateSources } from '../python/orchestrator'
 import {
   clearMigratedLocalStorageKeys,
   clearWorkspaceUiPersist,
@@ -31,6 +33,14 @@ import {
   withUiPersistSuppressed,
   type WorkspaceLocalFile
 } from '../utils/workspaceUiPersist'
+
+import { modified, canCloseDocuments, onEditorSave } from './editorDocuments'
+
+onEditorSave(path => {
+  layoutStore.appendLog('已保存 ' + path)
+  if (path.endsWith('.py') && (isUnderDir(path, 'indicators') || isUnderDir(path, 'library')))
+    invalidateSources()
+})
 
 const RECENT_KEY = 'hivelogic.recentWorkspaces'
 const LAST_KEY = 'hivelogic.lastWorkspace'
@@ -50,7 +60,7 @@ type WorkspaceState = {
   activeIndicatorPath: string | null
   /** Indicator scripts currently enabled on charts (capsule switches). */
   enabledIndicatorPaths: string[]
-  /** Bumps when active editor file changes on disk (external editor). */
+  changedFiles: string[]
   activeFileEpoch: number
   pythonStatus: PythonRuntimeStatus
   pythonPort: number | null
@@ -77,6 +87,7 @@ const state = reactive<WorkspaceState>({
   activeIndicatorPath: null,
   enabledIndicatorPaths: [],
   activeFileEpoch: 0,
+  changedFiles: [],
   pythonStatus: 'stopped',
   pythonPort: null,
   pythonLastError: null,
@@ -94,6 +105,7 @@ function buildLocalPayload(): WorkspaceLocalFile {
     ideDockTree: root && ideRaw ? rewriteIdeDockPaths(ideRaw, root, 'toRel') : ideRaw,
     tabs: tabsStore.exportSession(),
     chartLayouts: layoutsStore.exportUserLayouts(),
+    scripts: exportScripts(),
     enabledIndicators: root
       ? enabledIndicatorsToRelative(root, state.enabledIndicatorPaths)
       : state.enabledIndicatorPaths,
@@ -105,6 +117,7 @@ function buildLocalPayload(): WorkspaceLocalFile {
 function applyLocalConfig(root: string, data: WorkspaceLocalFile | null): void {
   withUiPersistSuppressed(() => {
     resetPlacement()
+    hydrateScripts(data?.scripts)
     layoutStore.hydrateWorkbench(data?.workbench ?? null)
     if (data?.leftDockTree != null) leftDockStore.hydrateFromDisk(data.leftDockTree)
     else leftDockStore.resetForWorkspace()
@@ -172,9 +185,10 @@ function remember(ws: WorkspaceResult): void {
 
 function isUnderDir(filePath: string, dirName: string): boolean {
   const n = normPath(filePath)
-  return n.includes(`/${dirName.toLowerCase()}/`) || n.endsWith(`/${dirName.toLowerCase()}`)
+  return !!state.current && n.startsWith(normPath(state.current.path).replace(/\/$/, '') + '/' + dirName + '/')
 }
 
+let listGeneration = 0
 async function refreshWorkspaceLists(): Promise<void> {
   if (!state.current) {
     state.indicators = []
@@ -186,12 +200,13 @@ async function refreshWorkspaceLists(): Promise<void> {
     return
   }
   const root = state.current.path
+  const generation = ++listGeneration
   const [indicators, strategies, tree] = await Promise.all([
     window.api.listIndicators(root),
     window.api.listStrategies(root),
     window.api.listWorkspaceTree(root)
   ])
-  if (state.current?.path !== root) return
+  if (state.current?.path !== root || generation !== listGeneration) return
   state.indicators = indicators
   state.strategies = strategies
   state.workspaceTree = tree
@@ -204,6 +219,7 @@ async function refreshWorkspaceLists(): Promise<void> {
   }
 
   const known = new Set(state.indicators.map((item) => normPath(item.path)))
+  for (const path of state.enabledIndicatorPaths) if (!known.has(normPath(path))) unloadPythonIndicator(path)
   let enabled = state.enabledIndicatorPaths.filter((p) => known.has(normPath(p)))
   // 只有从未写入过 enabledIndicators 时才默认启用一个。用户显式关掉全部（[]）必须保留。
   if (
@@ -240,22 +256,56 @@ async function startIndicatorWatch(workspacePath: string): Promise<void> {
     layoutStore.appendLog(`[watch] 启动失败: ${String(error)}`)
     return
   }
-  unsubscribeIndicatorWatch = window.api.onIndicatorFileChanged((payload) => {
-    if (payload.event === 'source') {
-      if (isUnderDir(payload.path, 'strategies')) {
-        void refreshWorkspaceLists()
-        return
-      }
-      invalidateSources()
-      return
-    }
-    const active = state.activeIndicatorPath
-    if (!active || normPath(active) !== normPath(payload.path)) return
-    layoutStore.appendLog(`[watch] 外部变更 ${payload.path}`)
-    state.activeFileEpoch += 1
-    schedulePythonRecalculate('fs-watch', 350)
-    void refreshWorkspaceLists()
+  let timer: number | undefined
+  const changes = new Set<string>()
+  const stop = window.api.onIndicatorFileChanged(({ path, event }) => {
+    changes.add(path)
+    window.clearTimeout(timer)
+    timer = window.setTimeout(() => {
+      if (workspacePath !== state.current?.path) return
+      void refreshWorkspaceLists()
+      state.changedFiles = [...changes]
+      changes.clear()
+      state.activeFileEpoch++
+    }, 160)
+    if (event === 'tree') return
+    if (isUnderDir(path, 'indicators') || isUnderDir(path, 'library')) invalidateSources()
   })
+  unsubscribeIndicatorWatch = () => { window.clearTimeout(timer); stop() }
+}
+
+async function fileAction(action: import('../../../shared/ipc').FileAction) {
+  const root = state.current?.path
+  if (!root) return
+  const source = fromWorkspaceRelative(root, action.path)
+  const under = (p: string) => p === source || p.startsWith(source + (source.includes('\\') ? '\\' : '/'))
+  const open = ideDockStore.listOpenEditorPaths()
+  if (action.op === 'trash' && open.some(p => under(p) && modified(p)))
+    throw new Error('请先保存或关闭待删除的文件及其中的草稿')
+  const target = action.op === 'move' ? fromWorkspaceRelative(root, action.target) : ''
+  if (target && open.some(p => p === target || normPath(p).startsWith(normPath(target) + '/')))
+    throw new Error('目标位置有打开的文档，请先关闭')
+  await window.api.workspaceFile(root, action)
+  if (root !== state.current?.path || action.op === 'show') return
+  if (action.op === 'move' || action.op === 'trash')
+    relocateScripts(action.path, action.op === 'move' ? action.target : undefined)
+  if (target) {
+    const remap = (path: string) => under(path) ? target + path.slice(source.length) : path
+    for (const path of open.filter(under)) {
+      movedFiles.set(ideDockStore.fileTabId(remap(path)), ideDockStore.fileTabId(path))
+      ideDockStore.moveEditor(path, remap(path))
+    }
+    state.editorTabs = state.editorTabs.map(remap)
+    if (state.activeEditorPath) state.activeEditorPath = remap(state.activeEditorPath)
+    if (state.activeIndicatorPath) state.activeIndicatorPath = remap(state.activeIndicatorPath)
+    for (const path of state.enabledIndicatorPaths.filter(under)) unloadPythonIndicator(path)
+    state.enabledIndicatorPaths = state.enabledIndicatorPaths.map(remap)
+    persistEnabledIndicators(state.enabledIndicatorPaths)
+  }
+  if (action.op === 'trash') for (const path of open.filter(under)) closeEditorTab(path)
+  if (action.op === 'file') openEditorFile(source)
+  await refreshWorkspaceLists()
+  if (target || action.op === 'trash') invalidateSources()
 }
 
 let openGeneration = 0
@@ -278,6 +328,7 @@ async function openWorkspace(ws: WorkspaceResult): Promise<void> {
   if (token !== openGeneration) return
   if (state.current) await flushWorkspaceUiPersist()
   if (token !== openGeneration) return
+  if (state.current && !canCloseDocuments()) return
   clearWorkspaceUiPersist()
   state.current = ws
   remember(ws)
@@ -306,17 +357,18 @@ async function pickOpen(): Promise<boolean> {
   const ws = await window.api.openWorkspace()
   if (!ws) return false
   await openWorkspace(ws)
-  return true
+  return state.current?.path === ws.path
 }
 
 async function pickCreate(): Promise<boolean> {
   const ws = await window.api.createWorkspace()
   if (!ws) return false
   await openWorkspace(ws)
-  return true
+  return state.current?.path === ws.path
 }
 
 function closeWorkspace(): void {
+  if (!canCloseDocuments()) return
   openGeneration++
   unsubscribeIndicatorWatch?.()
   unsubscribeIndicatorWatch = null
@@ -347,7 +399,7 @@ async function openDefaultIfAvailable(): Promise<boolean> {
   const ws = await window.api.getDefaultWorkspace()
   if (!ws) return false
   await openWorkspace(ws)
-  return true
+  return state.current?.path === ws.path
 }
 
 async function restoreLast(): Promise<void> {
@@ -437,6 +489,7 @@ function forgetEditorTab(path: string): void {
 }
 
 function closeEditorTab(path: string): void {
+  if (!canCloseDocuments(path)) return
   forgetEditorTab(path)
   const tabId = ideDockStore.fileTabId(path)
   for (const leaf of ideDockStore.collectLeaves()) {
@@ -504,6 +557,7 @@ export const workspaceStore = {
   closeWorkspace,
   restoreLast,
   refreshIndicators,
+  fileAction,
   refreshWorkspaceLists,
   setActiveIndicator,
   isIndicatorEnabled,

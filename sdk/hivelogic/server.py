@@ -75,7 +75,8 @@ def stats_reset() -> dict[str, int]:
 
 def _prepare_workspace(script: str) -> None:
     path = Path(script).resolve()
-    if path.parent.name == "indicators" and bind_library(path.parent.parent):
+    folder = next((p for p in path.parents if p.name == "indicators" and (p.parent / "library").is_dir()), None)
+    if folder and bind_library(folder.parent):
         invalidate_scripts()
 
 

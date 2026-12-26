@@ -6,8 +6,11 @@ export const IPC = {
   saveLayoutOnExit: 'workspace:saveLayoutOnExit',
   existingFiles: 'fs:existingFiles',
   readTextFile: 'fs:readText',
+  confirmEditor: 'editor:confirm',
+  saveEditorFile: 'editor:save',
   writeTextFile: 'fs:writeText',
   listIndicators: 'workspace:listIndicators',
+  workspaceFile: 'workspace:file',
   createScript: 'workspace:createScript',
   listStrategies: 'workspace:listStrategies',
   listWorkspaceTree: 'workspace:listTree',
@@ -270,6 +273,10 @@ export type StrategyFile = {
   name: string
   path: string
 }
+
+export type FileAction =
+  | { op: 'file' | 'folder' | 'trash' | 'show'; path: string }
+  | { op: 'move' | 'copy'; path: string; target: string }
 
 export type WorkspaceTreeNode = {
   name: string

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { savePendingLayoutOnExit } from './utils/workspaceUiPersist'
+import { canCloseDocuments, installSaveSettings, saveAll, saveFile } from './stores/editorDocuments'
 import WelcomeView from './components/WelcomeView.vue'
 import Workbench from './components/Workbench.vue'
 import { workspaceStore } from './stores/workspace'
@@ -12,8 +13,27 @@ const hasWorkspace = computed(() => !!workspaceStore.state.current)
 let unsubAppLog: (() => void) | null = null
 let unsubSdkProgress: (() => void) | null = null
 
+function beforeUnload(event: BeforeUnloadEvent) {
+  if (!canCloseDocuments()) {
+    event.preventDefault()
+    event.returnValue = false
+    return
+  }
+  savePendingLayoutOnExit()
+}
+function saveShortcut(event: KeyboardEvent) {
+  if (!hasWorkspace.value || event.isComposing || !(event.metaKey || event.ctrlKey) ||
+      event.code !== 'KeyS' || event.shiftKey) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (event.repeat) return
+  if (event.altKey) saveAll()
+  else saveFile(workspaceStore.state.activeEditorPath)
+}
+const releaseSettings = installSaveSettings()
 onMounted(() => {
-  window.addEventListener('beforeunload', savePendingLayoutOnExit)
+  window.addEventListener('keydown', saveShortcut, true)
+  window.addEventListener('beforeunload', beforeUnload)
   void nextTick(() => {
     window.api.notifyUiReady()
   })
@@ -44,7 +64,9 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  window.removeEventListener('beforeunload', savePendingLayoutOnExit)
+  releaseSettings()
+  window.removeEventListener('keydown', saveShortcut, true)
+  window.removeEventListener('beforeunload', beforeUnload)
   unsubAppLog?.()
   unsubSdkProgress?.()
   unsubAppLog = null

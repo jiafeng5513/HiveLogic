@@ -4,6 +4,7 @@ import { build } from 'vite'
 
 test('a quiet close recalculates once and inputs stay with their own indicator', async t => {
   const mocks = {
+    scriptSettings: 'export function readScript() {} export function rememberScript() {}',
     layout: 'export const layoutStore = {appendLog(...args) {window.logs.push(args)}, revealInEditor() {window.jumps++}, setBottomTab() {}}',
     chartHosts: 'export const chartHosts = {get: () => ({getActiveChart: () => window.chart})}',
     tabs: `export const tabsStore = {state: {activeTabId: 'tab'},
@@ -64,7 +65,7 @@ test('a quiet close recalculates once and inputs stay with their own indicator',
       }
     }
   }
-  const { recalculateActivePythonIndicator: run } = await import(
+  const { recalculateActivePythonIndicator: run, activeIndicatorErrors } = await import(
     'data:text/javascript;base64,' + Buffer.from(entry.code).toString('base64'))
   await run('data-update')
   assert.deepEqual(calls, [['other.py', {}, close-1], ['custom.py', {}, close-1]])
@@ -89,15 +90,17 @@ test('a quiet close recalculates once and inputs stay with their own indicator',
   api.pythonReadMeta = req => req.scriptPath === 'custom.py'
     ? { meta: {}, diagnostics } : pythonReadMeta(req)
   await run('editor-save')
+  assert.match(activeIndicatorErrors()[0], /保留上次成功图层/)
   api.pythonReadMeta = pythonReadMeta
   api.pythonCalculate = req => req.scriptPath === 'custom.py'
-    ? { diagnostics } : pythonCalculate(req)
+    ? { diagnostics: { ...diagnostics, message: 'calculation failed' } } : pythonCalculate(req)
   await run('fs-watch')
   assert.equal(window.jumps, 0)
   assert.equal(window.logs.filter(([, loc]) => loc?.file === 'custom.py' && loc.line === 12).length, 2)
   assert.equal(instances.get('custom').params.period, 20)
   api.pythonCalculate = pythonCalculate
   await run('editor-save')
+  assert.deepEqual(activeIndicatorErrors(), [])
   assert.deepEqual(calls.at(-1), ['custom.py', {period:20}, close])
   assert.equal(instances.get('custom').params.period, 20)
 })

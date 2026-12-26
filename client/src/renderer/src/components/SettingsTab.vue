@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { modes, saveSettings, setDelay } from '../stores/editorDocuments'
 import { dockLayout, locations, setPreference, type ViewKind } from '../stores/dockLayout'
 import { workspaceStore } from '../stores/workspace'
 import type {
@@ -10,7 +11,7 @@ import type {
   PythonSdkProgressPayload
 } from '../../../shared/ipc'
 
-type SectionId = 'workspace' | 'python' | 'appearance' | 'shortcuts'
+type SectionId = 'editor' | 'workspace' | 'python' | 'appearance' | 'shortcuts'
 type AddMode = 'new' | 'existing'
 type NewKind = 'venv' | 'conda' | 'uv'
 type ExistingKind = 'python' | 'venv' | 'conda' | 'uv'
@@ -18,6 +19,7 @@ type ExistingKind = 'python' | 'venv' | 'conda' | 'uv'
 const SECTIONS: { id: SectionId; title: string; hint: string }[] = [
   { id: 'workspace', title: '工作区', hint: '目录与视图打开位置' },
   { id: 'python', title: 'Python 环境', hint: '解释器与 hivelogic' },
+  { id: 'editor', title: '编辑器', hint: '文件保存' },
   { id: 'appearance', title: '外观', hint: '即将提供' },
   { id: 'shortcuts', title: '快捷键', hint: '即将提供' }
 ]
@@ -180,7 +182,7 @@ function selectSection(id: SectionId): void {
 function sectionFromHash(): SectionId | null {
   const raw = (window.location.hash || '').replace(/^#/, '')
   if (raw === 'python-env' || raw === 'python') return 'python'
-  if (raw === 'workspace' || raw === 'appearance' || raw === 'shortcuts') return raw
+  if (raw === 'editor' || raw === 'workspace' || raw === 'appearance' || raw === 'shortcuts') return raw
   return null
 }
 
@@ -749,6 +751,23 @@ onUnmounted(() => {
             </select>
           </label>
           <p class="muted">重启后恢复文件标签、日志位置和底部面板布局。回测报告仅保留在本次会话中。</p>
+        </section>
+      </div>
+
+      <div v-show="activeSection === 'editor'" class="pane-body">
+        <section class="dock-options" aria-label="文件保存">
+          <h2>文件保存</h2>
+          <label>自动保存
+            <select v-model="saveSettings.mode" aria-label="自动保存">
+              <option v-for="(label, mode) in modes" :key="mode" :value="mode">{{ label }}</option>
+            </select>
+          </label>
+          <label v-if="saveSettings.mode === 'delay'">延迟（毫秒）
+            <input type="number" min="100" max="60000" step="100" :value="saveSettings.delay"
+              @change="setDelay(($event.target as HTMLInputElement).valueAsNumber)" />
+          </label>
+          <p class="muted">默认手动保存。按 ⌘ / Ctrl + S 保存当前文件，加按 Option / Alt 全部保存。</p>
+          <p class="muted">保存后更新已启用的指标。策略回测需要手动运行。</p>
         </section>
       </div>
 

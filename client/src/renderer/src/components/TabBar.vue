@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { modified } from '../stores/editorDocuments'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import MoveMenu from './dock/MoveMenu.vue'
 import { activeDocument, activateDocument, documents, startTransfer } from './dock/placement'
@@ -315,7 +316,7 @@ watch(
             @auxclick.middle.prevent="view.close()">
             <span class="title">{{ view.title }}</span>
             <MoveMenu v-if="view.home === 'bottom'" to="bottom" @move="view.restore()" />
-            <span class="close" title="关闭" @click.stop="view.close()">×</span>
+            <span class="close" :class="{ dirty: view.id.startsWith('file:') && modified(view.id.slice(5)) }" title="关闭" @click.stop="view.close()">×</span>
           </div>
         </div>
       </div>
@@ -528,6 +529,18 @@ watch(
   font-size: 14px;
   line-height: 1;
   opacity: 0.55;
+}
+
+.close.dirty:not(:hover) {
+  font-size: 0;
+  opacity: 1;
+}
+.close.dirty:not(:hover)::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
 .close:hover {

@@ -3,7 +3,8 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { scriptFilename, indicatorSource, strategySource, type StrategyOptions } from '@shared/scriptTemplate'
 import { workspaceStore } from '../stores/workspace'
 
-const props = defineProps<{ folder: 'indicators' | 'strategies' }>()
+const props = defineProps<{ folder: 'indicators' | 'strategies'; subdir?: string }>()
+const prefix = props.subdir ? props.subdir + '/' : ''
 const indicator = props.folder === 'indicators'
 const label = indicator ? '指标' : '策略'
 const files = computed(() => workspaceStore.state[props.folder])
@@ -26,7 +27,7 @@ function nextFilename() {
   const names = new Set(files.value.map(file => file.name.toLowerCase()))
   const stem = indicator ? 'my_indicator' : 'my_strategy'
   let candidate = stem + '.py'
-  for (let i = 2; names.has(candidate); i++) candidate = stem + '_' + i + '.py'
+  for (let i = 2; names.has(prefix.toLowerCase() + candidate); i++) candidate = stem + '_' + i + '.py'
   return candidate
 }
 const filename = ref(nextFilename())
@@ -34,12 +35,12 @@ const source = computed(() => indicator ? indicatorSource(options) : strategySou
 const validation = computed(() => {
   if (!options.name.trim()) return '请输入' + label + '名称'
   try {
-    const name = scriptFilename(filename.value)
+    const name = prefix + scriptFilename(filename.value)
     if (files.value.some(file => file.name.toLowerCase() === name.toLowerCase())) return name + ' 已存在，请更换文件名'
   } catch (e) { return (e as Error).message }
   return ''
 })
-const target = computed(() => props.folder + '/' + (validation.value ? '' : scriptFilename(filename.value)))
+const target = computed(() => props.folder + '/' + prefix + (validation.value ? '' : scriptFilename(filename.value)))
 watch(filename, () => { error.value = '' })
 watch(workspaceStore.workspacePath, () => emit('close'))
 onMounted(() => dialog.value?.showModal())
@@ -49,7 +50,7 @@ async function create() {
   busy.value = true
   error.value = ''
   try {
-    const file = await window.api.createScript(root, props.folder, scriptFilename(filename.value), source.value)
+    const file = await window.api.createScript(root, props.folder, scriptFilename(filename.value), source.value, props.subdir)
     if (root !== workspaceStore.workspacePath.value) return
     workspaceStore.openEditorFile(file.path)
     emit('close')

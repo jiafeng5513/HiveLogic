@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onEditorSave } from '../../stores/editorDocuments'
+import { readScript, rememberScript } from '../../stores/scriptSettings'
 import { requestStudy, studyRequest, activeSource, sourceKey, returnToSource, type StudySource, type StudyInputs } from '../../stores/study'
 import { tabsStore } from '../../stores/tabs'
 import { workspaceStore } from '../../stores/workspace'
@@ -24,12 +26,12 @@ type Item = {
 }
 let serial = 0
 const items = ref<Item[]>([])
-const drafts = new Map<string, { tabId: string; inputs: StudyInputs }>()
-function draftKey(source: StudySource, strategy: string) {
-  return JSON.stringify([sourceKey(source), strategy])
+function studyScope(s: StudySource) {
+  return JSON.stringify([s.tabId, s.cell, s.exchange, s.product, s.symbol, s.timeframe])
 }
 function remember(item: Item, inputs: StudyInputs) {
-  drafts.set(draftKey(item.source, item.strategy), { tabId: item.source.tabId, inputs })
+  if (item.source.workspace === workspaceStore.workspacePath.value)
+    rememberScript('strategies/' + item.strategy, studyScope(item.source), inputs)
 }
 const last = new Map<string, number>()
 const source = computed(activeSource)
@@ -149,13 +151,16 @@ function closeItem(itemId: number) {
 // A single IPC subscription serves all mounted reports, including hidden charts.
 watch(() => items.value.length > 0, (retained, _, cleanup) => {
   if (!retained) return
-  cleanup(window.api.onIndicatorFileChanged(({ event, path }) => {
-    if (event !== 'source') return
+  function sourceSaved(path: string) {
     const normalized = path.replaceAll('\\', '/')
     for (const item of items.value) {
       if (normalized.includes('/library/') || normalized.endsWith('/strategies/' + item.strategy))
         item.revision++
     }
+  }
+  cleanup(onEditorSave(sourceSaved))
+  cleanup(window.api.onIndicatorFileChanged(({ event, path }) => {
+    if (event === 'source') sourceSaved(path)
   }))
 })
 watch(studyRequest, request => {
@@ -169,7 +174,7 @@ watch(studyRequest, request => {
   notice.value = ''
   let item = working(sourceKey(src), strategy)
   if (!item) {
-    const inputs = drafts.get(draftKey(src, strategy))?.inputs
+    const inputs = readScript<StudyInputs>('strategies/' + strategy, studyScope(src))
     item = { id: ++serial, strategy, revision: 0, source: src, pinned: false, archived: false, ready: false, inputs, configureOnly: request.configureOnly }
     items.value.push(item)
     if (initialZone('study') === 'main') {
@@ -214,7 +219,6 @@ watch(key, () => {
   follow()
 })
 watch(() => tabsStore.chartTabs.value.map(t => t.id), ids => {
-  for (const [k, draft] of drafts) if (!ids.includes(draft.tabId)) drafts.delete(k)
   items.value = items.value.filter(i => inMain(i) || i.pinned || i.archived || ids.includes(i.source.tabId))
   if (!current.value && !review.value && !showLogs.value) follow()
 })
@@ -222,7 +226,6 @@ watch(workspaceStore.workspacePath, () => {
   resetPlacement()
   stopDrag()
   items.value = []
-  drafts.clear()
   last.clear()
   notice.value = ''
   select()

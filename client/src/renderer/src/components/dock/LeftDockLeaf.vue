@@ -2,6 +2,7 @@
 import { requestStudy } from '../../stores/study'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import StudyConfigDock from '../StudyConfigDock.vue'
+import ScriptList from '../ScriptList.vue'
 import ScriptWizard from '../ScriptWizard.vue'
 import ParamsPanel from '../ParamsPanel.vue'
 import {
@@ -306,15 +307,14 @@ onBeforeUnmount(() => {
             @click="creatingScript = true">＋ 新建指标</button>
           <ScriptWizard folder="indicators" v-if="creatingScript" @close="creatingScript = false" />
         </li>
-        <li v-if="!workspaceStore.state.indicators.length" class="muted empty">暂无指标文件</li>
-        <li
-          v-for="file in workspaceStore.state.indicators"
+        <ScriptList :files="workspaceStore.state.indicators" v-slot="{ file, label, indent }">
+        <li :style="{ marginLeft: indent }"
           :key="file.path"
           class="list-item indicator-row"
           :class="{ active: file.path === workspaceStore.state.activeIndicatorPath }"
           @click="selectIndicator(file.path)"
         >
-          <span class="indicator-name" :title="file.name">{{ file.name }}</span>
+          <span class="indicator-name" :title="file.name">{{ label }}</span>
           <label
             class="capsule-switch"
             :title="workspaceStore.isIndicatorEnabled(file.path) ? '关闭指标' : '启用指标'"
@@ -332,6 +332,7 @@ onBeforeUnmount(() => {
             </span>
           </label>
         </li>
+        </ScriptList>
       </ul>
 
       <ul v-else-if="activeTab?.kind === 'strategies'" class="list panel-list">
@@ -340,20 +341,18 @@ onBeforeUnmount(() => {
             @click="creatingScript = true">＋ 新建策略</button>
           <ScriptWizard folder="strategies" v-if="creatingScript" @close="creatingScript = false" />
         </li>
-        <li v-if="!workspaceStore.state.strategies.length" class="muted empty">
-          暂无策略文件（strategies/）
-        </li>
-        <li
-          v-for="file in workspaceStore.state.strategies"
+        <ScriptList :files="workspaceStore.state.strategies" v-slot="{ file, label, indent }">
+        <li :style="{ marginLeft: indent }"
           :key="file.path"
           class="list-item"
           :class="{ active: file.path === workspaceStore.state.activeEditorPath }"
           @click="selectStrategy(file.path)"
         >
-          <span class="indicator-name" :title="file.name">{{ file.name }}</span>
+          <span class="indicator-name" :title="file.name">{{ label }}</span>
           <button class="study-btn"
             title="用当前图表已收盘行情运行此策略" @click.stop="startStudy(file.name)">基础回测</button>
         </li>
+        </ScriptList>
       </ul>
 
       <ul v-else-if="activeTab?.kind === 'watchlist'" class="list panel-list">

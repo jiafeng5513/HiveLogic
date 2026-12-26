@@ -444,3 +444,21 @@ def on_bar(ctx: StrategyContext[Params]):
     path.write_text(source + '    ctx.plot.line(99, "b")\n')
     with pytest.raises(AssertionError, match="重复"):
         invoke(data, tmp_path)
+
+
+def test_nested_strategies_have_independent_identity(tmp_path, request_data):
+    shutil.copytree(ROOT / "library", tmp_path / "library")
+    revisions = set()
+    for folder in ("趋势/长线", "震荡"):
+        name = f"{folder}/breakout.py"
+        path = tmp_path / "strategies" / name
+        path.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / "strategies/breakout.py", path)
+        schema = invoke({"strategy": name, "describe": True}, tmp_path)
+        report = invoke({**request_data, "strategy": name}, tmp_path)
+        assert report["strategy"] == name
+        assert report["revision"] == schema["revision"]
+        revisions.add(report["revision"])
+    assert len(revisions) == 2
+    with pytest.raises(AssertionError, match="strategies"):
+        invoke({"strategy": "震荡/../震荡/breakout.py", "describe": True}, tmp_path)

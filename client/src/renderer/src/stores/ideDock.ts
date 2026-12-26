@@ -670,6 +670,18 @@ function opensOnRight(id: string): boolean {
 }
 
 export const ideDockStore = {
+  moveEditor(oldPath: string, path: string) {
+    replaceRoot(root => {
+      const from = fileTabId(oldPath)
+      for (const leaf of collectLeaves(root)) {
+        const index = leaf.tabs.findIndex(tab => tab.id === from)
+        if (index < 0) continue
+        leaf.tabs[index] = editorTab(path)
+        if (leaf.activeTabId === from) leaf.activeTabId = fileTabId(path)
+      }
+      return root
+    })
+  },
   opensOnRight,
   state: readonly(state),
   isEmpty: isEmptyDock,

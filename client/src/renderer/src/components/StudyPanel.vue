@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, toRefs, watch } from 'vue'
+import { prepareStudy } from '../stores/editorDocuments'
 import StudyOverview from './StudyOverview.vue'
 import { studyLines } from './studyLines'
 import { studyLocation } from './studyLocation'
@@ -508,6 +509,18 @@ function changePage(delta: number) {
 }
 async function run(configureOnly = false) {
   if (props.frozen || !props.active || busy.value) return
+  if (!configureOnly) {
+    const decision = prepareStudy(props.source.workspace, props.strategy)
+    if (decision === 'cancel') {
+      if (!report.value) status.value = '待运行'
+      return
+    }
+    if (decision === 'saved') {
+      // Consume revision changes before assigning the new job id.
+      await nextTick()
+      if (props.frozen || !props.active || busy.value) return
+    }
+  }
   const id = crypto.randomUUID()
   runningId.value = id
   runRevision = props.revision

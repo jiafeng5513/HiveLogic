@@ -740,17 +740,25 @@ test('editor and logs move between real dock outlets without remounting', async 
     Document: window.Document, ShadowRoot: window.ShadowRoot, Element: window.Element,
     HTMLElement: window.HTMLElement, SVGElement: window.SVGElement })
   const mocks = {
-    'monaco-editor': `export const editor = {
-      setModelLanguage() {},
+    'monaco-editor': `export const Uri = { file: path => path }
+    export const editor = {
+      getModel() {}, setModelLanguage() {},
+      createModel(value) {
+        const listeners = new Set()
+        return {getValue: () => value, getVersionId: () => 1, dispose() {listeners.clear()},
+          setValue(text) { value = text; listeners.forEach(fn => fn()) },
+          onDidChangeContent(fn) { listeners.add(fn); return { dispose: () => listeners.delete(fn) } }
+        }
+      },
       create(host) {
         window.created++
-        let changed
+        let model
         return window.editor = {
-          host, getModel: () => ({}), layout() {}, focus() {},
+          host, setModel(next) {model = next}, layout() {}, focus() {},
           saveViewState() { return {cursor: 12} }, restoreViewState(state) { this.restored = state.cursor },
           dispose() { window.disposed++ },
-          onDidChangeModelContent(fn) { changed = fn },
-          setValue(text) { this.value = text; changed() }, getValue() { return this.value }
+          onDidChangeModelContent() {}, onDidFocusEditorText() {}, onDidBlurEditorWidget() {},
+          setValue(text) { model.setValue(text) }, get value() { return model.getValue() }
         }
       }
     }`,
@@ -789,6 +797,8 @@ test('editor and logs move between real dock outlets without remounting', async 
           import * as prefs from '/src/renderer/src/stores/dockLayout'
           import * as placement from '/src/renderer/src/components/dock/placement'
           import * as persist from '/src/renderer/src/utils/workspaceUiPersist'
+          import * as docs from '/src/renderer/src/stores/editorDocuments'
+          window.docs = docs
           const {rewriteIdeDockPaths} = persist
           window.persist = persist
           Object.assign(window, {prefs, placement, rewriteIdeDockPaths})
@@ -817,6 +827,8 @@ test('editor and logs move between real dock outlets without remounting', async 
   window.created = window.disposed = 0
   window.api = {
     readTextFile: async () => 'original',
+    confirmEditor: () => 'cancel',
+    saveEditorFile: (...args) => { writes.push(args); return null },
     writeTextFile: async (...args) => writes.push(args)
   }
   window.confirm = () => false
@@ -871,7 +883,12 @@ test('editor and logs move between real dock outlets without remounting', async 
   await move('.bar [title="移至右栏"]')
   assert.equal(q('.leaf-body .logs-root'), logs)
   await new Promise(resolve => window.setTimeout(resolve, 550))
-  assert.deepEqual(writes, [['patterns.py', 'unsaved']])
+  assert.deepEqual(writes, [])
+  assert.ok(q(fileTab + ' .dirty'))
+  window.docs.saveAll()
+  await settle()
+  assert.equal(q(fileTab + ' .dirty'), null)
+  assert.deepEqual(writes, [['patterns.py', 'unsaved', 'original']])
   assert.equal(window.created, 1)
   assert.equal(window.disposed, 0)
 
@@ -882,6 +899,20 @@ test('editor and logs move between real dock outlets without remounting', async 
   store.openFileTab('demo/second.py')
   await settle()
   assert.equal(placement.activeDocument.value, 'file:demo/second.py')
+  const moved = window.editor
+  moved.setValue('draft to move')
+  placement.movedFiles.set('file:demo/new.py', 'file:demo/second.py')
+  store.moveEditor('demo/second.py', 'demo/new.py')
+  await settle()
+  assert.equal(placement.activeDocument.value, 'file:demo/new.py')
+  assert.equal(window.docs.modified('demo/new.py'), true)
+  assert.equal(window.docs.modified('demo/second.py'), false)
+  assert.equal(window.editor, moved)
+  assert.equal(moved.value, 'draft to move')
+  placement.movedFiles.set('file:demo/second.py', 'file:demo/new.py')
+  store.moveEditor('demo/new.py', 'demo/second.py')
+  await settle()
+  moved.setValue('original')
   prefs.setPreference('editor', 'right')
   prefs.setPreference('logs', 'bottom')
   store.closeTab(store.collectLeaves().find(l => l.tabs.some(tab => tab.id === 'logs')).id, 'logs')

@@ -1,3 +1,6 @@
+import { readScript, rememberScript } from '../stores/scriptSettings'
+import { toWorkspaceRelative } from '../utils/workspacePaths'
+import { shallowReactive } from 'vue'
 import type { Chart, OHLCBar } from '@tradecanvas/chart'
 import { layoutStore } from '../stores/layout'
 import { tabsStore } from '../stores/tabs'
@@ -80,10 +83,7 @@ function clearBarFingerprint(chart: Chart, scriptPath: string): void {
 }
 
 function enabledIndicatorScripts(): string[] {
-  const enabled = workspaceStore.state.enabledIndicatorPaths
-  if (enabled.length) return [...enabled]
-  const active = workspaceStore.state.activeIndicatorPath
-  return active ? [active] : []
+  return [...workspaceStore.state.enabledIndicatorPaths]
 }
 
 function resolveActiveChart(): {
@@ -129,6 +129,7 @@ export function unloadPythonIndicator(scriptPath: string): void {
   const scriptId = scriptIdByPath.get(scriptPath) || stemScriptId(scriptPath)
   const byScript = livePlugins.get(chart)
   byScript?.delete(scriptId)
+  failures.get(chart)?.delete(scriptPath)
   clearBarFingerprint(chart, scriptPath)
   for (const instanceId of listLiveInstances(chart, scriptId)) {
     try {
@@ -142,9 +143,20 @@ export function unloadPythonIndicator(scriptPath: string): void {
   layoutStore.appendLog(`[python] 已关闭指标 ${scriptId}`)
 }
 
-// An autosave can contain a partial expression. Invalidate the picture once,
-// but retain the live instance and its user parameters while the author edits.
-const clearedPlugins = new WeakSet<PythonBridgeIndicator>()
+const lastMarket = new WeakMap<PythonBridgeIndicator, string>()
+const failures = shallowReactive(new WeakMap<Chart, Map<string, string>>())
+export function activeIndicatorErrors() {
+  const { chart } = resolveActiveChart()
+  return chart ? [...(failures.get(chart)?.values() ?? [])] : []
+}
+function currentMarket(chart: Chart) {
+  const { widget } = resolveActiveChart()
+  const tab = tabsStore.activeTab.value
+  if (tab?.kind !== 'chart') return ''
+  return JSON.stringify([workspaceStore.workspacePath.value, tab.exchange, tab.product,
+    widget?.getSymbol?.() || chart.getSymbol?.() || tab.symbol,
+    widget?.getTimeframe?.() || tab.timeframe])
+}
 
 function reportScriptError(
   chart: Chart, scriptPath: string,
@@ -153,19 +165,26 @@ function reportScriptError(
   const file = diagnostic.file || scriptPath
   const line = diagnostic.line ?? null
   const loc = line != null ? `:${line}` : ''
-  // Only an explicit click in LogsPane should move the editor or change files.
-  layoutStore.appendLog(`[python] 计算失败 ${file}${loc}: ${diagnostic.message}`, { file, line })
   clearBarFingerprint(chart, scriptPath)
   const id = scriptIdByPath.get(scriptPath) || stemScriptId(scriptPath)
   const plugin = livePlugins.get(chart)?.get(id)
-  if (!plugin || clearedPlugins.has(plugin)) return
-  clearedPlugins.add(plugin)
-  const revision = plugin.setSeries([], {})
-  for (const instance of listLiveInstances(chart, id)) {
-    const params = chart.getIndicatorConfig(instance)?.params
-    chart.updateIndicator(instance, { ...params, _rev: revision } as never)
+  const retained = plugin && lastMarket.get(plugin) === currentMarket(chart)
+  if (plugin && !retained) {
+    // A failed refresh must never carry prices across symbols or timeframes.
+    const revision = plugin.setSeries([], {})
+    for (const instance of listLiveInstances(chart, id)) {
+      const params = chart.getIndicatorConfig(instance)?.params
+      chart.updateIndicator(instance, { ...params, _rev: revision } as never)
+    }
+    forceRecalculate(chart)
+    lastMarket.delete(plugin)
   }
-  forceRecalculate(chart)
+  const message = `更新失败${retained ? '，保留上次成功图层' : ''} ${file}${loc}: ${diagnostic.message}`
+  if (!failures.has(chart)) failures.set(chart, shallowReactive(new Map<string, string>()))
+  const errors = failures.get(chart)!
+  if (errors.get(scriptPath) === message) return
+  errors.set(scriptPath, message)
+  layoutStore.appendLog('[python] ' + message, { file, line })
 }
 
 function nextRequestId(): string {
@@ -191,7 +210,17 @@ function toBars(data: OHLCBar[]): Array<{
   }))
 }
 
+// Preserve legacy IDs for direct children. Nested scripts have a path identity even
+// when two copies declare the same explicit SDK id.
+function nestedId(path: string) {
+  const relative = toWorkspaceRelative(workspaceStore.workspacePath.value, path)
+  return relative?.startsWith('indicators/') && relative.slice('indicators/'.length).includes('/')
+    ? 'nested/' + relative.slice('indicators/'.length) : ''
+}
+
 function resolveScriptId(meta: Record<string, unknown>, scriptPath: string): string {
+  const nested = nestedId(scriptPath)
+  if (nested) return nested
   if (typeof meta.id === 'string' && meta.id.trim()) return meta.id.trim()
   const base = scriptPath.split(/[/\\]/).pop() || 'indicator'
   return base.replace(/\.py$/i, '')
@@ -235,6 +264,8 @@ function barsFingerprint(data: OHLCBar[]): string {
 }
 
 function stemScriptId(scriptPath: string): string {
+  const nested = nestedId(scriptPath)
+  if (nested) return nested
   const base = scriptPath.split(/[/\\]/).pop() || 'indicator'
   return base.replace(/\.py$/i, '')
 }
@@ -522,6 +553,7 @@ function applyToChart(
   const plugin = bridgeFromCache(cached)
   plugin.historyShortfall = historyShortfall
   byScript.set(pluginId, plugin)
+  lastMarket.set(plugin, currentMarket(chart))
 
   try {
     chart.registerIndicator(plugin)
@@ -575,6 +607,7 @@ function applyToChart(
     } else {
       instanceId = chart.addIndicator(pluginId as never, {
         ...plugin.descriptor.defaultConfig,
+        ...cached.overrides,
         _rev: plugin.getRevision()
       } as never)
     }
@@ -741,7 +774,12 @@ async function recalculateOnePythonIndicator(
 
   // Pan/zoom must not hit Python. Duplicate dataUpdate with identical bars → no-op.
   // history-load prepends older bars (no dataUpdate) — fingerprint must change and re-run.
-  const gearInputs = collectInputs(chart, scriptPath)
+  const { tabId, host } = resolveActiveChart()
+  const scope = JSON.stringify([tabId, host?.activeCell?.() ?? 0])
+  const relative = toWorkspaceRelative(workspaceStore.workspacePath.value, scriptPath)
+  const live = collectInputs(chart, scriptPath)
+  const saved = !Object.keys(live).length && relative ? readScript(relative, scope) : undefined
+  let gearInputs = saved ? sanitizeInputs(saved) : live
 
   // H1: resolve lookback from META (+ merged defaults) before calculate — TV countBack style.
   let confirmedBars = false
@@ -749,11 +787,16 @@ async function recalculateOnePythonIndicator(
   let lookback = 0
   let historyShortfall: HistoryShortfall | null = null
   try {
-    const metaRes = await window.api.pythonReadMeta({
+    let metaRes = await window.api.pythonReadMeta({
       scriptPath,
       inputs: gearInputs,
       forceReload: true
     })
+    // A script edit can remove parameters or change the allowed range.
+    if (saved && metaRes.diagnostics) {
+      gearInputs = {}
+      metaRes = await window.api.pythonReadMeta({ scriptPath, inputs: {}, forceReload: true })
+    }
     confirmedBars = metaRes.meta.confirmedBars === true
     if (metaRes.diagnostics) {
       if (generation === runGeneration && resolveActiveChart().chart === chart) {
@@ -907,12 +950,22 @@ async function recalculateOnePythonIndicator(
       series: result.series,
       ...(Array.isArray(result.palette) ? { palette: result.palette.filter((c) => typeof c === 'string') } : {}),
       ...(Array.isArray(result.drawings) ? { drawings: result.drawings } : {}),
+      overrides: gearInputs,
       meta: result.meta,
       updatedAt: Date.now()
     }
     setSeriesCache(chart, identity, cached)
     setBarFingerprint(chart, scriptPath, fp)
     const instanceId = applyToChart(chart, cached, plotKey, historyShortfall)
+    if (instanceId) {
+      failures.get(chart)?.delete(scriptPath)
+      if (relative) {
+        const specs = result.meta.inputs as Record<string, { default?: unknown }> | undefined
+        const overrides = Object.fromEntries(Object.entries(gearInputs)
+          .filter(([name, value]) => specs?.[name] && specs[name].default !== value))
+        if (saved || Object.keys(live).length) rememberScript(relative, scope, overrides)
+      }
+    }
 
     const after = result.calculateCount ?? (await window.api.pythonGetStats()).calculateCount
     const inputSummary = Object.keys(inputs).length

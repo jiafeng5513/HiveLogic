@@ -33,12 +33,13 @@ def study(root: Path, request: dict, *, progress=None) -> dict:
         if (
             not isinstance(name, str)
             or Path(name).suffix != ".py"
-            or "/" in name
+            or any(part in ("", ".", "..") for part in name.split("/"))
+            or ":" in name
             or "\\" in name
         ):
             raise ValueError("请选择 strategies 目录中的 Python 文件")
         path = root / "strategies" / name
-        if path.resolve().parent != root / "strategies":
+        if not path.resolve().is_relative_to(root / "strategies"):
             raise ValueError("策略路径超出 strategies 目录")
         entries = (path,)
         overrides = request.get("inputs", {})
@@ -118,7 +119,7 @@ def study(root: Path, request: dict, *, progress=None) -> dict:
     openings = {bar.time: str(bar.open) for bar in bars}
     return {
         **({"snapshotId": snapshot["id"]} if snapshot else {}),
-        "strategy": entries[-1].name,
+        "strategy": entries[-1].relative_to(root / "strategies").as_posix(),
         "runtime": {
             "strategyPath": str(entries[-1]),
             "python": sys.version.split()[0],

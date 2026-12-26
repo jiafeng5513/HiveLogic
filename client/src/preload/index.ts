@@ -39,12 +39,16 @@ const api = {
   existingFiles: (paths: string[]): Promise<string[]> => ipcRenderer.invoke(IPC.existingFiles, paths),
   readTextFile: (filePath: string): Promise<string> =>
     ipcRenderer.invoke(IPC.readTextFile, filePath),
+  confirmEditor: (paths: string[], run: boolean) => ipcRenderer.sendSync(IPC.confirmEditor, paths, run),
+  saveEditorFile: (path: string, text: string, disk: string) =>
+    ipcRenderer.sendSync(IPC.saveEditorFile, path, text, disk),
   writeTextFile: (filePath: string, content: string): Promise<void> =>
     ipcRenderer.invoke(IPC.writeTextFile, filePath, content),
   listIndicators: (workspacePath: string): Promise<IndicatorFile[]> =>
     ipcRenderer.invoke(IPC.listIndicators, workspacePath),
-  createScript: (workspace: string, folder: 'indicators' | 'strategies', filename: string, source: string): Promise<StrategyFile> =>
-    ipcRenderer.invoke(IPC.createScript, workspace, folder, filename, source),
+  workspaceFile: (workspace: string, action: import('../shared/ipc').FileAction) => ipcRenderer.invoke(IPC.workspaceFile, workspace, action),
+  createScript: (workspace: string, folder: 'indicators' | 'strategies', filename: string, source: string, subdir?: string): Promise<StrategyFile> =>
+    ipcRenderer.invoke(IPC.createScript, workspace, folder, filename, source, subdir),
   listStrategies: (workspacePath: string): Promise<StrategyFile[]> =>
     ipcRenderer.invoke(IPC.listStrategies, workspacePath),
   listWorkspaceTree: (workspacePath: string): Promise<WorkspaceTreeNode[]> =>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { saveAll, saveFile, hasChanges, modified } from '../stores/editorDocuments'
 import { workspaceStore } from '../stores/workspace'
 import { tabsStore } from '../stores/tabs'
 import { layoutStore, type WorkbenchMode } from '../stores/layout'
@@ -68,6 +69,10 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
       <div class="workspace-label muted">{{ workspaceStore.workspaceName.value }}</div>
       <button type="button" role="menuitem" @click="openWorkspace">打开工作区…</button>
       <button type="button" role="menuitem" @click="createWorkspace">新建工作区…</button>
+      <div class="sep" />
+      <button type="button" role="menuitem" :disabled="!modified(workspaceStore.state.activeEditorPath || '')"
+        @click="close(); saveFile(workspaceStore.state.activeEditorPath)">保存当前文件</button>
+      <button type="button" role="menuitem" :disabled="!hasChanges()" @click="close(); saveAll()">全部保存</button>
       <div class="sep" />
       <div class="section-label muted">布局模式</div>
       <button

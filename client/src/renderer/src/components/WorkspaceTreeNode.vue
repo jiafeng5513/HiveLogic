@@ -57,7 +57,7 @@ function onClick(): void {
 
 <template>
   <li
-    class="tree-row"
+    class="tree-row" :data-path="node.path" draggable="true"
     :class="{ active, dir: node.kind === 'dir' }"
     :style="{ paddingLeft: `${pad}px` }"
     role="treeitem"

@@ -6,12 +6,14 @@ import { workspaceStore } from '../../stores/workspace'
 import { initialZone, restoredLayout } from '../../stores/dockLayout'
 import { toWorkspaceRelative } from '../../utils/workspacePaths'
 import { moveOut } from './idePlacement'
-import { activateDocument, bottomLogs, editors, previews, removeDocument, targets, type EditorHandle } from './placement'
+import { activeDocument, documents, movedFiles, activateDocument, bottomLogs, editors, previews, removeDocument, targets, type EditorHandle } from './placement'
 import CodeEditor from '../CodeEditor.vue'
 import LogsPane from '../LogsPane.vue'
 
-// Lazy, single owner per open file. Parking keeps a hidden editor's undo stack and save timer.
+// Lazy, single owner per open file. Parking keeps a hidden editor's document, selection and undo stack.
 const parking = document.createElement('div')
+const identities = new Map<string, number>()
+let sequence = 0
 const mounted = shallowReactive(new Set<string>())
 const open = computed(() => ideDockStore.collectLeaves().flatMap(leaf => leaf.tabs)
   .filter(tab => tab.kind === 'logs' || (tab.kind === 'editor' && tab.path)))
@@ -34,14 +36,36 @@ watch([open, restoredLayout], ([tabs, saved], previous) => {
   }
   if (!before) return
   for (const tab of tabs) {
-    if (before.some(old => old.id === tab.id)) continue
+    if (before.some(old => old.id === tab.id) || movedFiles.has(tab.id)) continue
     if (tab.kind !== 'agent' && initialZone(tab.kind) !== 'right') moveOut(tab, 'open')
   }
 }, { immediate: true, flush: 'post' })
 
+// Transfer the central placement before the right dock can render a temporary pane.
+watch(open, tabs => {
+  for (const tab of tabs) {
+    const old = movedFiles.get(tab.id)
+    if (!old || !documents.has(old)) continue
+    moveOut(tab, 'restore')
+    if (activeDocument.value === old) activeDocument.value = tab.id
+    removeDocument(old)
+  }
+}, { flush: 'sync' })
 watch([open, () => [...targets.keys()]], () => {
+  for (const tab of open.value) {
+    const old = movedFiles.get(tab.id)
+    if (old) {
+      if (mounted.has(old)) mounted.add(tab.id)
+      if (previews.has(old)) previews.set(tab.id, previews.get(old)!)
+      if (identities.has(old)) identities.set(tab.id, identities.get(old)!)
+      editors.delete(old)
+      void nextTick(() => movedFiles.delete(tab.id))
+    }
+    if (!identities.has(tab.id)) identities.set(tab.id, ++sequence)
+  }
   for (const id of mounted) {
     if (open.value.some(tab => tab.id === id)) continue
+    identities.delete(id)
     mounted.delete(id)
     previews.delete(id)
     removeDocument(id)
@@ -72,7 +96,7 @@ onBeforeUnmount(() => editors.clear())
 </script>
 
 <template>
-  <Teleport v-for="tab in surfaces" :key="workspaceStore.workspacePath.value + ':' + tab.id"
+  <Teleport v-for="tab in surfaces" :key="workspaceStore.workspacePath.value + ':' + identities.get(tab.id)"
     :to="targets.get(tab.id) ?? parking">
     <LogsPane v-if="tab.kind === 'logs'" />
     <CodeEditor v-else-if="tab.kind === 'editor'" :path="tab.path"

@@ -57,6 +57,7 @@ export interface EditorHandle {
   canClose(): boolean
 }
 export const editors = new Map<string, EditorHandle>()
+export const movedFiles = new Map<string, string>()
 export const previews = shallowReactive(new Map<string, boolean>())
 
 type Transfer = { to: Zone; move: () => void }

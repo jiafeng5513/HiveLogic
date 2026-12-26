@@ -1,4 +1,5 @@
 export type CachedSeries = {
+  overrides?: Record<string, unknown>
   scriptId: string
   scriptPath: string
   symbol: string

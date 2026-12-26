@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as monaco from 'monaco-editor'
 import { workspaceStore } from '../stores/workspace'
 import { layoutStore } from '../stores/layout'
-import { recalculateActivePythonIndicator } from '../python/orchestrator'
+import { canCloseDocuments, modified, registerDocument } from '../stores/editorDocuments'
 import { renderMarkdown } from '../utils/markdown'
 
 export type MdViewMode = 'preview' | 'source'
@@ -20,15 +20,13 @@ const props = withDefaults(
 
 const host = ref<HTMLDivElement | null>(null)
 let editor: monaco.editor.IStandaloneCodeEditor | null = null
-let saveTimer: number | undefined
-let suppressSave = false
-let dirty = false
-let editVersion = 0
-let saveQueue = Promise.resolve()
+let binding: ReturnType<typeof registerDocument> | undefined
+let model: monaco.editor.ITextModel | null = null
+let readGeneration = 0
 function canClose() {
-  if (!dirty) return true
-  return window.confirm('文件仍有未保存的更改。关闭可能丢失这些修改，继续关闭？')
+  return !currentPath.value || canCloseDocuments(currentPath.value)
 }
+const conflict = ref('')
 const currentPath = ref<string | null>(null)
 const sourceText = ref('')
 
@@ -52,73 +50,45 @@ function languageForPath(path: string): string {
   return 'plaintext'
 }
 
-function clearEditor(): void {
-  if (!editor) return
-  if (saveTimer) {
-    window.clearTimeout(saveTimer)
-    saveTimer = undefined
-  }
+function detach() {
+  binding?.dispose()
+  binding = undefined
+  editor?.setModel(null)
+  model?.dispose()
+  model = null
   currentPath.value = null
   sourceText.value = ''
-  suppressSave = true
-  editor.setValue('')
-  const model = editor.getModel()
-  if (model) monaco.editor.setModelLanguage(model, 'plaintext')
-  suppressSave = false
 }
 
 async function loadActiveFile(opts?: { quiet?: boolean }): Promise<void> {
   if (!editor) return
-  // Prefer per-instance path (dock leaf); fall back to global active editor.
   const path = props.path ?? workspaceStore.state.activeEditorPath
-  if (!path) {
-    clearEditor()
-    return
-  }
+  const token = ++readGeneration
+  if (path !== currentPath.value) detach()
+  if (!path) return
   try {
-    const version = editVersion
+    const version = model?.getVersionId()
     const text = await window.api.readTextFile(path)
-    if (!editor || dirty || version !== editVersion) return
-    if (currentPath.value === path && editor.getValue() === text) return
+    if (!editor || token !== readGeneration) return
+    conflict.value = binding?.conflicts(text) ? '磁盘文件已修改，草稿已保留。请核对内容后重新打开文件。' : ''
+    if (modified(path) || model?.getVersionId() !== version) return
+    if (binding) {
+      binding.refresh(text)
+      return
+    }
+    const uri = monaco.Uri.file(path)
+    model = monaco.editor.createModel(text, languageForPath(path),
+      monaco.editor.getModel(uri) ? uri.with({ query: crypto.randomUUID() }) : uri)
+    binding = registerDocument(path, model, text)
     currentPath.value = path
-    sourceText.value = text
-    suppressSave = true
-    const lang = languageForPath(path)
-    const model = editor.getModel()
-    if (model) monaco.editor.setModelLanguage(model, lang)
-    editor.setValue(text)
-    suppressSave = false
-    if (!opts?.quiet) layoutStore.appendLog(`加载 ${path}`)
+    sourceText.value = model.getValue()
+    editor.setModel(model)
+    if (!opts?.quiet) layoutStore.appendLog('加载 ' + path)
   } catch (error) {
-    suppressSave = false
-    layoutStore.appendLog(`读取失败: ${String(error)}`)
+    if (token !== readGeneration) return
+    conflict.value = '无法读取磁盘文件，请检查是否已移动或删除。'
+    layoutStore.appendLog('读取失败: ' + String(error))
   }
-}
-
-function scheduleSave(): void {
-  if (suppressSave || !editor || !currentPath.value) return
-  if (saveTimer) window.clearTimeout(saveTimer)
-  dirty = true
-  const version = ++editVersion
-  saveTimer = window.setTimeout(() => {
-    saveTimer = undefined
-    const path = currentPath.value
-    if (!path || !editor) return
-    const value = editor.getValue()
-    saveQueue = saveQueue.then(async () => {
-      try {
-        await window.api.writeTextFile(path, value)
-        if (version === editVersion) dirty = false
-        layoutStore.appendLog(`已保存 ${path}`)
-        const n = path.replace(/\\/g, '/').toLowerCase()
-        if (editor && n.includes('/indicators/') && n.endsWith('.py')) {
-          await recalculateActivePythonIndicator('editor-save')
-        }
-      } catch (error) {
-        layoutStore.appendLog(`保存失败: ${String(error)}`)
-      }
-    })
-  }, 500)
 }
 
 let viewState: monaco.editor.ICodeEditorViewState | null = null
@@ -163,8 +133,7 @@ onMounted(async () => {
   await nextTick()
   if (!host.value) return
   editor = monaco.editor.create(host.value, {
-    value: '# 打开工作区后编辑 indicators/*.py\n',
-    language: 'python',
+    model: null,
     theme: 'vs-dark',
     automaticLayout: true,
     minimap: { enabled: false },
@@ -174,16 +143,26 @@ onMounted(async () => {
     tabSize: 4
   })
   editor.onDidChangeModelContent(() => {
-    if (!suppressSave && editor) sourceText.value = editor.getValue()
-    scheduleSave()
+    if (model && isMarkdown.value) sourceText.value = model.getValue()
   })
+  editor.onDidFocusEditorText(() => {
+    if (currentPath.value) workspaceStore.syncActiveEditor(currentPath.value)
+  })
+  editor.onDidBlurEditorWidget(() => binding?.blur())
   await loadActiveFile()
   await applyReveal()
 })
 
 watch(
   () => props.path ?? workspaceStore.state.activeEditorPath,
-  () => {
+  (path) => {
+    if (props.path && path && binding && model && currentPath.value !== path) {
+      readGeneration++
+      binding.move(path)
+      currentPath.value = path
+      monaco.editor.setModelLanguage(model, languageForPath(path))
+      return
+    }
     void loadActiveFile()
   }
 )
@@ -191,7 +170,9 @@ watch(
 watch(
   () => workspaceStore.state.activeFileEpoch,
   () => {
-    if (props.path === workspaceStore.state.activeIndicatorPath && !dirty) void loadActiveFile({ quiet: true })
+    const path = props.path
+    if (path && workspaceStore.state.changedFiles.some(p => path === p || path.startsWith(p + '/') || path.startsWith(p + '\\')))
+      void loadActiveFile({ quiet: true })
   }
 )
 
@@ -209,7 +190,8 @@ watch(
 )
 
 onBeforeUnmount(() => {
-  if (saveTimer) window.clearTimeout(saveTimer)
+  ++readGeneration
+  detach()
   editor?.dispose()
   editor = null
 })
@@ -239,11 +221,13 @@ defineExpose({
       tabindex="0"
       v-html="previewHtml"
     />
+    <div v-if="conflict" role="alert">{{ conflict }}</div>
     <div v-if="currentPath" class="path muted" :title="currentPath">{{ currentPath }}</div>
   </div>
 </template>
 
 <style scoped>
+[role=alert] { padding: 5px 8px; background: var(--bg-panel); color: var(--text); font-size: 12px }
 .code-editor {
   height: 100%;
   min-height: 0;
