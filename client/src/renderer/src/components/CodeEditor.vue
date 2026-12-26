@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as monaco from 'monaco-editor'
+import { attachNavigation } from '../python/navigation'
+import { toWorkspaceRelative } from '../utils/workspacePaths'
 import { workspaceStore } from '../stores/workspace'
 import { layoutStore } from '../stores/layout'
 import { changingLayout } from './dock/placement'
@@ -24,6 +26,8 @@ const host = ref<HTMLDivElement | null>(null)
 let editor: monaco.editor.IStandaloneCodeEditor | null = null
 let binding: ReturnType<typeof registerDocument> | undefined
 let model: monaco.editor.ITextModel | null = null
+let disposeNavigation: (() => void) | undefined
+const readOnly = computed(() => !!currentPath.value && toWorkspaceRelative(workspaceStore.workspacePath.value, currentPath.value) === null)
 let readGeneration = 0
 function canClose() {
   return !currentPath.value || canCloseDocuments(currentPath.value)
@@ -42,7 +46,7 @@ const previewHtml = computed(() =>
 
 function languageForPath(path: string): string {
   const n = path.toLowerCase()
-  if (n.endsWith('.py')) return 'python'
+  if (n.endsWith('.py') || n.endsWith('.pyi')) return 'python'
   if (n.endsWith('.md')) return 'markdown'
   if (n.endsWith('.json')) return 'json'
   if (n.endsWith('.ts') || n.endsWith('.tsx')) return 'typescript'
@@ -84,6 +88,7 @@ async function loadActiveFile(opts?: { quiet?: boolean }): Promise<void> {
     binding = registerDocument(path, model, text)
     currentPath.value = path
     sourceText.value = model.getValue()
+    editor.updateOptions({ readOnly: readOnly.value })
     editor.setModel(model)
     if (!opts?.quiet) layoutStore.appendLog('加载 ' + path)
   } catch (error) {
@@ -146,6 +151,7 @@ onMounted(async () => {
     scrollBeyondLastLine: false,
     tabSize: 4
   })
+  disposeNavigation = attachNavigation(editor)
   editor.onDidChangeModelContent(() => {
     if (model && isMarkdown.value) sourceText.value = model.getValue()
   })
@@ -194,6 +200,7 @@ watch(
 onBeforeUnmount(() => {
   ++readGeneration
   detach()
+  disposeNavigation?.()
   editor?.dispose()
   editor = null
 })
@@ -225,11 +232,20 @@ defineExpose({
       v-html="previewHtml"
     />
     <div v-if="conflict" role="alert">{{ conflict }}</div>
-    <div v-if="currentPath" class="path muted" :title="currentPath">{{ currentPath }}</div>
+    <div v-if="currentPath" class="path muted" :title="currentPath">{{ readOnly ? '只读 · ' : '' }}{{ currentPath }}</div>
   </div>
 </template>
 
 <style scoped>
+.monaco-host :deep(.python-peek) {
+  background:var(--bg-panel); border-block:1px solid var(--accent); color:var(--text-strong);
+  overflow:auto; box-sizing:border-box; padding:4px 8px; font-size:12px;
+}
+.monaco-host :deep(.python-peek button) {
+  color:var(--accent); background:none; border:0; cursor:pointer; font:inherit;
+}
+.monaco-host :deep(.python-peek pre) { margin:5px 0; line-height:1.5; white-space:pre }
+
 [role=alert] { padding: 5px 8px; background: var(--bg-panel); color: var(--text); font-size: 12px }
 .code-editor {
   height: 100%;

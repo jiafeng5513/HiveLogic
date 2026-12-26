@@ -5,9 +5,9 @@ import { isAbsolute, join, relative } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createMessageConnection, StreamMessageReader, StreamMessageWriter, CancellationTokenSource } from 'vscode-jsonrpc/node'
 import { IPC } from '../shared/ipc'
-import type { Diagnostic } from 'vscode-languageserver-types'
+import type { Diagnostic, DocumentSymbol, SymbolInformation, Location, LocationLink } from 'vscode-languageserver-types'
 import { checkLevels, type CheckLevel, type Diagnostics } from '../shared/language'
-import type { LanguageOperation, LanguageResult, LanguageStatus } from '../shared/language'
+import type { CodeTarget, LanguageOperation, LanguageResult, LanguageStatus } from '../shared/language'
 import { resolveSdkPackageRoot, resolveSelectedPython } from './pythonEnv'
 
 const uri = (path: string) => pathToFileURL(path).href
@@ -43,13 +43,13 @@ function connect(root: string, level: CheckLevel, publish: (data: Publication) =
   rpc.onNotification('textDocument/publishDiagnostics', publish)
   rpc.listen()
   const requests = new Map<string, CancellationTokenSource>()
-  async function request(method: string, params: object) {
+  async function request<T = LanguageResult>(method: string, params: object) {
     requests.get(method)?.cancel()
     const token = new CancellationTokenSource()
     requests.set(method, token)
     const timer = setTimeout(() => token.cancel(), 10000)
     try {
-      return await rpc.sendRequest<LanguageResult>(method, params, token.token)
+      return await rpc.sendRequest<T>(method, params, token.token)
     } catch (error) {
       if (!token.token.isCancellationRequested) throw error
       return null
@@ -63,6 +63,8 @@ function connect(root: string, level: CheckLevel, publish: (data: Publication) =
     await rpc.sendRequest('initialize', {
       processId: process.pid, rootUri: uri(root), workspaceFolders: [{ uri: uri(root), name: 'HiveLogic' }],
       capabilities: { workspace: { configuration: true }, textDocument: {
+        documentSymbol: { hierarchicalDocumentSymbolSupport: true },
+        definition: { linkSupport: true },
         hover: { contentFormat: ['markdown'] },
         completion: { completionItem: { documentationFormat: ['markdown'], snippetSupport: true } },
         signatureHelp: { signatureInformation: { parameterInformation: { labelOffsetSupport: true } } }
@@ -79,6 +81,14 @@ function connect(root: string, level: CheckLevel, publish: (data: Publication) =
 
 export function createLanguageSession(root: string, sender: WebContents) {
   const texts = new Map<string, string>()
+  const sdk = resolveSdkPackageRoot()
+  const roots = sdk ? [root, join(sdk, 'hivelogic')] : [root]
+  function allowed(path: string) {
+    return isAbsolute(path) && /\.pyi?$/i.test(path) && roots.some(dir => {
+      const rel = relative(dir, path)
+      return !isAbsolute(rel) && !/^\.\.([/\\]|$)/.test(rel)
+    })
+  }
   let service: ReturnType<typeof connect> | undefined
   let ready = false
   let error = false
@@ -165,8 +175,7 @@ export function createLanguageSession(root: string, sender: WebContents) {
       return null
     }
     if (op.kind === 'retry') { start(); return null }
-    const rel = relative(root, op.path)
-    if (!isAbsolute(op.path) || isAbsolute(rel) || /^\.\.([/\\]|$)/.test(rel) || !/\.pyi?$/i.test(rel)) return null
+    if (!allowed(op.path)) return null
     if (op.kind === 'sync') {
       const existed = texts.has(op.path)
       if (op.text === null) texts.delete(op.path)
@@ -186,6 +195,38 @@ export function createLanguageSession(root: string, sender: WebContents) {
     }
     if (!texts.has(op.path)) return null
     if (op.kind === 'resolve') return service.request('completionItem/resolve', op.item)
+    const textDocument = { uri: uri(op.path) }
+    if (op.kind === 'definition' || op.kind === 'references' || op.kind === 'documentSymbol') {
+      const targets: CodeTarget[] = []
+      const add = (location: Location, symbol?: string) => {
+        if (!location.uri.startsWith('file:')) return
+        const path = fileURLToPath(location.uri)
+        if (!allowed(path)) return
+        const { start, end } = location.range
+        targets.push({ path, symbol, line: start.line + 1, column: start.character + 1,
+          length: start.line === end.line ? end.character - start.character : 0 })
+      }
+      if (op.kind === 'documentSymbol') {
+        const symbols = await service.request<(DocumentSymbol | SymbolInformation)[]>('textDocument/documentSymbol', { textDocument })
+        const visit = (symbol: DocumentSymbol | SymbolInformation, prefix = '') => {
+          if ('location' in symbol) add(symbol.location, symbol.name)
+          else {
+            add({ uri: textDocument.uri, range: symbol.selectionRange }, prefix + symbol.name)
+            for (const child of symbol.children ?? []) visit(child, prefix + symbol.name + '.')
+          }
+        }
+        for (const symbol of symbols ?? []) visit(symbol)
+      } else {
+        const locations = await service.request<Location | (Location | LocationLink)[]>('textDocument/' + op.kind, {
+          textDocument, position: op.position,
+          context: op.kind === 'references' ? { includeDeclaration: true } : undefined
+        })
+        for (const item of Array.isArray(locations) ? locations : locations ? [locations] : []) {
+          add('targetUri' in item ? { uri: item.targetUri, range: item.targetSelectionRange } : item)
+        }
+      }
+      return { targets }
+    }
     if (!['completion', 'hover', 'signatureHelp'].includes(op.kind)) return null
     return service.request('textDocument/' + op.kind, { textDocument: { uri: uri(op.path) }, position: op.position })
   }

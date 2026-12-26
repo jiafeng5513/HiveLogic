@@ -23,7 +23,7 @@ const SECTIONS: { id: SectionId; title: string; hint: string }[] = [
   { id: 'python', title: 'Python 环境', hint: '解释器与 hivelogic' },
   { id: 'editor', title: '编辑器', hint: '文件保存' },
   { id: 'appearance', title: '外观', hint: '即将提供' },
-  { id: 'shortcuts', title: '快捷键', hint: '即将提供' }
+  { id: 'shortcuts', title: '快捷键', hint: '代码导航' }
 ]
 
 const viewLabels: Record<ViewKind, string> = { study: '回测报告', editor: '文件编辑器', logs: '日志' }
@@ -918,7 +918,15 @@ onUnmounted(() => {
       </div>
 
       <div v-show="activeSection === 'shortcuts'" class="pane-body">
-        <p class="lead muted">全局与图表快捷键一览即将提供。</p>
+        <section class="dock-options" aria-label="Python 代码导航">
+          <h2>Python 代码导航</h2>
+          <p>转到定义　F12 或 ⌘ / Ctrl + 单击</p>
+          <p>内联查看定义　Option / Alt + F12，Esc 关闭</p>
+          <p>查找引用　Shift + F12</p>
+          <p>当前文件符号　⌘ / Ctrl + Shift + O</p>
+          <p>前后导航　Mac 使用 Ctrl + − 和 Ctrl + Shift + −，Windows 使用 Alt + ← / →</p>
+          <p>上一个 / 下一个问题　Shift + F8 / F8</p>
+        </section>
       </div>
     </div>
 

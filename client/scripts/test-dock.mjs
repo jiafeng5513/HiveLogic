@@ -740,7 +740,8 @@ test('editor and logs move between real dock outlets without remounting', async 
     Document: window.Document, ShadowRoot: window.ShadowRoot, Element: window.Element,
     HTMLElement: window.HTMLElement, SVGElement: window.SVGElement })
   const mocks = {
-    'monaco-editor': `export const Uri = { file: path => path }
+    'monaco-editor': `export const KeyCode = {}, KeyMod = {}
+    export const Uri = { file: path => path }
     export const editor = {
       getModel() {}, setModelLanguage() {},
       createModel(value) {
@@ -754,10 +755,12 @@ test('editor and logs move between real dock outlets without remounting', async 
         window.created++
         let model
         return window.editor = {
-          host, setModel(next) {model = next}, layout() {}, focus() {},
+          host, updateOptions() {}, addAction() {return {dispose(){}}},
+          onMouseDown() {return {dispose(){}}}, onKeyDown() {return {dispose(){}}},
+          onDidChangeModel() {return {dispose(){}}}, setModel(next) {model = next}, layout() {}, focus() {},
           saveViewState() { return {cursor: 12} }, restoreViewState(state) { this.restored = state.cursor },
           dispose() { window.disposed++ },
-          onDidChangeModelContent() {}, onDidFocusEditorText() {}, onDidBlurEditorWidget() {},
+          onDidChangeModelContent() {return {dispose(){}}}, onDidFocusEditorText() {}, onDidBlurEditorWidget() {},
           setValue(text) { model.setValue(text) }, get value() { return model.getValue() }
         }
       }

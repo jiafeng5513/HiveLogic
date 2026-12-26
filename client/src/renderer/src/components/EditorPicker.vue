@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { picker } from '../stores/editorNavigation'
+import { picker, codeHits } from '../stores/editorNavigation'
 import { openText } from '../stores/editorDocuments'
 import { workspaceStore } from '../stores/workspace'
 import { quickFiles, searchableFiles, searchText, type Hit } from '../utils/editorSearch'
@@ -14,6 +14,15 @@ const skipped = ref(0)
 const hits = shallowRef<Hit[]>([])
 const files = computed(() => searchableFiles(workspaceStore.state.workspaceTree))
 const searching = computed(() => picker.value === 'text')
+
+const resultTitle = computed(() => {
+  switch (picker.value) {
+    case 'symbols': return '当前文件符号'
+    case 'references': return '查找引用'
+    case 'definitions': return '选择定义'
+    default: return ''
+  }
+})
 
 function shortcut(e: KeyboardEvent) {
   if (e.isComposing || (!picker.value && document.querySelector('dialog[open]'))) return
@@ -35,6 +44,7 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut, true))
 
 watch(picker, mode => {
   query.value = ''
+  if (!resultTitle.value) codeHits.value = []
   if (!mode) return dialog.value?.close()
   if (!dialog.value?.open) dialog.value?.showModal()
   void nextTick(() => field.value?.focus())
@@ -46,6 +56,11 @@ watch([picker, query, files], ([mode, value, entries], _, cleanup) => {
   if (!mode) return
   if (mode === 'files') {
     hits.value = quickFiles(entries, value).slice(0, 300)
+    return
+  }
+  if (mode !== 'text') {
+    const term = value.trim().toLowerCase()
+    hits.value = codeHits.value.filter(h => [h.excerpt, h.name, h.line].join(' ').toLowerCase().includes(term))
     return
   }
   if (!value) return
@@ -78,12 +93,13 @@ function move(delta: number) {
   <dialog ref="dialog" aria-label="编辑器导航" @cancel.prevent="picker = undefined" @click.self="picker = undefined">
     <section>
       <header>
-        <button :class="{ on: !searching }" @click="picker = 'files'">快速打开</button>
+        <strong v-if="resultTitle">{{ resultTitle }}</strong>
+        <button :class="{ on: picker === 'files' }" @click="picker = 'files'">快速打开</button>
         <button :class="{ on: searching }" @click="picker = 'text'">工作区搜索</button>
         <button aria-label="关闭" @click="picker = undefined">×</button>
       </header>
-      <input ref="field" v-model="query" :placeholder="searching ? '搜索文本，包含未保存的修改' : '输入文件名或部分路径'"
-        :aria-label="searching ? '搜索文本' : '查找文件'" autocomplete="off" spellcheck="false"
+      <input ref="field" v-model="query" :placeholder="resultTitle ? '筛选' + resultTitle : searching ? '搜索文本，包含未保存的修改' : '输入文件名或部分路径'"
+        :aria-label="resultTitle || (searching ? '搜索文本' : '查找文件')" autocomplete="off" spellcheck="false"
         @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)"
         @keydown.enter="!$event.isComposing && choose(hits[cursor])" />
       <ul :key="query" role="listbox">
@@ -94,7 +110,7 @@ function move(delta: number) {
         </li>
       </ul>
       <footer>{{ busy ? '正在搜索…' : searching && !query ? '不区分大小写，按原文匹配' :
-        !hits.length ? '没有匹配结果' : hits.length === 300 ? '显示前 300 项' : hits.length + ' 项' }}
+        !hits.length ? '没有匹配结果' : picker === 'files' && hits.length === 300 ? '显示前 300 项' : hits.length + ' 项' }}
         <span v-if="skipped"> · 跳过 {{ skipped }} 个大文件、二进制或不可读文件</span>
         <span class="keys">↑ ↓ 选择　Enter 打开　Esc 关闭</span>
       </footer>

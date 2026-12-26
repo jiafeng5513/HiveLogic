@@ -1,4 +1,4 @@
-import { nextTick, shallowRef } from 'vue'
+import { nextTick, ref, shallowRef } from 'vue'
 import type { editor } from 'monaco-editor'
 import { ideDockStore as dock } from './ideDock'
 import { initialZone } from './dockLayout'
@@ -16,7 +16,8 @@ export type Location = {
   length?: number
 }
 export const pendingLocation = shallowRef<Location>()
-export const picker = shallowRef<'files' | 'text'>()
+export const codeHits = ref<import('../utils/editorSearch').Hit[]>([])
+export const picker = shallowRef<'files' | 'text' | 'symbols' | 'references' | 'definitions'>()
 const back = shallowRef<Location[]>([])
 const forward = shallowRef<Location[]>([])
 const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
@@ -64,6 +65,7 @@ export function resetNavigation() {
   forward.value = []
   previewTabs.clear()
   openingZones.clear()
+  codeHits.value = []
   picker.value = undefined
   pendingLocation.value = undefined
 }

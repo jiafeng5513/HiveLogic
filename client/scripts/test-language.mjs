@@ -11,7 +11,7 @@ const sdk = resolve('../sdk')
 const python = process.env.HIVELOGIC_PYTHON || join(sdk, '.venv',
   process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
 
-test('Pyright editor bridge: retry, typed completions, signature, hover, auto-import and workspace diagnostics', {
+test('Pyright editor bridge: retry, typed completions, signature, hover, auto-import, navigation and workspace diagnostics', {
   skip: !existsSync(python) && 'Set HIVELOGIC_PYTHON or create sdk/.venv',
   timeout: 30000
 }, async t => {
@@ -122,6 +122,22 @@ test('Pyright editor bridge: retry, typed completions, signature, hover, auto-im
   await session.handle({ ...invalid, text: 'x: int = "bad"\ny = (', revision: 26 })
   await expectReport(path, undefined, 26, true)
   assert.ok(!reports.get(path).problems.some(p => p.code === 'reportAssignmentType'))
+  await sync('from shared import value\nvalue()')
+  const locate = async (kind, path, line, character) =>
+    (await session.handle({ kind, path, position: { line, character } })).targets
+  const defs = await locate('definition', path, 1, 2)
+  assert.equal(defs[0].path, shared)
+  assert.equal(defs[0].column, 5)
+  const references = await locate('references', path, 1, 2)
+  assert.ok(references.some(r => r.path === caller && r.line === 2))
+  assert.ok(references.some(r => r.path === shared && r.line === 1))
+  await session.handle({ kind: 'sync', path: shared, revision: 3,
+    text: 'from hivelogic.ta import highest\n\ndef value(): return highest' })
+  assert.equal((await locate('definition', path, 1, 2))[0].line, 3)
+  const symbols = await locate('documentSymbol', shared, 0, 0)
+  assert.ok(symbols.some(s => s.symbol === 'value' && s.line === 3))
+  const sdkTargets = await locate('definition', shared, 2, 23)
+  assert.ok(sdkTargets[0].path.startsWith(join(sdk, 'hivelogic')))
   await sync(null)
   assert.equal(await session.handle({ kind: 'hover', path, position: { line: 0, character: 0 } }), null)
 })

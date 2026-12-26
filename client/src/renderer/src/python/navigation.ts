@@ -1,0 +1,132 @@
+import * as monaco from 'monaco-editor'
+import type { Hit } from '../utils/editorSearch'
+import type { CodeTarget } from '../../../shared/language'
+import { workspaceStore } from '../stores/workspace'
+import { languageDocument, paths } from '../stores/language'
+import { openText } from '../stores/editorDocuments'
+import { picker, codeHits } from '../stores/editorNavigation'
+import { toWorkspaceRelative } from '../utils/workspacePaths'
+
+type Action = 'definition' | 'peek' | 'references' | 'documentSymbol'
+const commands: [Action, string, number][] = [
+  ['definition', '转到定义', monaco.KeyCode.F12],
+  ['peek', '内联查看定义', monaco.KeyMod.Alt | monaco.KeyCode.F12],
+  ['references', '查找引用', monaco.KeyMod.Shift | monaco.KeyCode.F12],
+  ['documentSymbol', '当前文件符号', monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyO]
+]
+
+function label(path: string) {
+  return toWorkspaceRelative(workspaceStore.workspacePath.value, path) ?? path
+}
+
+// Load each referenced file once. Preserve all locations even if a file disappears.
+async function sourceLines(hits: Hit[]) {
+  const groups = new Map<string, Hit[]>()
+  for (const hit of hits) {
+    if (!groups.has(hit.path)) groups.set(hit.path, [])
+    groups.get(hit.path)!.push(hit)
+  }
+  for (const [path, group] of groups) {
+    if (codeHits.value !== hits) return
+    try {
+      const lines = (openText(path) ?? await window.api.readTextFile(path)).split(/\r?\n/)
+      for (const hit of group) {
+        const column = (hit.column ?? 1) - 1
+        hit.excerpt = lines[(hit.line ?? 1) - 1]?.slice(Math.max(0, column - 60), column + 100).trim()
+      }
+    } catch { /* The location remains searchable by name. */ }
+  }
+}
+
+export function attachNavigation(editor: monaco.editor.IStandaloneCodeEditor) {
+  let serial = 0
+  let zone: string | undefined
+  let scrollTop = 0
+  function close() {
+    serial++
+    if (zone) {
+      const id = zone
+      zone = undefined
+      editor.changeViewZones(accessor => accessor.removeZone(id))
+      editor.setScrollTop(scrollTop)
+    }
+  }
+  function inline(line: number, title: string, body?: string, target?: CodeTarget) {
+    const node = document.createElement('div')
+    scrollTop = editor.getScrollTop()
+    node.className = 'python-peek'
+    node.style.maxWidth = editor.getLayoutInfo().contentWidth + 'px'
+    node.addEventListener('wheel', e => e.stopPropagation())
+    const header = document.createElement('button')
+    header.textContent = title
+    header.onclick = () => {
+      close()
+      if (target) workspaceStore.navigate(target)
+      else editor.focus()
+    }
+    const dismiss = document.createElement('button')
+    dismiss.textContent = '×'
+    dismiss.title = '关闭 (Esc)'
+    dismiss.onclick = () => { close(); editor.focus() }
+    node.append(dismiss, header)
+    if (body) {
+      const pre = document.createElement('pre')
+      pre.textContent = body
+      node.append(pre)
+    }
+    editor.changeViewZones(accessor => {
+      zone = accessor.addZone({ afterLineNumber: line, heightInLines: body ? 10 : 2, domNode: node, suppressMouseDown: true })
+    })
+    editor.revealLineInCenter(line)
+  }
+
+  async function run(action: Action, pos = editor.getPosition()) {
+    const model = editor.getModel()
+    if (!model || !pos || !paths.has(model)) return
+    close()
+    const ticket = serial
+    const doc = languageDocument(model)
+    if (!doc) return inline(pos.lineNumber, '语言服务尚未就绪')
+    const result = await doc.query({ kind: action === 'peek' ? 'definition' : action,
+      position: { line: pos.lineNumber - 1, character: pos.column - 1 } })
+    const current = () => ticket === serial && doc.valid() && editor.hasTextFocus()
+    if (!current()) return
+    const targets = result && 'targets' in result ? result.targets : []
+    const first = targets[0]
+    if (!first) return inline(pos.lineNumber, '未找到匹配的' + (action === 'references' ? '引用' : action === 'documentSymbol' ? '符号' : '定义'))
+    if (action === 'definition' && targets.length === 1) {
+      workspaceStore.navigate(first)
+    } else if (action === 'peek') {
+      try {
+        const text = openText(first.path) ?? await window.api.readTextFile(first.path)
+        if (!current()) return
+        const lines = text.split(/\r?\n/).slice(first.line - 1, first.line + 49)
+        inline(pos.lineNumber, label(first.path) + ' · ' + first.line + ' ↗',
+          lines.map((line, i) => (first.line + i) + '  ' + line).join('\n'), first)
+      } catch {
+        if (current()) inline(pos.lineNumber, '无法读取定义文件')
+      }
+    } else {
+      codeHits.value = targets.map(t => ({ ...t, name: label(t.path), excerpt: t.symbol }))
+      if (action !== 'documentSymbol') void sourceLines(codeHits.value)
+      picker.value = action === 'documentSymbol' ? 'symbols' : action === 'references' ? 'references' : 'definitions'
+    }
+  }
+
+  const disposables = commands.map(([action, label, binding], i) => editor.addAction({
+    id: 'hivelogic.' + action, label, precondition: 'editorLangId == python',
+    contextMenuGroupId: 'navigation', contextMenuOrder: i, keybindings: [binding],
+    run: () => run(action)
+  }))
+  disposables.push(editor.onMouseDown(({ event, target }) => {
+    if (!event.leftButton || !(/Mac/.test(navigator.platform) ? event.metaKey : event.ctrlKey) ||
+        target.type !== monaco.editor.MouseTargetType.CONTENT_TEXT || !target.position ||
+        !editor.getModel()?.getWordAtPosition(target.position)) return
+    event.preventDefault()
+    editor.focus()
+    void run('definition', target.position)
+  }), editor.onKeyDown(e => {
+    if (zone && e.keyCode === monaco.KeyCode.Escape) { e.preventDefault(); e.stopPropagation(); close() }
+  }), editor.onDidChangeModelContent(close), editor.onDidChangeModel(close))
+  return () => { close(); disposables.forEach(item => item.dispose()) }
+}
