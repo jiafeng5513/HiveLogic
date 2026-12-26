@@ -7,15 +7,6 @@ import {
 } from '../utils/workspaceUiPersist'
 import type { LogLevel, LogSource } from '../../../shared/ipc'
 
-export type EditorReveal = {
-  /** Absolute script path when known. */
-  file: string | null
-  /** 1-based line; null = just focus editor. */
-  line: number | null
-  /** Bumps so identical file:line still retriggers watchers. */
-  token: number
-}
-
 export type { LogLevel, LogSource }
 
 export type LogEntry = {
@@ -77,7 +68,6 @@ export type LeftUpperTab = 'indicators' | 'strategies'
 
 type LayoutState = {
   logs: LogEntry[]
-  editorReveal: EditorReveal | null
   mode: WorkbenchMode
   /** Active view in IdeDock upper pane. */
   ideUpperTab: IdeUpperTab
@@ -160,7 +150,6 @@ const state = reactive<LayoutState>({
       text: `[${bootTime}] [APP] HiveLogic client started`
     }
   ],
-  editorReveal: null,
   mode: 'watch',
   ideUpperTab: base.ideUpperTab,
   leftOpen: base.leftOpen,
@@ -328,20 +317,6 @@ function toggleIdeFileTree(): void {
   else openIdeFileTree()
 }
 
-/** Switch to editor and reveal a 1-based line (Python diagnostics). */
-function revealInEditor(file: string | null | undefined, line: number | null | undefined): void {
-  focusIdeEditor()
-  state.editorReveal = {
-    file: file ?? null,
-    line: typeof line === 'number' && Number.isFinite(line) && line >= 1 ? Math.floor(line) : null,
-    token: Date.now()
-  }
-}
-
-function clearEditorReveal(): void {
-  state.editorReveal = null
-}
-
 function applyModeDefaults(mode: WorkbenchMode, soft = false): void {
   const d = MODE_DEFAULTS[mode]
   state.mode = mode
@@ -439,8 +414,6 @@ export const layoutStore = {
   setRightTab,
   setBottomTab,
   appendLog,
-  revealInEditor,
-  clearEditorReveal,
   focusIdeEditor,
   focusIdeLogs,
   openIdeFileTree,

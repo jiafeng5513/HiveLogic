@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, shallowReactive, watch } from 'vue'
-import { layoutStore } from '../../stores/layout'
 import { ideDockStore } from '../../stores/ideDock'
 import { workspaceStore } from '../../stores/workspace'
 import { initialZone, restoredLayout } from '../../stores/dockLayout'
 import { toWorkspaceRelative } from '../../utils/workspacePaths'
 import { moveOut } from './idePlacement'
-import { activeDocument, documents, movedFiles, activateDocument, bottomLogs, editors, previews, removeDocument, targets, type EditorHandle } from './placement'
+import { activeDocument, documents, openingZones, movedFiles, activateDocument, bottomLogs, editors, previews, removeDocument, targets, type EditorHandle } from './placement'
 import CodeEditor from '../CodeEditor.vue'
 import LogsPane from '../LogsPane.vue'
 
@@ -37,7 +36,7 @@ watch([open, restoredLayout], ([tabs, saved], previous) => {
   if (!before) return
   for (const tab of tabs) {
     if (before.some(old => old.id === tab.id) || movedFiles.has(tab.id)) continue
-    if (tab.kind !== 'agent' && initialZone(tab.kind) !== 'right') moveOut(tab, 'open')
+    if (tab.kind !== 'agent' && (openingZones.get(tab.id) ?? initialZone(tab.kind)) !== 'right') moveOut(tab, 'open')
   }
 }, { immediate: true, flush: 'post' })
 
@@ -84,14 +83,6 @@ watch(() => [...targets.entries()], async entries => {
     if (targets.get(id) === el) editors.get(id)?.layout()
   }
 }, { flush: 'post' })
-watch(() => layoutStore.state.editorReveal, reveal => {
-  const path = reveal?.file ?? workspaceStore.state.activeEditorPath
-  if (reveal && path) {
-    const id = ideDockStore.fileTabId(path)
-    if (/\.md$/i.test(path)) previews.set(id, false)
-    workspaceStore.openEditorFile(path)
-  }
-})
 onBeforeUnmount(() => editors.clear())
 </script>
 

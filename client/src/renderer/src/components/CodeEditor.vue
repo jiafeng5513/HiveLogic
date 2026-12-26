@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as monaco from 'monaco-editor'
 import { workspaceStore } from '../stores/workspace'
 import { layoutStore } from '../stores/layout'
+import { pendingLocation } from '../stores/editorNavigation'
 import { canCloseDocuments, modified, registerDocument } from '../stores/editorDocuments'
 import { renderMarkdown } from '../utils/markdown'
 
@@ -95,27 +96,29 @@ let viewState: monaco.editor.ICodeEditorViewState | null = null
 function remember() {
   if (editor) viewState = editor.saveViewState()
 }
+function applyLocation() {
+  const dest = pendingLocation.value
+  if (!dest || !editor || !model || dest.path !== currentPath.value || !host.value?.isConnected) return
+  pendingLocation.value = undefined
+  viewState = null
+  if (dest.view) editor.restoreViewState(dest.view)
+  else if (dest.line) {
+    const column = dest.column ?? 1
+    editor.setSelection({ startLineNumber: dest.line, startColumn: column,
+      endLineNumber: dest.line, endColumn: column + (dest.length ?? 0) })
+    editor.revealLineInCenter(dest.line)
+  }
+  editor.focus()
+}
+watch(pendingLocation, () => nextTick(applyLocation), { flush: 'post' })
+
 function layout() {
   editor?.layout()
   if (editor && host.value?.isConnected && viewState) {
     editor.restoreViewState(viewState)
     viewState = null
   }
-}
-
-async function applyReveal() {
-  const reveal = layoutStore.state.editorReveal
-  if (!editor || !currentPath.value || !reveal) return
-  const target = reveal.file ?? workspaceStore.state.activeEditorPath
-  if (currentPath.value.replace(/\\/g, '/') !== target?.replace(/\\/g, '/')) return
-  await nextTick()
-  if (!editor || !host.value?.isConnected || layoutStore.state.editorReveal !== reveal) return
-  if (reveal.line && reveal.line >= 1) {
-    editor.revealLineInCenter(reveal.line)
-    editor.setPosition({ lineNumber: reveal.line, column: 1 })
-  }
-  editor.focus()
-  layoutStore.clearEditorReveal()
+  applyLocation()
 }
 
 function triggerFind(): void {
@@ -150,7 +153,7 @@ onMounted(async () => {
   })
   editor.onDidBlurEditorWidget(() => binding?.blur())
   await loadActiveFile()
-  await applyReveal()
+  applyLocation()
 })
 
 watch(
@@ -176,8 +179,6 @@ watch(
   }
 )
 
-watch(() => layoutStore.state.editorReveal, applyReveal, { flush: 'post' })
-
 watch(
   () => props.mdViewMode,
   async (mode) => {
@@ -199,6 +200,7 @@ onBeforeUnmount(() => {
 defineExpose({
   canClose,
   layout,
+  snapshot: () => editor?.saveViewState() ?? viewState,
   remember,
   currentPath,
   isMarkdown,

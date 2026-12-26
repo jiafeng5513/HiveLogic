@@ -5,11 +5,11 @@ import { build } from 'vite'
 test('a quiet close recalculates once and inputs stay with their own indicator', async t => {
   const mocks = {
     scriptSettings: 'export function readScript() {} export function rememberScript() {}',
-    layout: 'export const layoutStore = {appendLog(...args) {window.logs.push(args)}, revealInEditor() {window.jumps++}, setBottomTab() {}}',
+    layout: 'export const layoutStore = {appendLog(...args) {window.logs.push(args)}, setBottomTab() {}}',
     chartHosts: 'export const chartHosts = {get: () => ({getActiveChart: () => window.chart})}',
     tabs: `export const tabsStore = {state: {activeTabId: 'tab'},
       activeTab: {value: {kind:'chart', exchange:'okx', product:'spot', timeframe:'1h'}}}`,
-    workspace: `export const workspaceStore = {state: {enabledIndicatorPaths: ['other.py','custom.py'],
+    workspace: `export const workspaceStore = {navigate() {window.jumps++}, state: {enabledIndicatorPaths: ['other.py','custom.py'],
       pythonStatus: 'running'}, workspacePath: {value:'demo'}}`
   }
   const bundle = await build({

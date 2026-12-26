@@ -18,6 +18,10 @@ interface Document {
   timer?: number
 }
 const documents = new Map<string, Document>()
+export const previewTabs = shallowReactive(new Set<string>())
+export function openText(path: string) {
+  return documents.get(id(path))?.model.getValue()
+}
 const dirty = shallowReactive(new Set<string>())
 const id = (path: string) => path.replaceAll('\\', '/')
 export const modified = (path: string) => dirty.has(id(path))
@@ -48,9 +52,14 @@ export function registerDocument(path: string, model: editor.ITextModel, disk: s
   if (documents.has(name)) throw new Error('文件已打开 ' + path)
   const doc: Document = { path, model, disk, saved: model.getValue() }
   documents.set(name, doc)
+  let refreshing = false
   const listener = model.onDidChangeContent(() => {
+    if (refreshing) return
     if (model.getValue() === doc.saved) dirty.delete(name)
-    else dirty.add(name)
+    else {
+      previewTabs.delete('file:' + name)
+      dirty.add(name)
+    }
     schedule(doc)
   })
   return {
@@ -66,7 +75,8 @@ export function registerDocument(path: string, model: editor.ITextModel, disk: s
     refresh(text: string) {
       if (changed(doc) || text === doc.disk) return
       doc.disk = text
-      model.setValue(text)
+      refreshing = true
+      try { model.setValue(text) } finally { refreshing = false }
       doc.saved = model.getValue()
       dirty.delete(name)
       stop(doc)

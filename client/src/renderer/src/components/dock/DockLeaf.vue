@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { modified } from '../../stores/editorDocuments'
+import { modified, previewTabs } from '../../stores/editorDocuments'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Splitpanes, Pane } from 'splitpanes'
 import type { MdViewMode } from '../CodeEditor.vue'
@@ -27,7 +27,7 @@ import {
 import { workspaceStore } from '../../stores/workspace'
 import { layoutStore } from '../../stores/layout'
 import { useWindowChrome } from '../../composables/useWindowChrome'
-import { schedulePythonRecalculate } from '../../python/orchestrator'
+import { history, picker, navigationKeys } from '../../stores/editorNavigation'
 import {
   paneSizesFromSplitpanesEvent,
   type SplitpanesResizePayload
@@ -171,12 +171,7 @@ async function onSearchClick(): Promise<void> {
 }
 
 function onTreeOpenFile(path: string): void {
-  const n = path.replace(/\\/g, '/').toLowerCase()
-  ideDockStore.openFileInLeaf(props.leaf.id, path)
-  workspaceStore.syncActiveEditor(path)
-  if (n.endsWith('.py') && n.includes('/indicators/')) {
-    schedulePythonRecalculate('select-indicator', 200)
-  }
+  workspaceStore.navigate({ path, group: props.leaf.id, main: false })
 }
 
 function onFileTreeSplit(payload: SplitpanesResizePayload): void {
@@ -188,6 +183,7 @@ function onFileTreeSplit(payload: SplitpanesResizePayload): void {
 
 function onTabDragStart(ev: DragEvent, tab: DockTab): void {
   if (!ev.dataTransfer) return
+  previewTabs.delete(tab.id)
   showActiveTab()
   ensureDockDragCleanup()
   if (tab.kind === 'logs' || (tab.kind === 'editor' && tab.path)) {
@@ -315,7 +311,8 @@ onBeforeUnmount(() => {
           :key="tab.id"
           type="button"
           class="tab"
-          :class="{ active: tab.id === leaf.activeTabId }"
+          :class="{ active: tab.id === leaf.activeTabId, temporary: previewTabs.has(tab.id) }"
+          @dblclick="previewTabs.delete(tab.id)"
           draggable="true"
           :title="tab.kind === 'editor' ? tab.path : dockTabLabel(tab)"
           @click="selectTab(tab)"
@@ -356,14 +353,16 @@ onBeforeUnmount(() => {
 
     <!-- File tools belong with the editor surface, not the window chrome row. -->
     <div v-if="isEditorActive" class="editor-titlebar">
-      <nav v-if="breadcrumbParts.length" class="crumbs">
+      <button class="tool-btn" :title="`后退 (${navigationKeys[0]})`" :disabled="!history.back.value.length" @click="workspaceStore.go('back')">←</button>
+      <button class="tool-btn" :title="`前进 (${navigationKeys[1]})`" :disabled="!history.forward.value.length" @click="workspaceStore.go('forward')">→</button>
+      <button v-if="breadcrumbParts.length" class="crumbs" title="快速打开 (⌘/Ctrl+P)" @click="picker = 'files'">
         <template v-for="(part, i) in breadcrumbParts" :key="`${i}-${part}`">
           <span v-if="i > 0" class="crumb-sep">›</span>
           <span class="crumb" :class="{ current: i === breadcrumbParts.length - 1 }">{{
             part
           }}</span>
         </template>
-      </nav>
+      </button>
       <div v-else class="titlebar-spacer" />
       <div class="editor-tools">
         <div v-if="isMarkdownActive" class="md-mode">
@@ -384,7 +383,7 @@ onBeforeUnmount(() => {
             Source
           </button>
         </div>
-        <button type="button" class="tool-btn" title="搜索" @click="onSearchClick">
+        <button type="button" class="tool-btn" title="在文件中查找" @click="onSearchClick">
           <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
             <circle cx="7" cy="7" r="4.25" fill="none" stroke="currentColor" stroke-width="1.25" />
             <path
@@ -469,6 +468,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.tab.temporary .tab-label { font-style: italic }
 .dock-leaf {
   height: 100%;
   min-height: 0;
@@ -705,6 +705,7 @@ onBeforeUnmount(() => {
   background: transparent;
 }
 
+.tool-btn:disabled { opacity: .35 }
 .tool-btn:hover {
   color: var(--text-strong);
   background: var(--bg-hover);
@@ -731,6 +732,10 @@ onBeforeUnmount(() => {
 }
 
 .editor-titlebar .crumbs {
+  background: transparent;
+  border: none;
+  color: inherit;
+  cursor: pointer;
   flex: 1;
   min-width: 0;
 }

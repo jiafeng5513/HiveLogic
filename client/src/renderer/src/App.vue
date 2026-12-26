@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { savePendingLayoutOnExit } from './utils/workspaceUiPersist'
 import { canCloseDocuments, installSaveSettings, saveAll, saveFile } from './stores/editorDocuments'
+import EditorPicker from './components/EditorPicker.vue'
 import WelcomeView from './components/WelcomeView.vue'
 import Workbench from './components/Workbench.vue'
 import { workspaceStore } from './stores/workspace'
@@ -78,5 +79,6 @@ onUnmounted(() => {
   <div class="app-shell">
     <WelcomeView v-if="!hasWorkspace" />
     <Workbench v-else />
+    <EditorPicker v-if="hasWorkspace" />
   </div>
 </template>

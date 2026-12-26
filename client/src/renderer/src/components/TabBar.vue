@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { modified } from '../stores/editorDocuments'
+import { modified, previewTabs } from '../stores/editorDocuments'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import MoveMenu from './dock/MoveMenu.vue'
 import { activeDocument, activateDocument, documents, startTransfer } from './dock/placement'
@@ -309,9 +309,10 @@ watch(
             <span class="close" title="关闭" @click.stop="tabsStore.closeTab(tab.id)">×</span>
           </button>
           <div v-for="view in documents.values()" :key="view.id" class="tab extra"
-            :class="{ active: activeDocument === view.id }" role="tab" tabindex="0"
+            :class="{ active: activeDocument === view.id, temporary: previewTabs.has(view.id) }"
+            @dblclick="previewTabs.delete(view.id)" role="tab" tabindex="0"
             :aria-selected="activeDocument === view.id" :title="view.title" draggable="true"
-            @dragstart="startTransfer($event, view.home, view.restore)"
+            @dragstart="previewTabs.delete(view.id); startTransfer($event, view.home, view.restore)"
             @click="activateDocument(view.id)" @keydown.enter.self="activateDocument(view.id)"
             @auxclick.middle.prevent="view.close()">
             <span class="title">{{ view.title }}</span>
@@ -442,6 +443,7 @@ watch(
   -webkit-app-region: drag;
 }
 
+.tab.temporary .title { font-style: italic }
 .tab.extra { max-width: 300px; cursor: pointer; box-sizing: border-box; font-size: 13px }
 .tabs-row.reordering .tab:not(.dragging):not(.extra) {
   transition: transform 80ms ease;

@@ -50,6 +50,7 @@ export const vOutlet: Directive<HTMLElement, string> = {
   }
 }
 export interface EditorHandle {
+  snapshot(): import('monaco-editor').editor.ICodeEditorViewState | null
   remember(): void
   layout(): void
   focus(): void
@@ -57,6 +58,7 @@ export interface EditorHandle {
   canClose(): boolean
 }
 export const editors = new Map<string, EditorHandle>()
+export const openingZones = new Map<string, 'main' | 'right'>()
 export const movedFiles = new Map<string, string>()
 export const previews = shallowReactive(new Map<string, boolean>())
 

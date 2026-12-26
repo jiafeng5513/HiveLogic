@@ -183,8 +183,8 @@ function onLogClick(entry: { file?: string | null; line?: number | null }): void
   const selected = window.getSelection()?.toString()
   if (selected) return
   if (!entry.file && entry.line == null) return
-  if (entry.file) workspaceStore.openEditorFile(entry.file)
-  layoutStore.revealInEditor(entry.file, entry.line)
+  const path = entry.file ?? workspaceStore.state.activeEditorPath
+  if (path) workspaceStore.navigate({ path, line: entry.line ?? undefined })
 }
 
 const levelLabel: Record<LogLevel, string> = {

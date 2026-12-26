@@ -451,7 +451,7 @@ function buildWorkspaceTree(dir: string, depth = 0): WorkspaceTreeNode[] {
         children: buildWorkspaceTree(full, depth + 1)
       })
     } else if (st.isFile()) {
-      files.push({ name, path: full, kind: 'file' })
+      files.push({ name, path: full, kind: 'file', size: st.size })
     }
   }
   dirs.sort((a, b) => a.name.localeCompare(b.name))

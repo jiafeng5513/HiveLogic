@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { previewTabs } from '../stores/editorDocuments'
+import { ideDockStore } from '../stores/ideDock'
 import type { WorkspaceTreeNode } from '../../../shared/ipc'
 
 defineOptions({ name: 'WorkspaceTreeNode' })
@@ -63,6 +65,7 @@ function onClick(): void {
     role="treeitem"
     :aria-expanded="node.kind === 'dir' ? open : undefined"
     @click.stop="onClick"
+    @dblclick.stop="previewTabs.delete(ideDockStore.fileTabId(node.path))"
   >
     <span
       class="chev"

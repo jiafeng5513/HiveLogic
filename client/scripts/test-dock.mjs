@@ -798,6 +798,8 @@ test('editor and logs move between real dock outlets without remounting', async 
           import * as placement from '/src/renderer/src/components/dock/placement'
           import * as persist from '/src/renderer/src/utils/workspaceUiPersist'
           import * as docs from '/src/renderer/src/stores/editorDocuments'
+          import * as navigation from '/src/renderer/src/stores/editorNavigation'
+          window.navigation = navigation
           window.docs = docs
           const {rewriteIdeDockPaths} = persist
           window.persist = persist
@@ -961,6 +963,36 @@ test('editor and logs move between real dock outlets without remounting', async 
   await settle()
   assert.equal(q('#study-body').style.display, '')
   assert.equal(q('.study'), null)
+  const nav = window.navigation
+  const openPreview = async (path, main) => {
+    nav.openLocation({ path, main }, null)
+    await settle()
+  }
+  await openPreview('demo/a.py', true)
+  assert.ok(q('.main-surface .monaco-host'))
+  await openPreview('demo/b.py', false)
+  nav.recordDeparture('demo/b.py')
+  await openPreview('demo/c.py', false)
+  assert.equal(store.listOpenEditorPaths().includes('demo/b.py'), false)
+  assert.equal(placement.documents.has('file:demo/a.py'), true)
+  const restoredLocation = nav.travel('demo/c.py', 'back')
+  assert.equal(restoredLocation.path, 'demo/b.py')
+  assert.equal(restoredLocation.view.cursor, 12)
+  nav.openLocation(restoredLocation, 'demo/c.py')
+  await settle()
+  assert.equal(window.editor.restored, 12)
+  window.editor.setValue('new unsaved text')
+  assert.equal(window.docs.previewTabs.has('file:demo/b.py'), false)
+  await openPreview('demo/d.py', false)
+  assert.equal(window.docs.openText('demo/b.py'), 'new unsaved text')
+  assert.equal(window.docs.previewTabs.size, 2)
+  await openPreview('demo/e.py', true)
+  assert.equal(placement.documents.has('file:demo/a.py'), false)
+  assert.equal(placement.documents.has('file:demo/e.py'), true)
+  nav.relocateHistory(p => p === 'demo/c.py', 'demo/c.py', 'demo/moved.py')
+  assert.equal(nav.travel('demo/b.py', 'forward').path, 'demo/moved.py')
+  nav.resetNavigation()
+  assert.equal(nav.history.back.value.length, 0)
   placement.resetPlacement()
   prefs.hydrateDockLayout()
   await settle()

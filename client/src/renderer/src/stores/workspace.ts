@@ -34,7 +34,8 @@ import {
   type WorkspaceLocalFile
 } from '../utils/workspaceUiPersist'
 
-import { modified, canCloseDocuments, onEditorSave } from './editorDocuments'
+import { openLocation, pendingLocation, recordDeparture, relocateHistory, resetNavigation, travel, type Location } from './editorNavigation'
+import { previewTabs, modified, canCloseDocuments, onEditorSave } from './editorDocuments'
 
 onEditorSave(path => {
   layoutStore.appendLog('已保存 ' + path)
@@ -117,6 +118,7 @@ function buildLocalPayload(): WorkspaceLocalFile {
 function applyLocalConfig(root: string, data: WorkspaceLocalFile | null): void {
   withUiPersistSuppressed(() => {
     resetPlacement()
+    resetNavigation()
     hydrateScripts(data?.scripts)
     layoutStore.hydrateWorkbench(data?.workbench ?? null)
     if (data?.leftDockTree != null) leftDockStore.hydrateFromDisk(data.leftDockTree)
@@ -289,9 +291,11 @@ async function fileAction(action: import('../../../shared/ipc').FileAction) {
   if (root !== state.current?.path || action.op === 'show') return
   if (action.op === 'move' || action.op === 'trash')
     relocateScripts(action.path, action.op === 'move' ? action.target : undefined)
+  if (target || action.op === 'trash') relocateHistory(under, source, target)
   if (target) {
     const remap = (path: string) => under(path) ? target + path.slice(source.length) : path
     for (const path of open.filter(under)) {
+      previewTabs.delete(ideDockStore.fileTabId(path))
       movedFiles.set(ideDockStore.fileTabId(remap(path)), ideDockStore.fileTabId(path))
       ideDockStore.moveEditor(path, remap(path))
     }
@@ -376,6 +380,7 @@ function closeWorkspace(): void {
   void flushWorkspaceUiPersist()
   clearWorkspaceUiPersist()
   resetPlacement()
+  resetNavigation()
   hydrateDockLayout()
   tabsStore.clearWorkspaceSession()
   layoutsStore.clearWorkspace()
@@ -462,6 +467,14 @@ function toggleIndicatorEnabled(path: string): boolean {
 
 /** Sync workspace active path/tabs without touching the IdeDock tree. */
 function syncActiveEditor(path: string): void {
+  if (path !== state.activeEditorPath) {
+    recordDeparture(state.activeEditorPath)
+    pendingLocation.value = undefined
+  }
+  setCurrentEditor(path)
+}
+
+function setCurrentEditor(path: string) {
   state.activeEditorPath = path
   if (!state.editorTabs.some((p) => normPath(p) === normPath(path))) {
     state.editorTabs = [...state.editorTabs, path]
@@ -469,6 +482,15 @@ function syncActiveEditor(path: string): void {
   if (isUnderDir(path, 'indicators') && path.toLowerCase().endsWith('.py')) {
     state.activeIndicatorPath = path
   }
+}
+
+function navigate(location: Location, restoring = false): void {
+  const current = state.activeEditorPath
+  if (!restoring && (current !== location.path || location.line)) recordDeparture(current)
+  setCurrentEditor(location.path)
+  const { main, replaced } = openLocation(location, current)
+  if (replaced) forgetEditorTab(replaced)
+  if (!main) layoutStore.ensureRightOpen()
 }
 
 function openEditorFile(path: string): void {
@@ -480,6 +502,8 @@ function openEditorFile(path: string): void {
 
 /** Drop a file from workspace tab list only (IdeDock already removed its tab). */
 function forgetEditorTab(path: string): void {
+  previewTabs.delete(ideDockStore.fileTabId(path))
+  if (pendingLocation.value?.path === path) pendingLocation.value = undefined
   const next = state.editorTabs.filter((p) => normPath(p) !== normPath(path))
   state.editorTabs = next
   if (state.activeEditorPath && normPath(state.activeEditorPath) === normPath(path)) {
@@ -565,6 +589,11 @@ export const workspaceStore = {
   toggleIndicatorEnabled,
   syncActiveEditor,
   forgetEditorTab,
+  navigate,
+  go(direction: 'back' | 'forward') {
+    const location = travel(state.activeEditorPath, direction)
+    if (location) navigate(location, true)
+  },
   openEditorFile,
   closeEditorTab,
   editorTabLabel,

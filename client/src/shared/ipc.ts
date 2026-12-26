@@ -282,6 +282,7 @@ export type WorkspaceTreeNode = {
   name: string
   path: string
   kind: 'file' | 'dir'
+  size?: number
   children?: readonly WorkspaceTreeNode[]
 }
 
