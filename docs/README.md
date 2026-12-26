@@ -43,7 +43,7 @@
 | [12-Python 个人算法库与策略基础架构设计](./implementation/12-Python个人算法库与策略基础架构设计.md) | 公共算法、时间约束、执行和复现 |
 | [13-工作区布局与 Dock 系统改造](./implementation/13-工作区布局与Dock系统改造.md) | 中央主文档区、底部 Dock、报告关联与受限跨区移动 |
 | [计划 14](./implementation/14-仓位管理与交易风险控制.md) | 仓位管理与交易风险控制 |
-| [计划 15](./implementation/15-Python%20SDK%20声明体系与开发体验重构.md) | Python SDK 声明体系与开发体验重构（当前主线） |
-| [计划 16](./implementation/16-Python编辑器与语言智能服务.md) | Python 编辑器与语言智能服务（后续独立安排） |
+| [计划 16](./implementation/16-Python编辑器与语言智能服务.md) | Python 编辑器与语言智能服务（当前主线，待启动） |
+| [计划 17](./implementation/17-多窗口与多屏工作区.md) | 多窗口与多屏工作区（初步规划） |
 
 新文档：调研/边界进 `strategy/`；正在落地的共识、进度与子系统计划进 `implementation/`。交叉引用用相对路径。
