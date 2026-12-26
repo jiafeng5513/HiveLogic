@@ -27,7 +27,8 @@ if (process.argv[2] === '--stdio') {
   setInterval(() => process.send?.(process.memoryUsage.rss()), 50).unref()
   require('pyright/langserver.index.js')
 } else {
-  await run()
+  if (process.argv.includes('--scale')) await scale()
+  else await run()
 }
 
 async function within(promise, message) {
@@ -44,8 +45,8 @@ async function session(root, buffers, check) {
   const child = fork(fileURLToPath(import.meta.url), ['--stdio'], {
     cwd: root, stdio: ['pipe', 'pipe', 'inherit', 'ipc'], execArgv: []
   })
-  let rss = 0
-  child.on('message', bytes => { rss = Math.max(rss, bytes) })
+  let rss = 0, current = 0
+  child.on('message', bytes => { current = bytes; rss = Math.max(rss, bytes) })
   const exited = once(child, 'exit')
   const reader = new rpc.StreamMessageReader(child.stdout)
   reader.partialMessageTimeout = 0
@@ -101,7 +102,7 @@ async function session(root, buffers, check) {
         textDocument: { ...document(path), version: ++version, languageId: 'python', text }
       })
     }
-    await check({ query, change, expectType, expectDiagnostics, child, exited, diagnostics,
+    await check({ query, change, expectType, expectDiagnostics, child, exited, diagnostics, start, memory: () => Math.round(current / 2 ** 20),
       ready: () => console.log('initialize / first typed hover (ms)', Math.round(init), Math.round(now() - start)) })
     if (child.exitCode === null && !child.signalCode) {
       await request('shutdown', null)
@@ -181,4 +182,59 @@ async function run() {
     })
     console.log('PASS: interpreter, SDK, draft, unopened caller, restart and workspace isolation')
   } finally { rmSync(temp, { recursive: true, force: true }) }
+}
+
+// Exercise actual dependency invalidation. Every consumer must independently
+// report the deliberate error, then clear it after the library draft is fixed.
+async function scale() {
+  console.log(process.platform, process.arch, process.version, 'Pyright', require('pyright/package.json').version, python)
+  for (const count of [10, 1000]) {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'HiveLogic scale-')))
+    try {
+      mkdirSync(join(root, 'library'))
+      const buffers = new Map([[library, algorithm('int')], [caller, source]])
+      const files = Array.from({ length: count }, (_, i) => 'consumer_' + i + '.py')
+      for (const file of files) {
+        const text = 'from library.sample import sample\n\ndef compute() -> int:\n    return sample()\n'
+        writeFileSync(join(root, file), text)
+        if (buffers.size < 10) buffers.set(file, text)
+      }
+      for (const [file, text] of buffers) writeFileSync(join(root, file), text)
+      console.log(count + 2, 'files,', buffers.size, 'open')
+      await session(root, buffers, async service => {
+        await service.expectType('int')
+        service.ready()
+        const keys = files.map(file => uri(join(root, file)))
+        async function converge(error) {
+          const start = now()
+          const matched = key => service.diagnostics.get(key)?.some(d => d.severity === 1) === error
+          while (!keys.every(matched) && now() - start < 60000) await sleep(50)
+          assert.equal(keys.filter(matched).length, count)
+          return Math.round(now() - start)
+        }
+        await converge(false)
+        console.log('all consumers checked (ms)', Math.round(now() - service.start))
+        const samples = []
+        const times = []
+        for (let i = 0; i < 600; i++) {
+          const type = i % 2 ? 'int' : 'str'
+          const t = now()
+          await service.change(library, algorithm(type))
+          await service.expectType(type)
+          times.push(now() - t)
+          if (i % 100 === 99) samples.push(service.memory())
+          await sleep(100)
+        }
+        times.sort((a, b) => a - b)
+        console.log('600 edits to typed hover p50/p95/max (ms)', ...[299, 569, 599].map(i => times[i].toFixed(1)))
+        console.log('RSS every 100 edits (MiB)', samples.join(', '))
+        for (const type of ['str', 'int']) {
+          service.diagnostics.clear()
+          await service.change(library, algorithm(type))
+          console.log('all consumers updated', type, '(ms)', await converge(type === 'str'))
+        }
+        assert.equal(readFileSync(join(root, library), 'utf8'), algorithm('int'))
+      })
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  }
 }
