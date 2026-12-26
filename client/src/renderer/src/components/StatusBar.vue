@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { languageStatus, retryLanguage } from '../stores/language'
 import { computed } from 'vue'
 import { version as appVersion } from '../../../../package.json'
 import { workspaceStore } from '../stores/workspace'
@@ -56,6 +57,9 @@ function openPythonSettings(): void {
     >
       {{ pythonLabel }}
     </button>
+    <button v-if="languageStatus?.state === 'error'" class="item python-btn error"
+      :title="languageStatus.message" @click="retryLanguage">代码提示不可用 · 重试</button>
+    <span v-else-if="languageStatus?.state === 'starting'" class="item">代码提示启动中…</span>
     <span v-if="failures.length" class="item" role="status" :title="failures.join('\n')">
       ⚠ {{ failures.length }} 个指标更新失败
     </span>

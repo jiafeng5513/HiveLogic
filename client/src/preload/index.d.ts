@@ -1,3 +1,4 @@
+import type { LanguageOperation, LanguageResult, LanguageStatus } from '../shared/language'
 import type { StudyRequest, StudyReport, StrategyDescription, StudyPage, StudyTable, StudyProgress } from '../shared/ipc'
 import type { ElectronAPI } from '@electron-toolkit/preload'
 import type {
@@ -25,6 +26,8 @@ import type {
 } from '../shared/ipc'
 
 export type HiveLogicApi = {
+  language: (root: string, op: LanguageOperation) => Promise<LanguageResult>
+  onLanguageStatus: (callback: (status: LanguageStatus) => void) => void
   openWorkspace: () => Promise<WorkspaceResult | null>
   createWorkspace: () => Promise<WorkspaceResult | null>
   workspaceExists: (workspacePath: string) => Promise<boolean>

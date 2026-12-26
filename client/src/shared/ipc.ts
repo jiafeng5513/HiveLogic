@@ -1,4 +1,6 @@
 export const IPC = {
+  language: 'language:request',
+  languageStatus: 'language:status',
   openWorkspace: 'workspace:open',
   createWorkspace: 'workspace:create',
   workspaceExists: 'workspace:exists',

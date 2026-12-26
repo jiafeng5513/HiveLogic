@@ -1,3 +1,4 @@
+import type { LanguageOperation, LanguageResult, LanguageStatus } from '../shared/language'
 import type { StudyRequest, StudyReport, StrategyDescription, StudyPage, StudyTable, StudyProgress } from '../shared/ipc'
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
@@ -27,6 +28,11 @@ import {
 } from '../shared/ipc'
 
 const api = {
+  language: (root: string, op: LanguageOperation): Promise<LanguageResult> =>
+    ipcRenderer.invoke(IPC.language, root, op),
+  onLanguageStatus: (callback: (status: LanguageStatus) => void) => {
+    ipcRenderer.on(IPC.languageStatus, (_, status) => callback(status))
+  },
   openWorkspace: (): Promise<WorkspaceResult | null> => ipcRenderer.invoke(IPC.openWorkspace),
   createWorkspace: (): Promise<WorkspaceResult | null> => ipcRenderer.invoke(IPC.createWorkspace),
   workspaceExists: (workspacePath: string): Promise<boolean> =>

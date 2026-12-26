@@ -1,3 +1,4 @@
+import { createLanguageSession } from './language'
 import { applyFileAction, listPyFilesInDir } from './workspaceFiles'
 import { createScript } from './createScript'
 import { prepareHistory } from './history'
@@ -288,6 +289,13 @@ function createWindow(): void {
   }
 
   mainWindow.webContents.setBackgroundThrottling(false)
+  const owner = mainWindow.webContents
+  const releaseLanguage = () => { if (language?.sender === owner) disposeLanguage() }
+  owner.once('destroyed', releaseLanguage)
+  owner.on('render-process-gone', releaseLanguage)
+  owner.on('did-start-navigation', (_, _url, inPlace, mainFrame) => {
+    if (mainFrame && !inPlace) releaseLanguage()
+  })
 
   let revealed = false
   let handoff: ReturnType<typeof setTimeout> | undefined
@@ -362,12 +370,18 @@ function toWorkspaceResult(dir: string): WorkspaceResult {
   return { path: dir, name: basename(dir) }
 }
 
+let language: ReturnType<typeof createLanguageSession> | undefined
+function disposeLanguage() {
+  language?.stop()
+  language = undefined
+}
 let indicatorWatcher: FSWatcher | null = null
 let watchedIndicatorsDir: string | null = null
 /** Paths we wrote ourselves — ignore fs.watch echo briefly. */
 const selfWriteIgnoreUntil = new Map<string, number>()
 
 function stopWatchingIndicators(): void {
+  disposeLanguage()
   indicatorWatcher?.close()
   indicatorWatcher = null
   watchedIndicatorsDir = null
@@ -384,6 +398,7 @@ function startWatchingIndicators(workspacePath: string, win: BrowserWindow | nul
       const rel = String(filename).replaceAll('\\', '/')
       if (!/^(library|research|strategies|indicators)(\/|$)/.test(rel) || /(^|\/)(\.|__pycache__)/.test(rel)) return
       const path = join(workspacePath, rel)
+      if (rel.endsWith('.py')) void language?.handle({ kind: 'disk', path }).catch(() => undefined)
       const until = selfWriteIgnoreUntil.get(path)
       if (until && Date.now() < until && existsSync(path)) return
       selfWriteIgnoreUntil.delete(path)
@@ -604,7 +619,17 @@ function registerIpc(): void {
   )
 
   ipcMain.handle(IPC.watchIndicators, async (event, workspacePath: string): Promise<void> => {
+    disposeLanguage()
     startWatchingIndicators(workspacePath, windowFromEvent(event))
+  })
+
+  ipcMain.handle(IPC.language, ({ sender }, root: string, op: import('../shared/language').LanguageOperation) => {
+    if (!watchedIndicatorsDir || resolve(root, 'indicators') !== watchedIndicatorsDir) return null
+    if (!language) {
+      language = createLanguageSession(root, sender)
+    }
+    if (language.sender !== sender || language.root !== root) return null
+    return language.handle(op)
   })
 
   ipcMain.handle(IPC.unwatchIndicators, async (): Promise<void> => {
@@ -705,22 +730,27 @@ function registerIpc(): void {
     pythonReadMeta(body)
   )
   ipcMain.handle(IPC.pythonProbeEnv, async () => probePythonEnv())
+  async function refreshLanguage<T>(change: Promise<T>) {
+    const result = await change
+    language?.start()
+    return result
+  }
   ipcMain.handle(IPC.pythonSelectInterpreter, async (_event, pythonPath: string) =>
-    selectPythonInterpreter(pythonPath)
+    refreshLanguage(selectPythonInterpreter(pythonPath))
   )
-  ipcMain.handle(IPC.pythonInstallSdk, async () => installHiveLogicSdk())
-  ipcMain.handle(IPC.pythonUninstallSdk, async () => uninstallHiveLogicSdk())
+  ipcMain.handle(IPC.pythonInstallSdk, async () => refreshLanguage(installHiveLogicSdk()))
+  ipcMain.handle(IPC.pythonUninstallSdk, async () => refreshLanguage(uninstallHiveLogicSdk()))
   ipcMain.handle(IPC.pythonCreateVenv, async (_event, basePython?: string) =>
-    createSdkVenv(basePython)
+    refreshLanguage(createSdkVenv(basePython))
   )
   ipcMain.handle(IPC.pythonCreateEnv, async (_event, body: PythonCreateEnvRequest) =>
-    createPythonEnv(body)
+    refreshLanguage(createPythonEnv(body))
   )
   ipcMain.handle(IPC.pythonAddInterpreter, async (_event, body: PythonAddInterpreterRequest) =>
-    addPythonInterpreter(body)
+    refreshLanguage(addPythonInterpreter(body))
   )
   ipcMain.handle(IPC.pythonRemoveInterpreter, async (_event, id: string) =>
-    removePythonInterpreter(id)
+    refreshLanguage(removePythonInterpreter(id))
   )
   ipcMain.handle(IPC.pythonBrowseExecutable, async () => browsePythonExecutable())
   ipcMain.handle(IPC.pythonBrowseDirectory, async (_event, title?: string) =>

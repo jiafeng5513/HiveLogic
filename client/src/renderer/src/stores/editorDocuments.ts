@@ -1,4 +1,5 @@
 import { reactive, shallowReactive, watch } from 'vue'
+import { bindLanguage } from './language'
 import type { editor } from 'monaco-editor'
 
 export const modes = {
@@ -52,6 +53,7 @@ export function registerDocument(path: string, model: editor.ITextModel, disk: s
   if (documents.has(name)) throw new Error('文件已打开 ' + path)
   const doc: Document = { path, model, disk, saved: model.getValue() }
   documents.set(name, doc)
+  const language = bindLanguage(path, model)
   let refreshing = false
   const listener = model.onDidChangeContent(() => {
     if (refreshing) return
@@ -67,6 +69,7 @@ export function registerDocument(path: string, model: editor.ITextModel, disk: s
       const wasDirty = dirty.delete(name)
       documents.delete(name)
       name = id(path)
+      language.move(path)
       doc.path = path
       documents.set(name, doc)
       if (wasDirty) dirty.add(name)
@@ -89,6 +92,7 @@ export function registerDocument(path: string, model: editor.ITextModel, disk: s
     },
     dispose() {
       stop(doc)
+      language.dispose()
       listener.dispose()
       if (documents.get(name) === doc) {
         documents.delete(name)

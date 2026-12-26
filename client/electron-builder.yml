@@ -8,6 +8,12 @@ files:
   - package.json
 asar: true
 extraResources:
+  - from: node_modules/pyright
+    to: pyright
+    filter:
+      - langserver.index.js
+      - dist/**/*
+      - LICENSE.txt
   # Release「新建工作区」模板；开发态直接读仓库根目录 workspace/
   - from: ../workspace
     to: workspace-template

@@ -8,6 +8,7 @@ import type {
 } from '../../../shared/ipc'
 import { exportDockLayout, hydrateDockLayout } from './dockLayout'
 import { exportScripts, hydrateScripts, relocateScripts } from './scriptSettings'
+import { setLanguageRoot } from './language'
 import { fromWorkspaceRelative } from '../utils/workspacePaths'
 import { movedFiles, resetPlacement } from '../components/dock/placement'
 import { tabsStore } from './tabs'
@@ -257,6 +258,7 @@ async function startIndicatorWatch(workspacePath: string): Promise<void> {
   unsubscribeIndicatorWatch = null
   try {
     await window.api.watchIndicators(workspacePath)
+    if (state.current?.path === workspacePath) setLanguageRoot(workspacePath)
   } catch (error) {
     layoutStore.appendLog(`[watch] 启动失败: ${String(error)}`)
     return
@@ -337,6 +339,7 @@ async function openWorkspace(ws: WorkspaceResult): Promise<void> {
   if (token !== openGeneration) return
   if (state.current && !canCloseDocuments()) return
   clearWorkspaceUiPersist()
+  setLanguageRoot('')
   state.current = ws
   remember(ws)
   configureWorkspaceUiPersist(ws.path, buildLocalPayload)
@@ -392,6 +395,7 @@ function closeWorkspace(): void {
     leftDockStore.resetForWorkspace()
     ideDockStore.resetForWorkspace()
   })
+  setLanguageRoot('')
   state.current = null
   state.indicators = []
   state.strategies = []
