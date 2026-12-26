@@ -47,7 +47,9 @@ async function session(root, buffers, check) {
   let rss = 0
   child.on('message', bytes => { rss = Math.max(rss, bytes) })
   const exited = once(child, 'exit')
-  const conn = rpc.createMessageConnection(new rpc.StreamMessageReader(child.stdout),
+  const reader = new rpc.StreamMessageReader(child.stdout)
+  reader.partialMessageTimeout = 0
+  const conn = rpc.createMessageConnection(reader,
     new rpc.StreamMessageWriter(child.stdin))
   const request = (method, params) => within(conn.sendRequest(method, params), method)
   const notify = (method, params) => conn.sendNotification(method, params)

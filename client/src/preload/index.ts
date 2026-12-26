@@ -30,6 +30,9 @@ import {
 const api = {
   language: (root: string, op: LanguageOperation): Promise<LanguageResult> =>
     ipcRenderer.invoke(IPC.language, root, op),
+  onDiagnostics: (callback: (data: import('../shared/language').Diagnostics) => void) => {
+    ipcRenderer.on(IPC.diagnostics, (_, data) => callback(data))
+  },
   onLanguageStatus: (callback: (status: LanguageStatus) => void) => {
     ipcRenderer.on(IPC.languageStatus, (_, status) => callback(status))
   },

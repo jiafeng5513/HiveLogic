@@ -32,6 +32,7 @@ export type WorkspaceLocalFile = {
   leftDockTree?: unknown
   ideDockTree?: unknown
   expandedDockTree?: unknown
+  problemsDock?: boolean
   tabs?: {
     tabs: unknown[]
     activeTabId?: string | null

@@ -4,7 +4,7 @@ import { reactive, readonly } from 'vue'
 import { requestWorkspaceUiPersist } from '../utils/workspaceUiPersist'
 
 /** Builtin panel kinds (unique across the dock tree). */
-export type BuiltinDockKind = 'agent' | 'logs' | 'files'
+export type BuiltinDockKind = 'agent' | 'logs' | 'files' | 'problems'
 
 export type DockTab =
   | { id: BuiltinDockKind; kind: BuiltinDockKind }
@@ -41,7 +41,8 @@ export const DOCK_ADDABLE: { id: BuiltinDockKind | 'editor'; label: string; disa
   { id: 'editor', label: '文件' },
   { id: 'files', label: '文件树' },
   { id: 'agent', label: 'Agent' },
-  { id: 'logs', label: '日志' }
+  { id: 'logs', label: '日志' },
+  { id: 'problems', label: '问题' }
 ]
 
 let seq = 0
@@ -81,6 +82,7 @@ export function dockTabLabel(tab: DockTab): string {
   }
   if (tab.kind === 'files') return '文件树'
   if (tab.kind === 'agent') return 'Agent'
+  if (tab.kind === 'problems') return '问题'
   return '日志'
 }
 
@@ -101,7 +103,7 @@ export function createDefaultDockTree(): DockSplit {
     id: uid('split'),
     direction: 'horizontal',
     sizes: [58, 42],
-    children: [createLeaf([builtinTab('agent')], 'agent'), createLeaf([builtinTab('logs')], 'logs')]
+    children: [createLeaf([builtinTab('agent')], 'agent'), createLeaf([builtinTab('logs'), builtinTab('problems')], 'logs')]
   }
 }
 
@@ -233,7 +235,7 @@ function isDockTab(raw: unknown): raw is DockTab {
   if (!raw || typeof raw !== 'object') return false
   const t = raw as DockTab
   // Legacy 'params' tabs are dropped — params now live in the left dock.
-  if (t.kind === 'agent' || t.kind === 'logs' || t.kind === 'files') {
+  if (t.kind === 'agent' || t.kind === 'logs' || t.kind === 'files' || t.kind === 'problems') {
     return t.id === t.kind
   }
   if (t.kind === 'editor') {
@@ -296,7 +298,7 @@ function expandedDefault(): DockNode {
     children: [
       createLeaf([builtinTab('files')]),
       { type: 'split', id: uid('split'), direction: 'horizontal', sizes: [74, 26],
-        children: [createLeaf([emptyEditorTab()]), createLeaf([builtinTab('logs')])] },
+        children: [createLeaf([emptyEditorTab()]), createLeaf([builtinTab('logs'), builtinTab('problems')])] },
       createLeaf([builtinTab('agent')])
     ]
   }
@@ -393,6 +395,14 @@ function resetForWorkspace(): void {
   restoreExpanded()
   state.tree = createDefaultDockTree()
   for (const fn of listeners) fn()
+}
+
+// Upgrade both pre-16.6 layouts once, preserving the user's active tab.
+function addProblemsToLayouts() {
+  for (const tree of [state.tree, other]) {
+    if (!tree || findTabLocation(tree, 'problems')) continue
+    findTabLocation(tree, 'logs')?.leaf.tabs.push(builtinTab('problems'))
+  }
 }
 
 function exportTree(): DockNode | null {
@@ -532,7 +542,7 @@ function openFileTab(path: string, opts?: { fileTree?: boolean }): void {
       id: uid('split'),
       direction: 'horizontal',
       sizes: [58, 42],
-      children: [leaf, createLeaf([builtinTab('logs')], 'logs')]
+      children: [leaf, createLeaf([builtinTab('logs'), builtinTab('problems')], 'logs')]
     })
     return
   }
@@ -574,7 +584,7 @@ function openBuiltin(kind: BuiltinDockKind): void {
       return createLeaf([builtinTab(kind)], kind)
     }
     removeTabEverywhere(root, kind)
-    const target = collectLeaves(root)[0]
+    const target = (kind === 'problems' && findTabLocation(root, 'logs')?.leaf) || collectLeaves(root)[0]
     target.tabs.push(builtinTab(kind))
     target.activeTabId = kind
     return root
@@ -745,7 +755,7 @@ function opensOnRight(id: string): boolean {
 }
 
 export const ideDockStore = {
-  switchLayout, resetLayout, exportLayouts, restoreExpanded,
+  switchLayout, resetLayout, exportLayouts, restoreExpanded, addProblemsToLayouts,
   moveEditor(oldPath: string, path: string) {
     function rename(root: DockNode) {
       const from = fileTabId(oldPath)

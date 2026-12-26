@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { showProblems } from '../composables/problemNavigation'
+import { counts, problems } from '../stores/problems'
 import { languageStatus, retryLanguage } from '../stores/language'
 import { computed } from 'vue'
 import { version as appVersion } from '../../../../package.json'
@@ -60,6 +62,9 @@ function openPythonSettings(): void {
     <button v-if="languageStatus?.state === 'error'" class="item python-btn error"
       :title="languageStatus.message" @click="retryLanguage">代码提示不可用 · 重试</button>
     <span v-else-if="languageStatus?.state === 'starting'" class="item">代码提示启动中…</span>
+    <button class="item python-btn" title="打开 Python 静态检查问题 · F8 下一项 / Shift+F8 上一项" @click="showProblems">
+      问题 {{ problems.length }} · 错误 {{ counts[1] }} · 警告 {{ counts[2] }}
+    </button>
     <span v-if="failures.length" class="item" role="status" :title="failures.join('\n')">
       ⚠ {{ failures.length }} 个指标更新失败
     </span>

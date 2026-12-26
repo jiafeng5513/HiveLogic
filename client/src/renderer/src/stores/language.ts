@@ -1,22 +1,52 @@
-import { shallowRef } from 'vue'
+import { byFile, selectedProblem } from './problems'
+import { checkLevels, type CheckLevel } from '../../../shared/language'
+import { shallowRef, shallowReactive, watch } from 'vue'
 import type { editor } from 'monaco-editor'
 import type { LanguageOperation, LanguageStatus } from '../../../shared/language'
 
 export const languageStatus = shallowRef<LanguageStatus>()
-const paths = new Map<editor.ITextModel, string>()
+export const paths = shallowReactive(new Map<editor.ITextModel, string>())
+const revisions = new Map<string, number>()
+let revision = 0
+export const checkLevel = shallowRef<CheckLevel>('basic')
+export function installDiagnostics() {
+  const saved = localStorage.getItem('hivelogic.editor.typeCheck')
+  if (saved && Object.hasOwn(checkLevels, saved)) checkLevel.value = saved as CheckLevel
+  watch(checkLevel, level => {
+    localStorage.setItem('hivelogic.editor.typeCheck', level)
+    if (root) void send({ kind: 'configure', level })
+  })
+  window.api.onDiagnostics(data => {
+    if (data.root !== root || revisions.get(data.path) !== data.revision) return
+    const selected = selectedProblem.value
+    if (selected?.path === data.path) {
+      selectedProblem.value = data.problems.find(p => p.line === selected.line &&
+        p.column === selected.column && p.message === selected.message)
+    }
+    if (data.problems.length) byFile.set(data.path, data.problems)
+    else byFile.delete(data.path)
+  })
+}
+function clearProblems() {
+  byFile.clear()
+  selectedProblem.value = undefined
+}
 let root = ''
 let generation = 0
 
 export function setLanguageRoot(path: string) {
   generation++
+  clearProblems()
+  revisions.clear()
   root = path
   languageStatus.value = undefined
+  if (root) void send({ kind: 'configure', level: checkLevel.value })
   if (root) for (const [model, path] of paths) sync(path, model)
 }
 
 export function languageState(event: LanguageStatus) {
   if (root !== event.root) return
-  if (event.state !== 'ready') generation++
+  if (event.state !== 'ready') { generation++; clearProblems() }
   languageStatus.value = event
 }
 export function retryLanguage() { void send({ kind: 'retry' }) }
@@ -33,7 +63,10 @@ async function send(op: LanguageOperation) {
 }
 
 function sync(path: string, model?: editor.ITextModel) {
-  if (root && /\.pyi?$/i.test(path)) void send({ kind: 'sync', path, text: model?.getValue() ?? null })
+  if (!root || !/\.pyi?$/i.test(path)) return
+  if (model) revisions.set(path, ++revision)
+  else revisions.delete(path)
+  void send({ kind: 'sync', path, text: model?.getValue() ?? null, revision: revisions.get(path) })
 }
 
 export function bindLanguage(path: string, model: editor.ITextModel) {

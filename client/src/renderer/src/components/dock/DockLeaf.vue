@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ProblemsPane from '../ProblemsPane.vue'
+import { problems } from '../../stores/problems'
 import { modified, previewTabs } from '../../stores/editorDocuments'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Splitpanes, Pane } from 'splitpanes'
@@ -321,7 +323,7 @@ onBeforeUnmount(() => {
           @dragover="onTabBarDragOver"
           @drop="onTabBarDrop($event, tab.id)"
         >
-          <span class="tab-label">{{ dockTabLabel(tab) }}</span>
+          <span class="tab-label">{{ dockTabLabel(tab) }}<template v-if="tab.kind === 'problems'"> {{ problems.length }}</template></span>
           <MoveMenu v-if="!editorExpanded && tab.kind === 'logs'" to="bottom" @move="moveOut(tab)" />
           <span class="tab-close" :class="{ dirty: tab.kind === 'editor' && modified(tab.path) }" title="关闭" @click="closeTab(tab, $event)">×</span>
         </button>
@@ -446,6 +448,7 @@ onBeforeUnmount(() => {
         <WorkspaceTree :nodes="workspaceStore.state.workspaceTree" :active-path="workspaceStore.state.activeEditorPath"
           @open-file="workspaceStore.navigate({ path: $event, main: false })" />
       </template>
+      <ProblemsPane v-else-if="activeTab?.kind === 'problems'" />
       <template v-else-if="activeTab?.kind === 'logs'">
         <div v-outlet="'logs'" class="logs-host" />
       </template>

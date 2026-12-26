@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { problemShortcut } from '../composables/problemNavigation'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Splitpanes, Pane } from 'splitpanes'
 import { editorExpanded } from './dock/placement'
@@ -26,6 +27,9 @@ import {
 } from '../utils/splitpanesEvent'
 
 const { chrome } = useWindowChrome()
+
+onMounted(() => window.addEventListener('keydown', problemShortcut, true))
+onUnmounted(() => window.removeEventListener('keydown', problemShortcut, true))
 
 function editorShortcut(event: KeyboardEvent) {
   if (event.code !== 'KeyE' || !(event.metaKey || event.ctrlKey) || !event.altKey ||

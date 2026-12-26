@@ -2,15 +2,19 @@ import { app, type WebContents } from 'electron'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { isAbsolute, join, relative } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createMessageConnection, StreamMessageReader, StreamMessageWriter, CancellationTokenSource } from 'vscode-jsonrpc/node'
 import { IPC } from '../shared/ipc'
+import type { Diagnostic } from 'vscode-languageserver-types'
+import { checkLevels, type CheckLevel, type Diagnostics } from '../shared/language'
 import type { LanguageOperation, LanguageResult, LanguageStatus } from '../shared/language'
 import { resolveSdkPackageRoot, resolveSelectedPython } from './pythonEnv'
 
 const uri = (path: string) => pathToFileURL(path).href
 
-function connect(root: string, failed: (reason: string) => void) {
+type Publication = { uri: string; version?: number; diagnostics: Diagnostic[] }
+
+function connect(root: string, level: CheckLevel, publish: (data: Publication) => void, failed: (reason: string) => void) {
   const sdk = resolveSdkPackageRoot()
   const python = resolveSelectedPython(sdk)
   if (!python || !existsSync(python)) throw new Error('请在设置中选择 Python 解释器')
@@ -21,17 +25,22 @@ function connect(root: string, failed: (reason: string) => void) {
   const child = spawn(process.execPath, [server, '--stdio'], {
     cwd: root, windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
   })
-  const rpc = createMessageConnection(new StreamMessageReader(child.stdout), new StreamMessageWriter(child.stdin))
+  const reader = new StreamMessageReader(child.stdout)
+  // A restart can interrupt a large diagnostic frame. The optional partial-message
+  // progress timer in vscode-jsonrpc 8 reschedules after disposal; we never use it.
+  reader.partialMessageTimeout = 0
+  const rpc = createMessageConnection(reader, new StreamMessageWriter(child.stdin))
   let detail = ''
   child.stderr.on('data', chunk => { detail = (detail + chunk).slice(-512) })
   child.on('error', err => failed(err.message))
   child.on('exit', code => failed(detail || 'Pyright 已退出 (' + code + ')'))
   rpc.onClose(() => failed(detail || 'Pyright 连接中断'))
-  const analysis = { extraPaths: sdk ? [sdk] : [], diagnosticMode: 'workspace', typeCheckingMode: 'basic',
-    autoImportCompletions: true, exclude: ['**/.venv', '**/__pycache__'] }
+  const analysis = { extraPaths: sdk ? [sdk] : [], diagnosticMode: 'workspace', typeCheckingMode: level,
+    autoImportCompletions: true, exclude: ['**/.venv', '**/venv', '**/__pycache__', '**/node_modules', '**/.hivelogic'] }
   const settings: Record<string, unknown> = { python: { pythonPath: python, analysis }, 'python.analysis': analysis, pyright: {} }
   rpc.onRequest('workspace/configuration', ({ items }: { items: { section: string }[] }) =>
     items.map(item => settings[item.section] ?? null))
+  rpc.onNotification('textDocument/publishDiagnostics', publish)
   rpc.listen()
   const requests = new Map<string, CancellationTokenSource>()
   async function request(method: string, params: object) {
@@ -75,12 +84,33 @@ export function createLanguageSession(root: string, sender: WebContents) {
   let error = false
   let version = 0
   let timer: NodeJS.Timeout | undefined
-  let idle: NodeJS.Timeout | undefined
+  let level: CheckLevel = 'basic'
+  const versions = new Map<string, number>()
+  const revisions = new Map<string, number>()
+  const visible = new Set<string>()
+  function publish(data: Publication) {
+    if (!data.uri.startsWith('file:') || sender.isDestroyed()) return
+    const path = fileURLToPath(data.uri)
+    const rel = relative(root, path)
+    if (isAbsolute(rel) || rel.split(/[/\\]/).some(part =>
+      part.startsWith('.') || part === '__pycache__' || part === 'node_modules' || part === 'venv') ||
+      !/\.pyi?$/i.test(path)) return
+    if (data.version != null && versions.get(path) !== data.version) return
+    const problems = data.diagnostics.map(d => ({
+      path, line: d.range.start.line + 1, column: d.range.start.character + 1,
+      endLine: d.range.end.line + 1, endColumn: d.range.end.character + 1,
+      severity: d.severity ?? 1, code: d.code == null ? undefined : String(d.code), message: d.message
+    })).sort((a, b) => a.line - b.line || a.column - b.column || a.severity - b.severity)
+    if (problems.length) visible.add(path)
+    else if (!visible.delete(path)) return
+    sender.send(IPC.diagnostics, { root, path, revision: revisions.get(path), problems } satisfies Diagnostics)
+  }
   const report = (state: LanguageStatus['state'], message?: string) => {
     if (!sender.isDestroyed()) sender.send(IPC.languageStatus, { root, state, message })
   }
   function stop() {
-    clearTimeout(idle)
+    versions.clear()
+    visible.clear()
     clearTimeout(timer)
     const old = service
     service = undefined
@@ -89,17 +119,22 @@ export function createLanguageSession(root: string, sender: WebContents) {
   }
   function sync(path: string, text: string | null, existed: boolean) {
     const textDocument = { uri: uri(path), version: ++version }
-    if (text === null) return service?.notify('textDocument/didClose', { textDocument })
+    if (text === null) {
+      versions.delete(path)
+      return service?.notify('textDocument/didClose', { textDocument })
+    }
+    versions.set(path, version)
     if (existed) return service?.notify('textDocument/didChange', { textDocument, contentChanges: [{ text }] })
     return service?.notify('textDocument/didOpen', { textDocument: { ...textDocument, languageId: 'python', text } })
   }
   function start() {
     stop()
     error = false
-    if (!texts.size) return report('idle')
     report('starting')
     try {
-      const current = connect(root, fail)
+      const current = connect(root, level, data => {
+        if (current === service) publish(data)
+      }, fail)
       service = current
       function fail(message: string) {
         if (service !== current) return
@@ -122,6 +157,13 @@ export function createLanguageSession(root: string, sender: WebContents) {
     }
   }
   async function handle(op: LanguageOperation): Promise<LanguageResult> {
+    if (op.kind === 'configure') {
+      if (Object.hasOwn(checkLevels, op.level)) {
+        level = op.level
+        start()
+      }
+      return null
+    }
     if (op.kind === 'retry') { start(); return null }
     const rel = relative(root, op.path)
     if (!isAbsolute(op.path) || isAbsolute(rel) || /^\.\.([/\\]|$)/.test(rel) || !/\.pyi?$/i.test(rel)) return null
@@ -129,21 +171,17 @@ export function createLanguageSession(root: string, sender: WebContents) {
       const existed = texts.has(op.path)
       if (op.text === null) texts.delete(op.path)
       else texts.set(op.path, op.text)
-      // Preview replacement and rename can briefly leave no Python models.
-      clearTimeout(idle)
-      if (!texts.size) {
-        idle = setTimeout(() => {
-          stop()
-          error = false
-          report('idle')
-        }, 15000)
-      } else if (!service && !error) start()
+      if (op.revision != null && op.text !== null) revisions.set(op.path, op.revision)
+      else revisions.delete(op.path)
+      if (!service && !error && texts.size) start()
       if (ready && (existed || op.text !== null)) await sync(op.path, op.text, existed)
       return null
     }
     if (!service || !ready) return null
     if (op.kind === 'disk') {
-      await service.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: uri(op.path), type: existsSync(op.path) ? 2 : 3 }] })
+      const exists = existsSync(op.path)
+      if (!exists) publish({ uri: uri(op.path), diagnostics: [] })
+      await service.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: uri(op.path), type: exists ? 2 : 3 }] })
       return null
     }
     if (!texts.has(op.path)) return null

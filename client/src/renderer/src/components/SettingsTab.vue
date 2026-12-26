@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { checkLevel } from '../stores/language'
+import { checkLevels } from '../../../shared/language'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { modes, saveSettings, setDelay } from '../stores/editorDocuments'
 import { dockLayout, locations, setPreference, type ViewKind } from '../stores/dockLayout'
@@ -755,6 +757,15 @@ onUnmounted(() => {
       </div>
 
       <div v-show="activeSection === 'editor'" class="pane-body">
+        <section class="dock-options" aria-label="Python 静态检查">
+          <h2>Python 静态检查</h2>
+          <label>类型检查等级
+            <select v-model="checkLevel" aria-label="类型检查等级">
+              <option v-for="(label, key) in checkLevels" :key="key" :value="key">{{ label }}</option>
+            </select>
+          </label>
+          <p class="muted">应用于所有工作区。关闭类型检查后仍会报告语法错误。</p>
+        </section>
         <section class="dock-options" aria-label="文件保存">
           <h2>文件保存</h2>
           <label>自动保存

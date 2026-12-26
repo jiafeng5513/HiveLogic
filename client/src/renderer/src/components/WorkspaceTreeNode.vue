@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { byFile, severityLabels } from '../stores/problems'
 import { computed } from 'vue'
 import { previewTabs } from '../stores/editorDocuments'
 import { ideDockStore } from '../stores/ideDock'
@@ -20,6 +21,8 @@ const emit = defineEmits<{
 }>()
 
 const open = computed(() => props.node.kind === 'dir' && !!props.expanded[props.node.path])
+const issues = computed(() => byFile.get(props.node.path))
+const worst = computed(() => issues.value?.reduce((n, p) => Math.min(n, p.severity), 4) ?? 4)
 const pad = computed(() => 8 + props.depth * 12)
 const active = computed(() => {
   if (!props.activePath) return false
@@ -74,6 +77,8 @@ function onClick(): void {
     />
     <span class="icon" :class="iconClass" aria-hidden="true" />
     <span class="label">{{ node.name }}</span>
+    <span v-if="issues?.length" class="issue-count" :class="'severity-' + worst"
+      :title="severityLabels[worst] + ' · 共 ' + issues.length + ' 项'">{{ issues.length }}</span>
   </li>
   <template v-if="node.kind === 'dir' && open && visibleChildren.length">
     <WorkspaceTreeNode
@@ -89,3 +94,9 @@ function onClick(): void {
     />
   </template>
 </template>
+
+<style scoped>
+.issue-count { margin-left:auto; padding:0 6px; font-weight:600 }
+.severity-1 { color:#ff8585 }
+.severity-2 { color:#ecc46a }
+</style>

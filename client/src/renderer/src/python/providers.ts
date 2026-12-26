@@ -1,6 +1,8 @@
 import * as monaco from 'monaco-editor'
 import type { CompletionItem, Hover, MarkupContent, Position, Range, SignatureHelp, TextEdit } from 'vscode-languageserver-types'
-import { languageDocument, languageState } from '../stores/language'
+import { watchEffect } from 'vue'
+import { byFile } from '../stores/problems'
+import { installDiagnostics, paths, languageDocument, languageState } from '../stores/language'
 
 const L = monaco.languages
 const position = (p: monaco.Position): Position => ({ line: p.lineNumber - 1, character: p.column - 1 })
@@ -13,6 +15,19 @@ const kinds = ['Text', 'Method', 'Function', 'Constructor', 'Field', 'Variable',
 
 export function installPythonProviders() {
   window.api.onLanguageStatus(languageState)
+  installDiagnostics()
+  const severity = [0, monaco.MarkerSeverity.Error, monaco.MarkerSeverity.Warning,
+    monaco.MarkerSeverity.Info, monaco.MarkerSeverity.Hint]
+  watchEffect(() => {
+    for (const [model, path] of paths) {
+      if (model.isDisposed()) continue
+      const markers = (byFile.get(path) ?? []).map(p => ({
+        startLineNumber: p.line, startColumn: p.column, endLineNumber: p.endLine, endColumn: p.endColumn,
+        severity: severity[p.severity], source: 'Pyright', message: p.message, code: p.code
+      }))
+      monaco.editor.setModelMarkers(model, 'pyright', markers)
+    }
+  })
   const pending = new WeakMap<monaco.languages.CompletionItem, () => Promise<CompletionItem | null>>()
   L.registerCompletionItemProvider('python', {
     triggerCharacters: ['.'],

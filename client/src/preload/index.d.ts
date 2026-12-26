@@ -27,6 +27,7 @@ import type {
 
 export type HiveLogicApi = {
   language: (root: string, op: LanguageOperation) => Promise<LanguageResult>
+  onDiagnostics: (callback: (data: import('../shared/language').Diagnostics) => void) => void
   onLanguageStatus: (callback: (status: LanguageStatus) => void) => void
   openWorkspace: () => Promise<WorkspaceResult | null>
   createWorkspace: () => Promise<WorkspaceResult | null>

@@ -104,6 +104,7 @@ function buildLocalPayload(): WorkspaceLocalFile {
     workbench: layoutStore.exportWorkbench(),
     dock: exportDockLayout(root ?? ''),
     leftDockTree: leftDockStore.exportTree(),
+    problemsDock: true,
     expandedDockTree: root && full ? rewriteIdeDockPaths(full, root, 'toRel') : undefined,
     ideDockTree: root && ideRaw ? rewriteIdeDockPaths(ideRaw, root, 'toRel') : ideRaw,
     tabs: tabsStore.exportSession(),
@@ -134,6 +135,7 @@ function applyLocalConfig(root: string, data: WorkspaceLocalFile | null): void {
 
     if (data?.expandedDockTree)
       ideDockStore.restoreExpanded(rewriteIdeDockPaths(data.expandedDockTree, root, 'toAbs'))
+    if (!data?.problemsDock) ideDockStore.addProblemsToLayouts()
     hydrateDockLayout(data?.dock)
     layoutsStore.bootstrapWorkspace(root, data?.chartLayouts ?? null)
     tabsStore.bootstrapWorkspace(root, data?.tabs ?? null)

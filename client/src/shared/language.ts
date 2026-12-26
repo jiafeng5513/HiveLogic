@@ -1,7 +1,21 @@
 import type { CompletionItem, CompletionList, Hover, Position, SignatureHelp } from 'vscode-languageserver-types'
 
+export const checkLevels = { off: '关闭类型检查', basic: '基础', standard: '标准', strict: '严格' }
+export type CheckLevel = keyof typeof checkLevels
+export type Problem = {
+  path: string
+  line: number
+  column: number
+  endLine: number
+  endColumn: number
+  severity: number
+  message: string
+  code?: string
+}
+export type Diagnostics = { root: string; path: string; revision?: number; problems: Problem[] }
 export type LanguageOperation =
-  | { kind: 'sync'; path: string; text: string | null }
+  | { kind: 'configure'; level: CheckLevel }
+  | { kind: 'sync'; path: string; text: string | null; revision?: number }
   | { kind: 'disk'; path: string }
   | { kind: 'retry' }
   | { kind: 'completion' | 'signatureHelp' | 'hover'; path: string; position: Position }

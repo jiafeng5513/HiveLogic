@@ -1,7 +1,7 @@
 // Exercise the production main-process adapter with a real server but no Electron window.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, existsSync } from 'node:fs'
+import { realpathSync, mkdtempSync, rmSync, existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -11,12 +11,11 @@ const sdk = resolve('../sdk')
 const python = process.env.HIVELOGIC_PYTHON || join(sdk, '.venv',
   process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
 
-test('Pyright editor bridge: retry, typed completions, signature, hover and auto-import', {
+test('Pyright editor bridge: retry, typed completions, signature, hover, auto-import and workspace diagnostics', {
   skip: !existsSync(python) && 'Set HIVELOGIC_PYTHON or create sdk/.venv',
   timeout: 30000
 }, async t => {
-  const root = mkdtempSync(join(tmpdir(), 'HiveLogic Python-'))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'HiveLogic Python-')))
   const vite = await createServer({
     configFile: false, ssr: { noExternal: ['electron'] }, server: { middlewareMode: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true },
@@ -37,13 +36,36 @@ test('Pyright editor bridge: retry, typed completions, signature, hover and auto
       }
     }]
   })
-  t.after(() => vite.close())
   const { createLanguageSession } = await vite.ssrLoadModule('/src/main/language.ts')
   let status
+  const reports = new Map()
+  const caller = join(root, 'caller.py')
+  const shared = join(root, 'shared.py')
+  writeFileSync(shared, 'def value() -> int: return 5')
+  const baseline = join(root, 'baseline.py')
+  writeFileSync(baseline, 'flag: int = "bad"')
+  writeFileSync(caller, 'from shared import value\nx: int = value()')
+  async function expectReport(file, code, revision, syntax = false) {
+    const matches = () => {
+      const report = reports.get(file)
+      if (!report || report.revision !== revision) return false
+      if (syntax) return report.problems.some(p => !p.code && p.line === 2)
+      return code ? report.problems.some(p => p.code === code) : !report.problems.length
+    }
+    for (let i = 0; i < 120 && !matches(); i++) await sleep(40)
+    assert.ok(matches(), JSON.stringify([file, code, reports.get(file)]))
+  }
   const session = createLanguageSession(root, {
-    isDestroyed: () => false, send: (_, event) => { status = event }
+    isDestroyed: () => false, send: (_, event) => {
+      if (event.problems) reports.set(event.path, event)
+      else status = event
+    }
   })
-  t.after(() => session.stop())
+  t.after(async () => {
+    session.stop()
+    await vite.close()
+    rmSync(root, { recursive: true, force: true })
+  })
   const path = join(root, 'test.py')
   const sync = text => session.handle({ kind: 'sync', path, text })
   const template = [
@@ -73,6 +95,33 @@ test('Pyright editor bridge: retry, typed completions, signature, hover and auto
   assert.ok(item)
   const resolved = await session.handle({ kind: 'resolve', path, item })
   assert.ok(resolved.additionalTextEdits.some(edit => edit.newText.includes('StrategyContext')))
+  // Wait for the first workspace pass, then edit the open library while caller stays closed.
+  await expectReport(baseline, 'reportAssignmentType')
+  await session.handle({ kind: 'sync', path: shared, text: 'def value() -> int: return 5', revision: 0 })
+  await session.handle({ kind: 'sync', path: shared, text: 'def value() -> str: return "bad"', revision: 1 })
+  await expectReport(caller, 'reportAssignmentType')
+  assert.equal(reports.get(caller).problems[0].line, 2)
+  await session.handle({ kind: 'sync', path: shared, text: 'def value() -> int: return 2', revision: 2 })
+  await expectReport(caller)
+  const invalid = { kind: 'sync', path, text: 'x: int = "bad"', revision: 23 }
+  await session.handle(invalid)
+  await expectReport(path, 'reportAssignmentType', 23)
+  reports.clear()
+  await session.handle({ kind: 'configure', level: 'strict' })
+  await session.handle({ ...invalid, text: 'def f(x): return x', revision: 24 })
+  await expectReport(path, 'reportUnknownParameterType', 24)
+  await session.handle({ kind: 'configure', level: 'basic' })
+  reports.clear()
+  await expectReport(baseline, 'reportAssignmentType')
+  assert.ok(!reports.get(path)?.problems.some(p => p.code === 'reportUnknownParameterType'))
+  await session.handle({ ...invalid, text: 'from unknown166 import missing\nx = (', revision: 25 })
+  await expectReport(path, 'reportMissingImports', 25)
+  assert.ok(reports.get(path).problems.some(p => !p.code && p.line === 2))
+  await session.handle({ kind: 'configure', level: 'off' })
+  reports.clear()
+  await session.handle({ ...invalid, text: 'x: int = "bad"\ny = (', revision: 26 })
+  await expectReport(path, undefined, 26, true)
+  assert.ok(!reports.get(path).problems.some(p => p.code === 'reportAssignmentType'))
   await sync(null)
   assert.equal(await session.handle({ kind: 'hover', path, position: { line: 0, character: 0 } }), null)
 })
