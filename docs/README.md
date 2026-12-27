@@ -1,13 +1,23 @@
 # HiveLogic 文档
 
-**迷茫时先读[《产品理念 · 为什么要做这件事》](./strategy/产品理念.md)。** 决定是否扩展功能时看[功能边界](./strategy/1-功能边界.md)，安排下一步看[未完成清单](./implementation/05-未完成清单.md)。
+**迷茫时先读[《产品理念 · 为什么要做这件事》](./strategy/产品理念.md)。** 决定是否扩展功能时看[功能边界](./strategy/1-功能边界.md)，安排下一步看[待办事项](./待办事项.md)。
 
-文档按职责分成两套目录，避免早期调研与当前落地计划混在一起。
+## 按任务查阅
+
+| 想了解什么 | 从哪里开始 |
+| --- | --- |
+| 当前做到哪一步 | [总体规划](./implementation/02-总体规划.md)记录里程碑，[待办事项](./待办事项.md)跟踪尚未验收的工作 |
+| 接手编辑器和快捷键 | [计划 16 的修复与复验记录](./implementation/16-Python编辑器与语言智能服务.md#修复与复验记录)，再看更新后的人工检查清单 |
+| 编写和验证研究脚本 | [算法复用](./implementation/12-Python个人算法库与策略基础架构设计.md) → [SDK 声明](./implementation/15-Python%20SDK%20声明体系与开发体验重构.md) → [回测](./implementation/10-策略回测.md) |
+| 评估后续方向 | [多窗口](./implementation/17-多窗口与多屏工作区.md)和[交互式教材](./implementation/18-交互式教材与教学工作台.md)均未排期。教材的前五节记录共识，第六至十节仍需样例验证 |
+
+## 目录分工
 
 | 目录 | 职责 |
 | --- | --- |
 | [`strategy/`](./strategy/) | 战略与调研：整理大纲、功能边界、现有盘点、参考项目、数据域设想 |
 | [`implementation/`](./implementation/) | 实施主线：重启共识、总体规划与进度、子系统开发计划 |
+| [`pine_scripts/`](./pine_scripts/) | [指标](./pine_scripts/indicators/)与[策略](./pine_scripts/strategy/)参考样本，配合计划 09、11 阅读 |
 
 ## 战略（strategy）
 
@@ -15,6 +25,7 @@
 
 | 文档 | 说明 |
 | --- | --- |
+| [产品理念](./strategy/产品理念.md) | 产品出发点与取舍依据 |
 | [0-个人交易系统整理大纲.md](./strategy/0-个人交易系统整理大纲.md) | 早期整理骨架 |
 | [1-功能边界.md](./strategy/1-功能边界.md) | 研究流程、个人算法库与本期范围 |
 | [2-现有功能盘点.md](./strategy/2-现有功能盘点.md) | 重启前仓库功能盘点 |
@@ -25,7 +36,7 @@
 
 ## 实施（implementation）
 
-当前开发以本目录为准，建议按编号顺序读。
+[实施目录](./implementation/README.md)按编号索引各计划。编号用于引用，排期以未完成清单为准。
 
 | 文档 | 说明 |
 | --- | --- |
@@ -33,7 +44,6 @@
 | [02-总体规划.md](./implementation/02-总体规划.md) | 总进度、已完成里程碑（P1～W1 / S1–S2+ ✅） |
 | [03-Python指标运行时.md](./implementation/03-Python指标运行时.md) | Python 指标架构、契约、P1–P3 分期与验收 |
 | [04-页面布局优化.md](./implementation/04-页面布局优化.md) | L1 页面布局（已完成）与窗口壳说明 |
-| [05-未完成清单.md](./implementation/05-未完成清单.md) | 进行中主线 / polish / 远期 / 不做 |
 | [06-标的筛选器.md](./implementation/06-标的筛选器.md) | S1/S2/S2+ 标的列表 / 多源筛选 / TradFi |
 | [07-Python基础设施.md](./implementation/07-Python基础设施.md) | SDK / `ta` / 解释器选择与核心包向导（A/B 已验收） |
 | [08-bugfix.md](./implementation/08-bugfix.md) | 2026-12-14 已确认缺陷（已全部修复） |
@@ -43,7 +53,8 @@
 | [12-Python 个人算法库与策略基础架构设计](./implementation/12-Python个人算法库与策略基础架构设计.md) | 公共算法、时间约束、执行和复现 |
 | [13-工作区布局与 Dock 系统改造](./implementation/13-工作区布局与Dock系统改造.md) | 中央主文档区、底部 Dock、报告关联与受限跨区移动 |
 | [计划 14](./implementation/14-仓位管理与交易风险控制.md) | 仓位管理与交易风险控制 |
-| [计划 16](./implementation/16-Python编辑器与语言智能服务.md) | Python 编辑器与语言智能服务（16.0 至 16.7 已开发，16.8 已完成自动化与 macOS 开发版核验，待统一人工验收） |
+| [计划 15](./implementation/15-Python%20SDK%20声明体系与开发体验重构.md) | Python SDK 声明、类型化参数、统一上下文与脚本迁移，已完成 |
+| [计划 16](./implementation/16-Python编辑器与语言智能服务.md) | Python 编辑器与语言智能服务（16.0～16.7 已实现，16.8 人工通过 10 项，部分验证或待复验 5 项，待检查 5 项） |
 | [计划 17](./implementation/17-多窗口与多屏工作区.md) | 多窗口与多屏工作区（初步规划） |
 | [计划 18](./implementation/18-交互式教材与教学工作台.md) | 交互式教材与教学工作台：工作区副本、正文内嵌行情图表与示范教材（未实施） |
 
