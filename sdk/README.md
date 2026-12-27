@@ -13,6 +13,16 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
+Windows PowerShell 下从仓库根目录执行。已有 `sdk\.venv` 时跳过创建步骤。Windows 安装 SDK 会自动安装 `tzdata`，用于解析交易时段的 IANA 时区。
+
+```powershell
+Set-Location sdk
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
 ## 15.1 声明预览
 
 [计划 15 的两个示例](../docs/implementation/15-Python%20SDK%20声明体系与开发体验重构.md#2-用户写下的代码)可在外部编辑器中检查类型。选择上面的虚拟环境，将仓库的 workspace 加入 Python 分析路径以解析 library。工作区全部 12 个示例指标已使用新入口。两个突破策略已接入新回测入口。

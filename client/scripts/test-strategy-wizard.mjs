@@ -7,8 +7,11 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build as bundle } from 'esbuild'
 import { JSDOM } from 'jsdom'
-import { build } from 'vite'
+import { build, normalizePath } from 'vite'
 import vue from '@vitejs/plugin-vue'
+
+const python = process.env.PYTHON || process.env.HIVELOGIC_PYTHON || resolve('../sdk/.venv',
+  process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
 
 test('wizard previews, creates and replays both templates with every optional fragment', async t => {
   const root = mkdtempSync(join(tmpdir(), 'hive-wizard-'))
@@ -29,7 +32,7 @@ test('wizard previews, creates and replays both templates with every optional fr
     plugins: [vue(), {
       name: 'wizard-workspace', enforce: 'pre',
       resolveId(id) {
-        if (id === 'wizard-test' || id.endsWith('/wizard-test')) return '\0wizard-test'
+        if (id === 'wizard-test' || normalizePath(id).endsWith('/wizard-test')) return '\0wizard-test'
         if (id.endsWith('/stores/workspace')) return '\0workspace'
       },
       load(id) {
@@ -129,7 +132,7 @@ test('wizard previews, creates and replays both templates with every optional fr
   }
   indicator.unmount()
 
-  execFileSync(process.env.PYTHON || '../sdk/.venv/bin/python', ['-I', '-B', '-c', `
+  execFileSync(python, ['-I', '-B', '-c', `
 from pathlib import Path
 import sys
 from hivelogic.study import study

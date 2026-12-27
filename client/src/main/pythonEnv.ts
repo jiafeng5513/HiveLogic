@@ -16,19 +16,9 @@ import {
 } from 'fs'
 import { dirname, join, resolve, basename } from 'path'
 import { randomUUID } from 'crypto'
+import { pythonProcessEnv } from './pythonProcessEnv'
 
 export const MIN_SDK_VERSION = '0.3.0'
-
-/** Force UTF-8 stdio so Windows GBK consoles do not garble Python logs. */
-export function pythonProcessEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
-  return {
-    ...process.env,
-    ...extra,
-    PYTHONUNBUFFERED: '1',
-    PYTHONIOENCODING: 'utf-8',
-    PYTHONUTF8: '1'
-  }
-}
 
 function decodeChildOutput(chunk: Buffer | string): string {
   if (typeof chunk === 'string') return chunk

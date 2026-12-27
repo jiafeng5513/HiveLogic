@@ -771,7 +771,8 @@ test('editor and logs move between real dock outlets without remounting', async 
           onDidChangeModel() {return {dispose(){}}}, setModel(next) {model = next}, layout() {}, focus() {},
           saveViewState() { return {cursor: 12} }, restoreViewState(state) { this.restored = state.cursor },
           dispose() { window.disposed++ },
-          onDidChangeModelContent() {return {dispose(){}}}, onDidFocusEditorText() {}, onDidBlurEditorWidget() {},
+          onDidChangeModelContent() {return {dispose(){}}},
+          onDidFocusEditorText() {return {dispose(){}}}, onDidBlurEditorWidget() {return {dispose(){}}},
           setValue(text) { model.setValue(text) }, get value() { return model.getValue() }
         }
       }

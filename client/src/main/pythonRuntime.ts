@@ -40,9 +40,9 @@ import {
   type CreateEnvOptions,
   type DoctorReport,
   type InterpreterKind,
-  type PythonEnvSnapshot,
-  pythonProcessEnv
+  type PythonEnvSnapshot
 } from './pythonEnv'
+import { pythonProcessEnv } from './pythonProcessEnv'
 
 const DEFAULT_PORT = 18765
 const HOST = '127.0.0.1'

@@ -74,13 +74,14 @@ def test_reload_and_reject_divergence(tmp_path, request_data):
             ROOT / name, tmp_path / name, ignore=shutil.ignore_patterns("__pycache__")
         )
     file = tmp_path / "library/patterns.py"
-    original = file.read_text()
+    # The revision includes raw bytes. Preserve the checkout line endings on Windows.
+    original = file.read_bytes()
     before = invoke(request_data, tmp_path)
-    file.write_text(original.replace("bars.close >", "bars.high >"))
+    file.write_bytes(original.replace(b"bars.close >", b"bars.high >"))
     after = invoke(request_data, tmp_path)
     assert before["revision"] != after["revision"]
     assert after["events"][0]["time"] == 3 * HOUR
-    file.write_text(original)
+    file.write_bytes(original)
     assert invoke(request_data, tmp_path) == before
     (tmp_path / "research/breakout.py").write_text("def events(*args): return []")
     with pytest.raises(AssertionError, match="不一致"):

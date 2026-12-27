@@ -15,8 +15,10 @@ const request = {
   exchange: 'okx', product: 'spot', symbol: 'BTC-USDT', timeframe: '1h',
   strategy: 'volume_breakout.py', inputs: { 'breakout.window': 3 }, warmup: 3, asOfMs: 1003 * step, history: { start: 3 * step, end: 1003 * step }, bars: []
 }
-const run = snapshot => JSON.parse(execFileSync(process.env.PYTHON || '../sdk/.venv/bin/python',
-  ['-I', '-B', '-m', 'hivelogic.study', resolve('../workspace')], {
+const python = process.env.PYTHON || process.env.HIVELOGIC_PYTHON || resolve('../sdk/.venv',
+  process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
+const run = snapshot => JSON.parse(execFileSync(python,
+  ['-I', '-X', 'utf8', '-B', '-m', 'hivelogic.study', resolve('../workspace')], {
     input: JSON.stringify({ ...request, snapshot }), encoding: 'utf8', timeout: 30000, stdio: 'pipe'
   }))
 try {
@@ -41,7 +43,6 @@ try {
   const report = run(saved)
   // Exercise the desktop process bridge with the editable SDK, without Electron.
   const bridge = join(dir, 'study.cjs')
-  const python = process.env.PYTHON || '../sdk/.venv/bin/python'
   await build({
     entryPoints: ['src/main/study.ts'], bundle: true, platform: 'node', outfile: bridge,
     plugins: [{
@@ -161,6 +162,7 @@ try {
   db.exec("UPDATE snapshots SET payload='{}'")
   db.close()
   assert.throws(() => run(saved), /校验失败/)
+  await assert.rejects(jobs.run('corrupt', { ...request, workspace }, async () => saved), /校验失败/)
   await assert.rejects(prepareHistory(path, { ...request, asOfMs: request.asOfMs - 1 }, offline), /已收盘/)
   await assert.rejects(prepareHistory(path, { ...request, product: 'usdm' }, offline), /现货/)
   console.log('History and SDK replay passed')
