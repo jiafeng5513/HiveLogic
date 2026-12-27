@@ -40,7 +40,8 @@ import {
   type CreateEnvOptions,
   type DoctorReport,
   type InterpreterKind,
-  type PythonEnvSnapshot
+  type PythonEnvSnapshot,
+  pythonProcessEnv
 } from './pythonEnv'
 
 const DEFAULT_PORT = 18765
@@ -488,11 +489,9 @@ export async function startPythonRuntime(): Promise<RuntimeState> {
 
     setState({ status: 'starting', port, pid: null, lastError: null })
 
-    const procEnv = {
-      ...process.env,
-      HIVELOGIC_PYTHON_PORT: String(port),
-      PYTHONUNBUFFERED: '1'
-    }
+    const procEnv = pythonProcessEnv({
+      HIVELOGIC_PYTHON_PORT: String(port)
+    })
 
     const proc = spawn(
       pythonBin,
@@ -500,6 +499,7 @@ export async function startPythonRuntime(): Promise<RuntimeState> {
       {
         cwd: packageRoot,
         env: procEnv,
+        windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe']
       }
     )

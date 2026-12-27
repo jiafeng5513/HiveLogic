@@ -5,6 +5,7 @@ import { join } from 'path'
 import { STUDY_PAGE_SIZE, type StudyReport, type StudyRequest, type StrategyDescription,
   type StudyProgress, type StudyTable, type StudyPage } from '../shared/ipc'
 import { getStatus } from './pythonRuntime'
+import { pythonProcessEnv } from './pythonEnv'
 
 type Progress = (done: number, total: number) => void
 type Job = { controller: AbortController; directory?: string; ready?: StudyReport }
@@ -97,7 +98,12 @@ function invokeStudy<T>(workspace: string, body: object, signal: AbortSignal, di
   if (!env.gateOpen || !env.selectedPython) throw new Error('请先配置 Python SDK')
   const args = ['-I', '-B', '-m', 'hivelogic.study', workspace]
   if (directory) args.push(directory, String(STUDY_PAGE_SIZE))
-  const proc = spawn(env.selectedPython, args, { cwd: env.packageRoot ?? undefined, stdio: 'pipe' })
+  const proc = spawn(env.selectedPython, args, {
+    cwd: env.packageRoot ?? undefined,
+    env: pythonProcessEnv(),
+    windowsHide: true,
+    stdio: 'pipe'
+  })
   return new Promise((resolve, reject) => {
     let output = ''
     let error = ''

@@ -19,6 +19,45 @@ import { randomUUID } from 'crypto'
 
 export const MIN_SDK_VERSION = '0.3.0'
 
+/** Force UTF-8 stdio so Windows GBK consoles do not garble Python logs. */
+export function pythonProcessEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    ...extra,
+    PYTHONUNBUFFERED: '1',
+    PYTHONIOENCODING: 'utf-8',
+    PYTHONUTF8: '1'
+  }
+}
+
+function decodeChildOutput(chunk: Buffer | string): string {
+  if (typeof chunk === 'string') return chunk
+  const utf8 = chunk.toString('utf8')
+  if (process.platform !== 'win32' || !utf8.includes('\uFFFD')) return utf8
+  try {
+    return new TextDecoder('gbk').decode(chunk)
+  } catch {
+    return utf8
+  }
+}
+
+function execFileText(
+  command: string,
+  args: string[],
+  opts: { timeout: number; env?: NodeJS.ProcessEnv; maxBuffer?: number }
+): string {
+  // On Windows, execFileSync inherits stderr unless stdio is piped, so tool
+  // messages such as `where` "file not found" leak into the parent console.
+  const raw = execFileSync(command, args, {
+    timeout: opts.timeout,
+    env: opts.env ?? process.env,
+    maxBuffer: opts.maxBuffer,
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe']
+  })
+  return decodeChildOutput(raw)
+}
+
 export type InterpreterKind = 'python' | 'venv' | 'conda' | 'uv'
 
 export type DoctorReport = {
@@ -212,10 +251,9 @@ function pathLooksIsolated(pythonBin: string): boolean {
 
 export function isVirtualEnv(pythonBin: string): boolean {
   try {
-    const out = execFileSync(pythonBin, ['-c', ISOLATION_PROBE], {
-      encoding: 'utf8',
+    const out = execFileText(pythonBin, ['-c', ISOLATION_PROBE], {
       timeout: 8_000,
-      env: process.env
+      env: pythonProcessEnv()
     }).trim()
     const parsed = JSON.parse(out) as { isolated?: boolean }
     return !!parsed.isolated
@@ -240,10 +278,9 @@ function kindFromPath(pythonBin: string): InterpreterKind {
 export function detectKind(pythonBin: string): InterpreterKind {
   const lower = pythonBin.toLowerCase()
   try {
-    const out = execFileSync(pythonBin, ['-c', ISOLATION_PROBE], {
-      encoding: 'utf8',
+    const out = execFileText(pythonBin, ['-c', ISOLATION_PROBE], {
       timeout: 8_000,
-      env: process.env
+      env: pythonProcessEnv()
     }).trim()
     const parsed = JSON.parse(out) as { conda?: boolean; venv?: boolean }
     if (parsed.conda) return 'conda'
@@ -270,10 +307,9 @@ export function detectKind(pythonBin: string): InterpreterKind {
 
 function quickMeta(pythonBin: string): { version: string | null; isolated: boolean } {
   try {
-    const out = execFileSync(pythonBin, ['-c', ISOLATION_PROBE], {
-      encoding: 'utf8',
+    const out = execFileText(pythonBin, ['-c', ISOLATION_PROBE], {
       timeout: 8_000,
-      env: process.env
+      env: pythonProcessEnv()
     }).trim()
     const parsed = JSON.parse(out) as { version?: string; isolated?: boolean }
     return { version: parsed.version ?? null, isolated: !!parsed.isolated }
@@ -284,10 +320,9 @@ function quickMeta(pythonBin: string): { version: string | null; isolated: boole
 
 export function runDoctor(pythonBin: string, minSdk = MIN_SDK_VERSION): DoctorReport {
   try {
-    const out = execFileSync(pythonBin, ['-m', 'hivelogic.doctor', '--min-sdk', minSdk], {
-      encoding: 'utf8',
+    const out = execFileText(pythonBin, ['-m', 'hivelogic.doctor', '--min-sdk', minSdk], {
       timeout: 15_000,
-      env: process.env
+      env: pythonProcessEnv()
     }).trim()
     const line = out.split('\n').filter(Boolean).pop() || out
     return JSON.parse(line) as DoctorReport
@@ -344,9 +379,9 @@ function ensureRegistered(path: string, kind: InterpreterKind, label?: string): 
 }
 
 function whichAll(name: string): string[] {
-  const cmd = process.platform === 'win32' ? 'where' : 'which'
+  const cmd = process.platform === 'win32' ? 'where.exe' : 'which'
   try {
-    const out = execFileSync(cmd, [name], { encoding: 'utf8', timeout: 3_000 }).trim()
+    const out = execFileText(cmd, [name], { timeout: 3_000 }).trim()
     return out
       .split('\n')
       .map((l) => l.trim())
@@ -462,10 +497,9 @@ export function listUvPythonVersions(uvPath?: string): VersionListResult {
   }
 
   try {
-    const out = execFileSync(toolPath, ['python', 'list', '--output-format', 'json'], {
-      encoding: 'utf8',
+    const out = execFileText(toolPath, ['python', 'list', '--output-format', 'json'], {
       timeout: 20_000,
-      env: process.env,
+      env: pythonProcessEnv(),
       maxBuffer: 8 * 1024 * 1024
     })
     const parsed = JSON.parse(out) as Array<{
@@ -787,10 +821,9 @@ export function discoverCondaEnvCandidates(condaPath?: string): {
     return { candidates: [], toolPath, error: '找不到 conda 可执行文件' }
   }
   try {
-    const out = execFileSync(toolPath, ['env', 'list', '--json'], {
-      encoding: 'utf8',
+    const out = execFileText(toolPath, ['env', 'list', '--json'], {
       timeout: 20_000,
-      env: process.env,
+      env: pythonProcessEnv(),
       maxBuffer: 4 * 1024 * 1024
     })
     const data = JSON.parse(out) as { envs?: string[]; root_prefix?: string }
@@ -845,10 +878,9 @@ export function discoverUvEnvCandidates(
 
   const paths = new Set<string>()
   try {
-    const out = execFileSync(toolPath, ['python', 'list', '--only-installed', '--output-format', 'json'], {
-      encoding: 'utf8',
+    const out = execFileText(toolPath, ['python', 'list', '--only-installed', '--output-format', 'json'], {
       timeout: 20_000,
-      env: process.env,
+      env: pythonProcessEnv(),
       maxBuffer: 8 * 1024 * 1024
     })
     const parsed = JSON.parse(out) as Array<{ path?: string | null }>
@@ -952,7 +984,8 @@ function execText(
 ): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
-      env: process.env,
+      env: pythonProcessEnv(),
+      windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe']
     })
     let stdout = ''
@@ -1150,11 +1183,8 @@ function runPip(
   return new Promise((resolve, reject) => {
     const child = spawn(pythonBin, ['-m', 'pip', ...args], {
       cwd: opts.cwd,
-      env: {
-        ...process.env,
-        PYTHONUNBUFFERED: '1',
-        PIP_DISABLE_PIP_VERSION_CHECK: '1'
-      },
+      env: pythonProcessEnv({ PIP_DISABLE_PIP_VERSION_CHECK: '1' }),
+      windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe']
     })
     let stdout = ''
@@ -1296,7 +1326,8 @@ function createVenvEnv(opts: CreateEnvOptions): CreateEnvResult {
   const result = spawnSync(basePython, args, {
     encoding: 'utf8',
     timeout: 120_000,
-    env: process.env
+    env: pythonProcessEnv(),
+    windowsHide: true
   })
   if (result.status !== 0) {
     throw new Error(result.stderr || result.stdout || `venv 创建失败 (code ${result.status})`)
@@ -1322,7 +1353,8 @@ function createUvEnv(opts: CreateEnvOptions): CreateEnvResult {
   const result = spawnSync(uvBin, args, {
     encoding: 'utf8',
     timeout: 180_000,
-    env: process.env
+    env: pythonProcessEnv(),
+    windowsHide: true
   })
   if (result.status !== 0) {
     throw new Error(
@@ -1351,7 +1383,8 @@ function createCondaEnv(opts: CreateEnvOptions): CreateEnvResult {
     const rm = spawnSync(condaBin, ['env', 'remove', '-n', name, '-y'], {
       encoding: 'utf8',
       timeout: 120_000,
-      env: process.env
+      env: pythonProcessEnv(),
+      windowsHide: true
     })
     if (rm.status !== 0) {
       throw new Error(rm.stderr || rm.stdout || `无法移除已有 conda 环境 ${name}`)
@@ -1361,7 +1394,8 @@ function createCondaEnv(opts: CreateEnvOptions): CreateEnvResult {
   const result = spawnSync(condaBin, ['create', '-n', name, `python=${version}`, '-y'], {
     encoding: 'utf8',
     timeout: 300_000,
-    env: process.env
+    env: pythonProcessEnv(),
+    windowsHide: true
   })
   if (result.status !== 0) {
     throw new Error(
