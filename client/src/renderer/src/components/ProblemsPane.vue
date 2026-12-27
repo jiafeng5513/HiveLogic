@@ -6,6 +6,7 @@ import { workspaceStore } from '../stores/workspace'
 import { goToProblem } from '../composables/problemNavigation'
 import { toWorkspaceRelative } from '../utils/workspacePaths'
 import { checkLevels } from '../../../shared/language'
+import { formatShortcut } from '../stores/shortcuts'
 
 const panel = ref<HTMLElement>()
 const files = computed(() => [...byFile.keys()].sort().map(path => ({
@@ -22,7 +23,7 @@ watch(selectedProblem, () => {
   <section ref="panel" class="problems">
     <header>
       <span v-for="n in 4" v-show="n <= 2 || counts[n]" :key="n" :class="'s'+n">{{ severityLabels[n] }} {{ counts[n] }}</span>
-      <span>{{ checkLevels[checkLevel] }}</span><span>F8 / ⇧F8</span>
+      <span>{{ checkLevels[checkLevel] }}</span><span>{{ formatShortcut('nextProblem') }} / {{ formatShortcut('prevProblem') }}</span>
     </header>
     <p v-if="languageStatus?.state === 'error'">{{ languageStatus.message }}</p>
     <p v-else-if="!problems.length">{{ languageStatus?.state === 'ready' ? '暂无静态检查问题' : '等待语言服务…' }}</p>

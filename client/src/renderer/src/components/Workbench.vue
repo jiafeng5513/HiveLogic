@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import { problemShortcut } from '../composables/problemNavigation'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Splitpanes, Pane } from 'splitpanes'
 import { editorExpanded } from './dock/placement'
-import { changeEditorLayout } from '../composables/editorLayout'
 import GlobalMenu from './GlobalMenu.vue'
 import DropTarget from './dock/DropTarget.vue'
 import DockSurfaces from './dock/DockSurfaces.vue'
@@ -27,21 +25,6 @@ import {
 } from '../utils/splitpanesEvent'
 
 const { chrome } = useWindowChrome()
-
-onMounted(() => window.addEventListener('keydown', problemShortcut, true))
-onUnmounted(() => window.removeEventListener('keydown', problemShortcut, true))
-
-function editorShortcut(event: KeyboardEvent) {
-  const primary = (event.code === 'KeyE' || event.key.toLowerCase() === 'e') && (event.metaKey || event.ctrlKey) && event.altKey && !event.shiftKey
-  const alternate = (event.code === 'F11' || event.key === 'F11') && event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
-  if ((!primary && !alternate) || event.isComposing || event.getModifierState('AltGraph') ||
-    document.querySelector('dialog[open]')) return
-  event.preventDefault()
-  event.stopPropagation()
-  if (!event.repeat) void changeEditorLayout()
-}
-onMounted(() => window.addEventListener('keydown', editorShortcut, true))
-onUnmounted(() => window.removeEventListener('keydown', editorShortcut, true))
 
 const activeKind = computed(() => tabsStore.activeTab.value?.kind ?? null)
 const screenerAlive = ref(false)

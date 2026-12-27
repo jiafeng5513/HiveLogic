@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { changeEditorLayout } from '../composables/editorLayout'
-import { history, picker, navigationKeys } from '../stores/editorNavigation'
+import { history, picker } from '../stores/editorNavigation'
+import { formatShortcut } from '../stores/shortcuts'
 import { saveAll, saveFile, hasChanges, modified } from '../stores/editorDocuments'
 import { workspaceStore } from '../stores/workspace'
 import { tabsStore } from '../stores/tabs'
@@ -76,10 +77,10 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocClick))
         @click="close(); saveFile(workspaceStore.state.activeEditorPath)">保存当前文件</button>
       <button type="button" role="menuitem" :disabled="!hasChanges()" @click="close(); saveAll()">全部保存</button>
       <div class="sep" />
-      <button role="menuitem" @click="close(); picker = 'files'">快速打开…　⌘/Ctrl+P</button>
-      <button role="menuitem" @click="close(); picker = 'text'">工作区搜索…　⌘/Ctrl+Shift+F</button>
-      <button role="menuitem" :disabled="!history.back.value.length" @click="close(); workspaceStore.go('back')">后退　{{ navigationKeys[0] }}</button>
-      <button role="menuitem" :disabled="!history.forward.value.length" @click="close(); workspaceStore.go('forward')">前进　{{ navigationKeys[1] }}</button>
+      <button role="menuitem" @click="close(); picker = 'files'">快速打开…　{{ formatShortcut('quickOpen') }}</button>
+      <button role="menuitem" @click="close(); picker = 'text'">工作区搜索…　{{ formatShortcut('workspaceSearch') }}</button>
+      <button role="menuitem" :disabled="!history.back.value.length" @click="close(); workspaceStore.go('back')">后退　{{ formatShortcut('navBack') }}</button>
+      <button role="menuitem" :disabled="!history.forward.value.length" @click="close(); workspaceStore.go('forward')">前进　{{ formatShortcut('navForward') }}</button>
       <div class="sep" />
       <div class="section-label muted">布局模式</div>
       <button role="menuitem" @mousedown.prevent @click="close(); changeEditorLayout()">最大化编辑工作区</button>

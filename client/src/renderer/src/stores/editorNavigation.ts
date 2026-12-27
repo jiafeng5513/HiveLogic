@@ -20,8 +20,6 @@ export const codeHits = ref<import('../utils/editorSearch').Hit[]>([])
 export const picker = shallowRef<'files' | 'text' | 'symbols' | 'references' | 'definitions'>()
 const back = shallowRef<Location[]>([])
 const forward = shallowRef<Location[]>([])
-const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
-export const navigationKeys = mac ? ['Ctrl+−', 'Ctrl+Shift+−'] : ['Alt+←', 'Alt+→']
 export const history = { back, forward }
 
 function groupFor(path: string) {

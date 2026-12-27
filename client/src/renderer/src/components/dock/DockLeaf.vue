@@ -29,7 +29,8 @@ import {
 import { workspaceStore } from '../../stores/workspace'
 import { layoutStore } from '../../stores/layout'
 import { useWindowChrome } from '../../composables/useWindowChrome'
-import { history, picker, navigationKeys } from '../../stores/editorNavigation'
+import { history, picker } from '../../stores/editorNavigation'
+import { formatShortcut } from '../../stores/shortcuts'
 import {
   paneSizesFromSplitpanesEvent,
   type SplitpanesResizePayload
@@ -423,8 +424,8 @@ onBeforeUnmount(() => {
 
     <!-- File tools belong with the editor surface, not the window chrome row. -->
     <div v-if="isEditorActive" class="editor-titlebar">
-      <button class="tool-btn" :title="`后退 (${navigationKeys[0]})`" :disabled="!history.back.value.length" @click="workspaceStore.go('back')">←</button>
-      <button class="tool-btn" :title="`前进 (${navigationKeys[1]})`" :disabled="!history.forward.value.length" @click="workspaceStore.go('forward')">→</button>
+      <button class="tool-btn" :title="`后退 (${formatShortcut('navBack')})`" :disabled="!history.back.value.length" @click="workspaceStore.go('back')">←</button>
+      <button class="tool-btn" :title="`前进 (${formatShortcut('navForward')})`" :disabled="!history.forward.value.length" @click="workspaceStore.go('forward')">→</button>
       <button v-if="breadcrumbParts.length" class="crumbs" title="快速打开 (⌘/Ctrl+P)" @click="picker = 'files'">
         <template v-for="(part, i) in breadcrumbParts" :key="`${i}-${part}`">
           <span v-if="i > 0" class="crumb-sep">›</span>

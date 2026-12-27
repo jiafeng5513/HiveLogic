@@ -5,6 +5,8 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { modes, saveSettings, setDelay } from '../stores/editorDocuments'
 import { dockLayout, locations, setPreference, type ViewKind } from '../stores/dockLayout'
 import { workspaceStore } from '../stores/workspace'
+import ShortcutsPane from './ShortcutsPane.vue'
+import { formatShortcut } from '../stores/shortcuts'
 import type {
   PythonEnvInfo,
   PythonExistingCandidate,
@@ -23,7 +25,7 @@ const SECTIONS: { id: SectionId; title: string; hint: string }[] = [
   { id: 'python', title: 'Python 环境', hint: '解释器与 hivelogic' },
   { id: 'editor', title: '编辑器', hint: '文件保存' },
   { id: 'appearance', title: '外观', hint: '即将提供' },
-  { id: 'shortcuts', title: '快捷键', hint: '代码导航' }
+  { id: 'shortcuts', title: '快捷键', hint: '查看与修改' }
 ]
 
 const viewLabels: Record<ViewKind, string> = { study: '回测报告', editor: '文件编辑器', logs: '日志' }
@@ -777,7 +779,7 @@ onUnmounted(() => {
             <input type="number" min="100" max="60000" step="100" :value="saveSettings.delay"
               @change="setDelay(($event.target as HTMLInputElement).valueAsNumber)" />
           </label>
-          <p class="muted">默认手动保存。按 ⌘ / Ctrl + S 保存当前文件，加按 Option / Alt 全部保存。</p>
+          <p class="muted">默认手动保存。按 {{ formatShortcut('save') }} 保存当前文件，按 {{ formatShortcut('saveAll') }} 全部保存。</p>
           <p class="muted">保存后更新已启用的指标。策略回测需要手动运行。</p>
         </section>
       </div>
@@ -917,18 +919,8 @@ onUnmounted(() => {
         <p class="lead muted">主题与强调色即将提供。</p>
       </div>
 
-      <div v-show="activeSection === 'shortcuts'" class="pane-body">
-        <section class="dock-options" aria-label="Python 代码导航">
-          <h2>Python 代码导航</h2>
-          <p>转到定义　F12 或 ⌘ / Ctrl + 单击</p>
-          <p>内联查看定义　Option / Alt + F12 或 ⌘ / Ctrl + Alt + 单击，Esc 关闭</p>
-          <p>快速打开　⌘ / Ctrl + P　　工作区搜索　⌘ / Ctrl + Shift + F</p>
-          <p>最大化或还原编辑区　⌘ / Ctrl + Alt + E 或 Ctrl + F11</p>
-          <p>查找引用　Shift + F12</p>
-          <p>当前文件符号　⌘ / Ctrl + Shift + O</p>
-          <p>前后导航　Mac 使用 Ctrl + − 和 Ctrl + Shift + −，Windows 使用 Alt + ← / →</p>
-          <p>上一个 / 下一个问题　Shift + F8 / F8</p>
-        </section>
+      <div v-show="activeSection === 'shortcuts'" class="pane-body wide">
+        <ShortcutsPane />
       </div>
     </div>
 

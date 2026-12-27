@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { picker, codeHits } from '../stores/editorNavigation'
 import { openText } from '../stores/editorDocuments'
 import { workspaceStore } from '../stores/workspace'
@@ -23,26 +23,6 @@ const resultTitle = computed(() => {
     default: return ''
   }
 })
-
-function shortcut(e: KeyboardEvent) {
-  if (e.isComposing || (!picker.value && document.querySelector('dialog[open]'))) return
-  const mod = e.ctrlKey || e.metaKey
-  const code = e.code && e.code !== 'Unidentified' ? e.code :
-    (e.key.length === 1 ? 'Key' + e.key.toUpperCase() : e.key)
-  const filesKey = mod && !e.altKey && !e.shiftKey && code === 'KeyP'
-  const textKey = mod && !e.altKey && e.shiftKey && code === 'KeyF'
-  const arrow = !mod && e.altKey && !e.shiftKey && ['ArrowLeft', 'ArrowRight'].includes(code)
-  const minus = /Mac/.test(navigator.platform) && e.ctrlKey && !e.altKey && e.code === 'Minus'
-  if (filesKey || textKey) picker.value = filesKey ? 'files' : 'text'
-  else if (!picker.value && (arrow || minus)) {
-    if (arrow && /Mac/.test(navigator.platform)) return // Option+arrow moves by word.
-    workspaceStore.go(e.shiftKey || code === 'ArrowRight' ? 'forward' : 'back')
-  } else return
-  e.preventDefault()
-  e.stopImmediatePropagation()
-}
-onMounted(() => window.addEventListener('keydown', shortcut, true))
-onUnmounted(() => window.removeEventListener('keydown', shortcut, true))
 
 watch(picker, mode => {
   query.value = ''

@@ -7,6 +7,7 @@ import { version as appVersion } from '../../../../package.json'
 import { workspaceStore } from '../stores/workspace'
 import { activeIndicatorErrors } from '../python/orchestrator'
 import { tabsStore } from '../stores/tabs'
+import { formatShortcut } from '../stores/shortcuts'
 
 const failures = computed(activeIndicatorErrors)
 const pythonLabel = computed(() => {
@@ -62,7 +63,7 @@ function openPythonSettings(): void {
     <button v-if="languageStatus?.state === 'error'" class="item python-btn error"
       :title="languageStatus.message" @click="retryLanguage">代码提示不可用 · 重试</button>
     <span v-else-if="languageStatus?.state === 'starting'" class="item">代码提示启动中…</span>
-    <button class="item python-btn" title="打开 Python 静态检查问题 · F8 下一项 / Shift+F8 上一项" @click="showProblems">
+    <button class="item python-btn" :title="'打开 Python 静态检查问题 · ' + formatShortcut('nextProblem') + ' 下一项 / ' + formatShortcut('prevProblem') + ' 上一项'" @click="showProblems">
       问题 {{ problems.length }} · 错误 {{ counts[1] }} · 警告 {{ counts[2] }}
     </button>
     <span v-if="failures.length" class="item" role="status" :title="failures.join('\n')">

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { savePendingLayoutOnExit } from './utils/workspaceUiPersist'
-import { canCloseDocuments, installSaveSettings, saveAll, saveFile } from './stores/editorDocuments'
+import { canCloseDocuments, installSaveSettings } from './stores/editorDocuments'
 import { mouseHistory } from './python/navigation'
 import EditorPicker from './components/EditorPicker.vue'
 import WelcomeView from './components/WelcomeView.vue'
@@ -9,6 +9,7 @@ import Workbench from './components/Workbench.vue'
 import { workspaceStore } from './stores/workspace'
 import { layoutStore } from './stores/layout'
 import { loadWindowChrome } from './composables/useWindowChrome'
+import { installShortcutDispatch } from './composables/shortcutDispatch'
 
 const hasWorkspace = computed(() => !!workspaceStore.state.current)
 
@@ -23,20 +24,11 @@ function beforeUnload(event: BeforeUnloadEvent) {
   }
   savePendingLayoutOnExit()
 }
-function saveShortcut(event: KeyboardEvent) {
-  if (!hasWorkspace.value || event.isComposing || !(event.metaKey || event.ctrlKey) ||
-      (event.code !== 'KeyS' && event.key.toLowerCase() !== 's') || event.shiftKey) return
-  event.preventDefault()
-  event.stopPropagation()
-  if (event.repeat) return
-  if (event.altKey) saveAll()
-  else saveFile(workspaceStore.state.activeEditorPath)
-}
 const releaseSettings = installSaveSettings()
+const releaseShortcuts = installShortcutDispatch()
 onMounted(() => {
   window.addEventListener('mousedown', mouseHistory, true)
   window.addEventListener('mouseup', mouseHistory, true)
-  window.addEventListener('keydown', saveShortcut, true)
   window.addEventListener('beforeunload', beforeUnload)
   void nextTick(() => {
     window.api.notifyUiReady()
@@ -69,9 +61,9 @@ onMounted(() => {
 
 onUnmounted(() => {
   releaseSettings()
+  releaseShortcuts()
   window.removeEventListener('mousedown', mouseHistory, true)
   window.removeEventListener('mouseup', mouseHistory, true)
-  window.removeEventListener('keydown', saveShortcut, true)
   window.removeEventListener('beforeunload', beforeUnload)
   unsubAppLog?.()
   unsubSdkProgress?.()

@@ -7,13 +7,18 @@ import { openText } from '../stores/editorDocuments'
 import { picker, codeHits } from '../stores/editorNavigation'
 import { toWorkspaceRelative } from '../utils/workspacePaths'
 
-type Action = 'definition' | 'peek' | 'references' | 'documentSymbol'
-const commands: [Action, string, number][] = [
-  ['definition', '转到定义', monaco.KeyCode.F12],
-  ['peek', '内联查看定义', monaco.KeyMod.Alt | monaco.KeyCode.F12],
-  ['references', '查找引用', monaco.KeyMod.Shift | monaco.KeyCode.F12],
-  ['documentSymbol', '当前文件符号', monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.KeyO]
+export type NavigationAction = 'definition' | 'peek' | 'references' | 'documentSymbol'
+const commands: [NavigationAction, string][] = [
+  ['definition', '转到定义'],
+  ['peek', '内联查看定义'],
+  ['references', '查找引用'],
+  ['documentSymbol', '当前文件符号']
 ]
+const navigationRunners: Array<(action: NavigationAction) => void> = []
+
+export function runEditorNavigation(action: NavigationAction): void {
+  navigationRunners.at(-1)?.(action)
+}
 
 function label(path: string) {
   return toWorkspaceRelative(workspaceStore.workspacePath.value, path) ?? path
@@ -99,7 +104,7 @@ export function attachNavigation(editor: monaco.editor.IStandaloneCodeEditor) {
     editor.revealLineInCenter(line)
   }
 
-  async function run(action: Action, pos = editor.getPosition()) {
+  async function run(action: NavigationAction, pos = editor.getPosition()) {
     const model = editor.getModel()
     if (!model || !pos || !paths.has(model)) return
     close()
@@ -132,10 +137,16 @@ export function attachNavigation(editor: monaco.editor.IStandaloneCodeEditor) {
     }
   }
 
-  const disposables = commands.map(([action, label, binding], i) => editor.addAction({
+  const disposables = commands.map(([action, label], i) => editor.addAction({
     id: 'hivelogic.' + action, label, precondition: 'editorLangId == python',
-    contextMenuGroupId: 'navigation', contextMenuOrder: i, keybindings: [binding],
+    contextMenuGroupId: 'navigation', contextMenuOrder: i,
     run: () => run(action)
+  }))
+  const runner = (action: NavigationAction) => { void run(action) }
+  navigationRunners.push(runner)
+  disposables.push(editor.onDidFocusEditorText(() => {
+    const index = navigationRunners.indexOf(runner)
+    if (index >= 0) navigationRunners.push(...navigationRunners.splice(index, 1))
   }))
   const link = editor.createDecorationsCollection()
   let hover: monaco.Position | null = null
@@ -185,6 +196,8 @@ export function attachNavigation(editor: monaco.editor.IStandaloneCodeEditor) {
     window.removeEventListener('keydown', modifier)
     window.removeEventListener('keyup', modifier)
     window.removeEventListener('blur', clearHover)
+    const index = navigationRunners.indexOf(runner)
+    if (index >= 0) navigationRunners.splice(index, 1)
     clearHover()
     close()
     disposables.forEach(item => item.dispose())

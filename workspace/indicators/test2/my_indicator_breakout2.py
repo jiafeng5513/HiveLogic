@@ -6,7 +6,3 @@ from hivelogic.ta import sma
 def calculate(ctx: IndicatorContext) -> None:
     average = sma(list(ctx.bars.close), 20)
     ctx.plot.line(average, "SMA", color=Color.BLUE)
-ppt
-# ceshi成都成都成都   
-
-if(（
