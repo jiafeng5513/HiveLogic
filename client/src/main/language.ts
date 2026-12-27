@@ -83,6 +83,20 @@ export function createLanguageSession(root: string, sender: WebContents) {
   const texts = new Map<string, string>()
   const sdk = resolveSdkPackageRoot()
   const roots = sdk ? [root, join(sdk, 'hivelogic')] : [root]
+  // Pyright returns lower-case Windows drives, even for upper-case didOpen URIs.
+  function sourcePath(url: string) {
+    const path = fileURLToPath(url)
+    if (process.platform !== 'win32') return path
+    const key = path.toLowerCase()
+    for (const open of texts.keys()) {
+      if (open.replaceAll('/', '\\').toLowerCase() === key) return open
+    }
+    for (const dir of roots) {
+      const rel = relative(dir, path)
+      if (!isAbsolute(rel) && !rel.startsWith('..')) return join(dir, rel)
+    }
+    return path
+  }
   function allowed(path: string) {
     return isAbsolute(path) && /\.pyi?$/i.test(path) && roots.some(dir => {
       const rel = relative(dir, path)
@@ -100,7 +114,7 @@ export function createLanguageSession(root: string, sender: WebContents) {
   const visible = new Set<string>()
   function publish(data: Publication) {
     if (!data.uri.startsWith('file:') || sender.isDestroyed()) return
-    const path = fileURLToPath(data.uri)
+    const path = sourcePath(data.uri)
     const rel = relative(root, path)
     if (isAbsolute(rel) || rel.split(/[/\\]/).some(part =>
       part.startsWith('.') || part === '__pycache__' || part === 'node_modules' || part === 'venv') ||
@@ -200,7 +214,7 @@ export function createLanguageSession(root: string, sender: WebContents) {
       const targets: CodeTarget[] = []
       const add = (location: Location, symbol?: string) => {
         if (!location.uri.startsWith('file:')) return
-        const path = fileURLToPath(location.uri)
+        const path = sourcePath(location.uri)
         if (!allowed(path)) return
         const { start, end } = location.range
         targets.push({ path, symbol, line: start.line + 1, column: start.character + 1,

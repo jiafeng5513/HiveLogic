@@ -16,6 +16,8 @@ const sdk = join(repo, 'sdk')
 const python = resolve(process.env.HIVELOGIC_PYTHON || join(sdk, '.venv',
   process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'))
 const uri = path => pathToFileURL(path).href
+const localPath = url => fileURLToPath(url).replace(/^[a-z]:/, drive => drive.toUpperCase())
+const diagnosticKey = url => process.platform === 'win32' ? uri(localPath(url)).toLowerCase() : url
 const now = () => performance.now()
 const library = 'library/sample.py'
 const caller = 'strategy.py'
@@ -40,7 +42,7 @@ async function within(promise, message) {
   } finally { clearTimeout(timer) }
 }
 
-async function session(root, buffers, check) {
+async function session(root, buffers, check, level = 'basic') {
   const start = now()
   const child = fork(fileURLToPath(import.meta.url), ['--stdio'], {
     cwd: root, stdio: ['pipe', 'pipe', 'inherit', 'ipc'], execArgv: []
@@ -56,11 +58,11 @@ async function session(root, buffers, check) {
   const notify = (method, params) => conn.sendNotification(method, params)
   const document = path => ({ uri: uri(join(root, path)) })
   const diagnostics = new Map()
-  const analysis = { extraPaths: [sdk], diagnosticMode: 'workspace', typeCheckingMode: 'basic',
+  const analysis = { extraPaths: [sdk], diagnosticMode: 'workspace', typeCheckingMode: level,
     exclude: ['**/.venv', '**/__pycache__'] }
   const settings = { python: { pythonPath: python, analysis }, 'python.analysis': analysis, pyright: {} }
   conn.onRequest('workspace/configuration', ({ items }) => items.map(i => settings[i.section] ?? null))
-  conn.onNotification('textDocument/publishDiagnostics', result => diagnostics.set(result.uri, result.diagnostics))
+  conn.onNotification('textDocument/publishDiagnostics', result => diagnostics.set(diagnosticKey(result.uri), result.diagnostics))
   conn.onNotification('window/logMessage', m => { if (m.type === 1) console.error(m.message) })
   conn.listen()
   let version = 0
@@ -78,7 +80,7 @@ async function session(root, buffers, check) {
     assert.match(result?.contents?.value ?? '', new RegExp('-> ' + type + '\\b'))
   }
   async function expectDiagnostics(path, code) {
-    const key = document(path).uri
+    const key = diagnosticKey(document(path).uri)
     const until = now() + 15000
     const matches = () => {
       const result = diagnostics.get(key)?.filter(d => d.severity === 1)
@@ -139,7 +141,7 @@ async function run() {
       await service.expectType('int')
       service.ready()
       const defs = await service.query('definition', 'dependency.py', 0, 9)
-      assert.ok(defs?.some(d => fileURLToPath(d.uri).replace(/\.pyi$/, '.py') === numpy), JSON.stringify(defs))
+      assert.ok(defs?.some(d => localPath(d.uri).replace(/\.pyi$/, '.py') === numpy), JSON.stringify(defs))
       await service.expectDiagnostics('contract.py')
       await service.expectDiagnostics('consumer.py')
       const times = []
@@ -176,10 +178,20 @@ async function run() {
       await service.expectDiagnostics(caller)
       await service.expectDiagnostics('isolated.py', 'reportMissingImports')
       const defs = await service.query('definition', caller, 1, 10)
-      assert.ok(defs?.some(d => fileURLToPath(d.uri) === join(b, library)), JSON.stringify(defs))
+      assert.ok(defs?.some(d => diagnosticKey(d.uri) === diagnosticKey(uri(join(b, library)))), JSON.stringify(defs))
       // Pyright may also publish empty diagnostics for its bundled stdlib stubs.
-      for (const key of service.diagnostics.keys()) assert.ok(!key.startsWith(uri(a) + '/'), key)
+      for (const key of service.diagnostics.keys()) assert.ok(!key.startsWith(diagnosticKey(uri(a)) + '/'), key)
     })
+    for (const level of ['basic', 'standard', 'strict']) {
+      const draft = '\n\n\n' + algorithm('int')
+      await session(a, new Map([[library, draft], [caller, source + 'sample(42)\nvalue.missing_member\n']]), async service => {
+        await service.expectDiagnostics(caller, 'reportCallIssue')
+        await service.expectDiagnostics(caller, 'reportAttributeAccessIssue')
+        const defs = await service.query('definition', caller, 1, 10)
+        assert.ok(defs.some(d => diagnosticKey(d.uri) === diagnosticKey(uri(join(a, library))) && d.range.start.line === 3))
+        console.log(level, 'PASS: incorrect argument, missing member and draft definition')
+      }, level)
+    }
     console.log('PASS: interpreter, SDK, draft, unopened caller, restart and workspace isolation')
   } finally { rmSync(temp, { recursive: true, force: true }) }
 }
@@ -204,7 +216,7 @@ async function scale() {
       await session(root, buffers, async service => {
         await service.expectType('int')
         service.ready()
-        const keys = files.map(file => uri(join(root, file)))
+        const keys = files.map(file => diagnosticKey(uri(join(root, file))))
         async function converge(error) {
           const start = now()
           const matched = key => service.diagnostics.get(key)?.some(d => d.severity === 1) === error

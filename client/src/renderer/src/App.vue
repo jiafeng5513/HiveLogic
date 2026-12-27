@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { savePendingLayoutOnExit } from './utils/workspaceUiPersist'
 import { canCloseDocuments, installSaveSettings, saveAll, saveFile } from './stores/editorDocuments'
+import { mouseHistory } from './python/navigation'
 import EditorPicker from './components/EditorPicker.vue'
 import WelcomeView from './components/WelcomeView.vue'
 import Workbench from './components/Workbench.vue'
@@ -24,7 +25,7 @@ function beforeUnload(event: BeforeUnloadEvent) {
 }
 function saveShortcut(event: KeyboardEvent) {
   if (!hasWorkspace.value || event.isComposing || !(event.metaKey || event.ctrlKey) ||
-      event.code !== 'KeyS' || event.shiftKey) return
+      (event.code !== 'KeyS' && event.key.toLowerCase() !== 's') || event.shiftKey) return
   event.preventDefault()
   event.stopPropagation()
   if (event.repeat) return
@@ -33,6 +34,8 @@ function saveShortcut(event: KeyboardEvent) {
 }
 const releaseSettings = installSaveSettings()
 onMounted(() => {
+  window.addEventListener('mousedown', mouseHistory, true)
+  window.addEventListener('mouseup', mouseHistory, true)
   window.addEventListener('keydown', saveShortcut, true)
   window.addEventListener('beforeunload', beforeUnload)
   void nextTick(() => {
@@ -66,6 +69,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   releaseSettings()
+  window.removeEventListener('mousedown', mouseHistory, true)
+  window.removeEventListener('mouseup', mouseHistory, true)
   window.removeEventListener('keydown', saveShortcut, true)
   window.removeEventListener('beforeunload', beforeUnload)
   unsubAppLog?.()
@@ -78,7 +83,7 @@ onUnmounted(() => {
 <template>
   <div class="app-shell">
     <WelcomeView v-if="!hasWorkspace" />
-    <Workbench v-else />
-    <EditorPicker v-if="hasWorkspace" />
+    <EditorPicker v-else />
+    <Workbench v-if="hasWorkspace" />
   </div>
 </template>

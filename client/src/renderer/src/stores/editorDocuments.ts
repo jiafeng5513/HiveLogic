@@ -109,7 +109,19 @@ function save(doc: Document): boolean {
   // A close/unload decision must include the result of the disk write.
   let error: string | null
   try {
-    error = window.api.saveEditorFile(doc.path, text, doc.disk)
+    const result = window.api.saveEditorFile(doc.path, text, doc.disk)
+    if (result && typeof result === 'object') {
+      if ('cancelled' in result) return false
+      doc.model.pushStackElement()
+      doc.model.pushEditOperations(null, [{ range: doc.model.getFullModelRange(), text: result.external }], () => null)
+      doc.model.pushStackElement()
+      stop(doc)
+      doc.disk = result.external
+      doc.saved = doc.model.getValue()
+      dirty.delete(id(doc.path))
+      return true
+    }
+    error = result
   } catch (cause) {
     error = String(cause)
   }

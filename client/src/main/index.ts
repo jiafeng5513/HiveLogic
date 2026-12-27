@@ -594,7 +594,18 @@ function registerIpc(): void {
   ipcMain.on(IPC.saveEditorFile, (event, path: string, text: string, disk: string) => {
     try {
       const current = readFileSync(path, 'utf-8')
-      if (current !== disk && current !== text) throw new Error('磁盘文件已被外部修改，请先核对内容，避免覆盖。')
+      if (current !== disk && current !== text) {
+        const owner = windowFromEvent(event)
+        const choice = owner ? dialog.showMessageBoxSync(owner, {
+          type: 'warning', defaultId: 2, cancelId: 2, noLink: true,
+          message: '文件已被外部修改',
+          detail: path + '\n使用本地更改会覆盖磁盘文件。使用外部更改会替换编辑器草稿。取消可保留两个版本。',
+          buttons: ['使用本地更改', '使用外部更改', '取消']
+        }) : 2
+        if (choice === 2) { event.returnValue = { cancelled: true }; return }
+        if (readFileSync(path, 'utf-8') !== current) throw new Error('文件再次发生变化，请重新保存。')
+        if (choice === 1) { event.returnValue = { external: current }; return }
+      }
       if (current !== text) {
         writeFileSync(path, text, 'utf-8')
         selfWriteIgnoreUntil.set(path, Date.now() + 1000)

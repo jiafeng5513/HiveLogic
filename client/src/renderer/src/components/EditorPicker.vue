@@ -27,17 +27,19 @@ const resultTitle = computed(() => {
 function shortcut(e: KeyboardEvent) {
   if (e.isComposing || (!picker.value && document.querySelector('dialog[open]'))) return
   const mod = e.ctrlKey || e.metaKey
-  const filesKey = mod && !e.altKey && !e.shiftKey && e.code === 'KeyP'
-  const textKey = mod && !e.altKey && e.shiftKey && e.code === 'KeyF'
-  const arrow = !mod && e.altKey && !e.shiftKey && ['ArrowLeft', 'ArrowRight'].includes(e.code)
+  const code = e.code && e.code !== 'Unidentified' ? e.code :
+    (e.key.length === 1 ? 'Key' + e.key.toUpperCase() : e.key)
+  const filesKey = mod && !e.altKey && !e.shiftKey && code === 'KeyP'
+  const textKey = mod && !e.altKey && e.shiftKey && code === 'KeyF'
+  const arrow = !mod && e.altKey && !e.shiftKey && ['ArrowLeft', 'ArrowRight'].includes(code)
   const minus = /Mac/.test(navigator.platform) && e.ctrlKey && !e.altKey && e.code === 'Minus'
   if (filesKey || textKey) picker.value = filesKey ? 'files' : 'text'
   else if (!picker.value && (arrow || minus)) {
     if (arrow && /Mac/.test(navigator.platform)) return // Option+arrow moves by word.
-    workspaceStore.go(e.shiftKey || e.code === 'ArrowRight' ? 'forward' : 'back')
+    workspaceStore.go(e.shiftKey || code === 'ArrowRight' ? 'forward' : 'back')
   } else return
   e.preventDefault()
-  e.stopPropagation()
+  e.stopImmediatePropagation()
 }
 onMounted(() => window.addEventListener('keydown', shortcut, true))
 onUnmounted(() => window.removeEventListener('keydown', shortcut, true))
@@ -101,7 +103,7 @@ function move(delta: number) {
       <input ref="field" v-model="query" :placeholder="resultTitle ? '筛选' + resultTitle : searching ? '搜索文本，包含未保存的修改' : '输入文件名或部分路径'"
         :aria-label="resultTitle || (searching ? '搜索文本' : '查找文件')" autocomplete="off" spellcheck="false"
         @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)"
-        @keydown.enter="!$event.isComposing && choose(hits[cursor])" />
+        @keydown.enter.prevent.stop="!$event.isComposing && choose(hits[cursor])" />
       <ul :key="query" role="listbox">
         <li v-for="(hit, i) in hits" :key="i" role="option" :aria-selected="cursor === i"
           @click="choose(hit)" @mousemove="cursor = i">

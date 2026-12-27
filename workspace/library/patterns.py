@@ -24,3 +24,9 @@ def breakout_details(bars: Bars, period: int = 3) -> Breakout:
         resistance=prior_high(bars, period),
         signal=valid_breakout(bars, period),
     )
+
+def breakout_test(bars: Bars, period: int = 3) -> Breakout:
+    return Breakout(
+        resistance=prior_high(bars, period),
+        signal=valid_breakout(bars, period),
+    )

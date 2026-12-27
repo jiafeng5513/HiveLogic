@@ -741,12 +741,17 @@ test('editor and logs move between real dock outlets without remounting', async 
     HTMLElement: window.HTMLElement, SVGElement: window.SVGElement })
   const mocks = {
     'monaco-editor': `export const KeyCode = {}, KeyMod = {}
+    export class Range { constructor(...args) { this.args = args } }
     export const Uri = { file: path => path }
     export const editor = {
+      MouseTargetType: { CONTENT_TEXT: 6 },
       getModel() {}, setModelLanguage() {},
       createModel(value) {
         const listeners = new Set()
         return {getValue: () => value, getVersionId: () => 1, dispose() {listeners.clear()},
+          getWordAtPosition() {return { startColumn: 1, endColumn: 9 }},
+          pushStackElement() {}, getFullModelRange() { return {} },
+          pushEditOperations(_, edits) { this.setValue(edits[0].text) },
           setValue(text) { value = text; listeners.forEach(fn => fn()) },
           onDidChangeContent(fn) { listeners.add(fn); return { dispose: () => listeners.delete(fn) } }
         }
@@ -756,7 +761,13 @@ test('editor and logs move between real dock outlets without remounting', async 
         let model
         return window.editor = {
           host, updateOptions() {}, addAction() {return {dispose(){}}},
-          onMouseDown() {return {dispose(){}}}, onKeyDown() {return {dispose(){}}},
+          getModel() {return model}, hasTextFocus() {return true},
+          getScrollTop() {return 43}, setScrollTop(x) {this.scroll = x},
+          getLayoutInfo() {return {contentWidth: 400}}, revealLineInCenter() {},
+          changeViewZones(fn) {fn({addZone: z => { this.peek = z.domNode; return 'zone' }, removeZone: () => {this.peek = null}})},
+          createDecorationsCollection() { return {clear: () => this.links = [], set: links => this.links = links} },
+          onMouseMove(fn) {this.move = fn; return {dispose(){}}}, onMouseLeave() {return {dispose(){}}},
+          onMouseDown(fn) {this.down = fn; return {dispose(){}}}, onKeyDown() {return {dispose(){}}},
           onDidChangeModel() {return {dispose(){}}}, setModel(next) {model = next}, layout() {}, focus() {},
           saveViewState() { return {cursor: 12} }, restoreViewState(state) { this.restored = state.cursor },
           dispose() { window.disposed++ },
@@ -766,7 +777,7 @@ test('editor and logs move between real dock outlets without remounting', async 
       }
     }`,
     workspace: `import {ref} from 'vue'; export const workspaceStore = {
-      state: {}, syncActiveEditor() {}, forgetEditorTab() {}, workspacePath: ref('demo')
+      state: {current:'demo'}, navigate(t) {window.destination = t}, go(dir) {window.direction = dir}, syncActiveEditor() {}, forgetEditorTab() {}, workspacePath: ref('demo')
     }`,
     layout: 'export const layoutStore = { state: {logs: []}, ensureRightOpen() {}, appendLog() {} }',
     markdown: 'export const renderMarkdown = text => text',
@@ -802,6 +813,12 @@ test('editor and logs move between real dock outlets without remounting', async 
           import * as persist from '/src/renderer/src/utils/workspaceUiPersist'
           import * as docs from '/src/renderer/src/stores/editorDocuments'
           import * as navigation from '/src/renderer/src/stores/editorNavigation'
+          import {mouseHistory} from '/src/renderer/src/python/navigation'
+          import {languageStatus} from '/src/renderer/src/stores/language'
+          window.addEventListener('mousedown', mouseHistory, true)
+          window.languageStatus = languageStatus
+          import * as search from '/src/renderer/src/utils/editorSearch'
+          window.search = search
           window.navigation = navigation
           window.docs = docs
           const {rewriteIdeDockPaths} = persist
@@ -845,6 +862,11 @@ test('editor and logs move between real dock outlets without remounting', async 
     q(selector).closest('.tab').dispatchEvent(drag)
     await settle()
     assert.equal(document.querySelectorAll('.dock-target').length, 1)
+    const over = new window.Event('dragover', { bubbles: true, cancelable: true })
+    over.dataTransfer = drag.dataTransfer
+    q('.dock-target.' + zone).dispatchEvent(over)
+    assert.ok(over.defaultPrevented)
+    assert.equal(over.dataTransfer.dropEffect, 'move')
     q('.dock-target.' + zone).dispatchEvent(new window.Event('drop', { bubbles: true }))
     await settle()
     assert.equal(q('.dock-target'), null)
@@ -860,6 +882,31 @@ test('editor and logs move between real dock outlets without remounting', async 
   const editor = window.editor
   assert.equal(editor.value, 'original')
   editor.setValue('unsaved')
+  window.languageStatus.value = { state: 'ready' }
+  window.api.language = async () => ({ targets: [{path: 'patterns.py', line: 1, column: 1}] })
+  const pointer = { event: {leftButton: true, ctrlKey: true, metaKey: true, preventDefault() {}},
+    target: {type: 6, position: {lineNumber: 1, column: 3}} }
+  editor.move(pointer)
+  await settle()
+  assert.equal(editor.links[0].options.inlineClassName, 'python-definition-link')
+  pointer.event.altKey = true
+  editor.down(pointer)
+  await settle()
+  assert.match(editor.peek.textContent, /unsaved/)
+  const side = button => window.dispatchEvent(new window.MouseEvent('mousedown', {button}))
+  side(3)
+  assert.equal(editor.peek, null)
+  assert.equal(editor.scroll, 43)
+  assert.equal(window.direction, undefined)
+  pointer.event.altKey = false
+  editor.down(pointer)
+  await settle()
+  assert.equal(window.destination.path, 'patterns.py')
+  side(3)
+  assert.equal(window.direction, 'back')
+  side(4)
+  assert.equal(window.direction, 'forward')
+  window.languageStatus.value = undefined
   const fileTab = '.leaf-tabs .tab[title="patterns.py"]'
   assert.equal(q(fileTab + ' .move-menu'), null)
   await dragTab(fileTab, 'main')
@@ -994,6 +1041,23 @@ test('editor and logs move between real dock outlets without remounting', async 
   assert.equal(placement.documents.has('file:demo/e.py'), true)
   nav.relocateHistory(p => p === 'demo/c.py', 'demo/c.py', 'demo/moved.py')
   assert.equal(nav.travel('demo/b.py', 'forward').path, 'demo/moved.py')
+  const entries = store.listOpenEditorPaths().map(path => ({path, name: path}))
+  const matches = await window.search.searchText(entries, 'unsaved text', window.api.readTextFile,
+    window.docs.openText, () => false)
+  assert.deepEqual(matches.hits.map(h => [h.path, h.line, h.column, h.length]), [['demo/b.py', 1, 5, 12]])
+  const quick = window.search.quickFiles(entries, 'e.py')[0]
+  assert.equal(quick.path, 'demo/e.py')
+  nav.recordDeparture('demo/d.py')
+  nav.recordDeparture(matches.hits[0].path)
+  const previous = nav.travel(quick.path, 'back')
+  assert.equal(previous.path, 'demo/b.py')
+  assert.equal(previous.main, false)
+  assert.equal(nav.travel(previous.path, 'back').path, 'demo/d.py')
+  assert.equal(nav.travel('demo/d.py', 'forward').path, previous.path)
+  assert.equal(nav.travel(previous.path, 'forward').main, true)
+  nav.travel(quick.path, 'back')
+  nav.recordDeparture(previous.path)
+  assert.equal(nav.travel('demo/d.py', 'forward'), undefined)
 
   // A central file and bottom logs should move together without remounting.
   const mainHost = q('.main-surface .monaco-host')
@@ -1039,4 +1103,23 @@ test('editor and logs move between real dock outlets without remounting', async 
   assert.equal(placement.documents.size, 0)
   assert.equal(placement.bottomLogs.value, undefined)
   assert.equal(prefs.dockLayout.collapsed, false)
+  store.openFileTab('middle-click.py')
+  await settle()
+  const middle = q('.leaf-tabs .tab[title="middle-click.py"]')
+  window.editor.setValue('local draft')
+  window.api.saveEditorFile = () => ({ cancelled: true })
+  assert.equal(window.docs.saveFile('middle-click.py'), false)
+  assert.equal(window.docs.openText('middle-click.py'), 'local draft')
+  assert.ok(window.docs.modified('middle-click.py'))
+  window.api.saveEditorFile = () => ({ external: 'external change' })
+  assert.equal(window.docs.saveFile('middle-click.py'), true)
+  assert.equal(window.docs.openText('middle-click.py'), 'external change')
+  assert.ok(!window.docs.modified('middle-click.py'))
+  window.editor.setValue('next draft')
+  window.api.saveEditorFile = (...args) => { writes.push(args); return null }
+  assert.ok(window.docs.saveFile('middle-click.py'))
+  assert.deepEqual(writes.at(-1), ['middle-click.py', 'next draft', 'external change'])
+  middle.dispatchEvent(new window.MouseEvent('auxclick', { button: 1, bubbles: true }))
+  await settle()
+  assert.ok(!store.listOpenEditorPaths().includes('middle-click.py'))
 })

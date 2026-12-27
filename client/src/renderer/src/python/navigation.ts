@@ -38,18 +38,35 @@ async function sourceLines(hits: Hit[]) {
   }
 }
 
+let dismissPeek: (() => void) | undefined
+
+export function mouseHistory(event: MouseEvent) {
+  if (!workspaceStore.state.current || (event.button !== 3 && event.button !== 4) ||
+      document.querySelector('dialog[open]')) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (event.type !== 'mousedown') return
+  if (event.button === 3 && dismissPeek) dismissPeek()
+  else workspaceStore.go(event.button === 3 ? 'back' : 'forward')
+}
+
 export function attachNavigation(editor: monaco.editor.IStandaloneCodeEditor) {
   let serial = 0
   let zone: string | undefined
   let scrollTop = 0
   function close() {
     serial++
+    if (dismissPeek === dismiss) dismissPeek = undefined
     if (zone) {
       const id = zone
       zone = undefined
       editor.changeViewZones(accessor => accessor.removeZone(id))
       editor.setScrollTop(scrollTop)
     }
+  }
+  function dismiss() {
+    close()
+    editor.focus()
   }
   function inline(line: number, title: string, body?: string, target?: CodeTarget) {
     const node = document.createElement('div')
@@ -64,11 +81,13 @@ export function attachNavigation(editor: monaco.editor.IStandaloneCodeEditor) {
       if (target) workspaceStore.navigate(target)
       else editor.focus()
     }
-    const dismiss = document.createElement('button')
-    dismiss.textContent = '×'
-    dismiss.title = '关闭 (Esc)'
-    dismiss.onclick = () => { close(); editor.focus() }
-    node.append(dismiss, header)
+    dismissPeek?.()
+    dismissPeek = dismiss
+    const closeButton = document.createElement('button')
+    closeButton.textContent = '×'
+    closeButton.title = '关闭 (Esc)'
+    closeButton.onclick = dismiss
+    node.append(closeButton, header)
     if (body) {
       const pre = document.createElement('pre')
       pre.textContent = body
@@ -118,15 +137,56 @@ export function attachNavigation(editor: monaco.editor.IStandaloneCodeEditor) {
     contextMenuGroupId: 'navigation', contextMenuOrder: i, keybindings: [binding],
     run: () => run(action)
   }))
-  disposables.push(editor.onMouseDown(({ event, target }) => {
+  const link = editor.createDecorationsCollection()
+  let hover: monaco.Position | null = null
+  let token = ''
+  const mac = /Mac/.test(navigator.platform)
+  function highlight(enabled: boolean) {
+    if (!enabled && !token) return
+    const pos = hover
+    const model = editor.getModel()
+    const word = enabled && pos && model?.getWordAtPosition(pos)
+    const key = word && pos ? [pos.lineNumber, word.startColumn, word.endColumn].join('/') : ''
+    if (key === token) return
+    token = key
+    link.clear()
+    if (!pos || !word || !model) return
+    const doc = languageDocument(model)
+    if (!doc) { token = ''; return }
+    void doc.query({ kind: 'definition', position: { line: pos.lineNumber - 1, character: word.startColumn - 1 } })
+      .then(result => {
+        if (token === key && doc.valid() && result && 'targets' in result && result.targets.length) {
+          link.set([{ range: new monaco.Range(pos.lineNumber, word.startColumn, pos.lineNumber, word.endColumn),
+            options: { inlineClassName: 'python-definition-link' } }])
+        }
+      })
+  }
+  function clearHover() { hover = null; highlight(false) }
+  function modifier(e: KeyboardEvent) { highlight(mac ? e.metaKey : e.ctrlKey) }
+  window.addEventListener('keydown', modifier)
+  window.addEventListener('keyup', modifier)
+  window.addEventListener('blur', clearHover)
+  disposables.push(editor.onMouseMove(({ target, event }) => {
+    hover = target.type === monaco.editor.MouseTargetType.CONTENT_TEXT ? target.position : null
+    highlight(mac ? event.metaKey : event.ctrlKey)
+  }), editor.onMouseLeave(clearHover), editor.onDidChangeModel(clearHover),
+  editor.onDidChangeModelContent(clearHover), editor.onMouseDown(({ event, target }) => {
     if (!event.leftButton || !(/Mac/.test(navigator.platform) ? event.metaKey : event.ctrlKey) ||
         target.type !== monaco.editor.MouseTargetType.CONTENT_TEXT || !target.position ||
         !editor.getModel()?.getWordAtPosition(target.position)) return
     event.preventDefault()
     editor.focus()
-    void run('definition', target.position)
+    clearHover()
+    void run(event.altKey ? 'peek' : 'definition', target.position)
   }), editor.onKeyDown(e => {
     if (zone && e.keyCode === monaco.KeyCode.Escape) { e.preventDefault(); e.stopPropagation(); close() }
   }), editor.onDidChangeModelContent(close), editor.onDidChangeModel(close))
-  return () => { close(); disposables.forEach(item => item.dispose()) }
+  return () => {
+    window.removeEventListener('keydown', modifier)
+    window.removeEventListener('keyup', modifier)
+    window.removeEventListener('blur', clearHover)
+    clearHover()
+    close()
+    disposables.forEach(item => item.dispose())
+  }
 }

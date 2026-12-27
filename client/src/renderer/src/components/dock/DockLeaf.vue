@@ -6,7 +6,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Splitpanes, Pane } from 'splitpanes'
 import type { MdViewMode } from '../CodeEditor.vue'
 import MoveMenu from './MoveMenu.vue'
-import { changingLayout, editorExpanded, editors, previews, startTransfer, vOutlet } from './placement'
+import { changingLayout, editorExpanded, editors, previews, transfer, endTransfer, startTransfer, vOutlet } from './placement'
 import { moveOut } from './idePlacement'
 import EditorExpandButton from '../EditorExpandButton.vue'
 import WorkspaceTree from '../WorkspaceTree.vue'
@@ -183,6 +183,69 @@ function onFileTreeSplit(payload: SplitpanesResizePayload): void {
   ideDockStore.setLeafFileTree(props.leaf.id, true, sizes[1])
 }
 
+// Use pointer capture for editor tabs on Windows. Native OLE drops can be
+// swallowed when crossing Electron's draggable title bar and chart layers.
+const pointerTabs = /Win/.test(navigator.platform)
+let cancelDrag: (() => void) | undefined
+function beginPointerDrag(start: PointerEvent, tab: DockTab) {
+  if (!pointerTabs || tab.kind !== 'editor' || start.button !== 0 ||
+      (start.target as Element).closest('.tab-close')) return
+  const path = tab.path
+  const button = start.currentTarget as HTMLElement
+  const origin = {leafId: props.leaf.id, tabId: tab.id}
+  let dragging = false
+  function target(e: PointerEvent) {
+    const el = document.elementFromPoint(e.clientX, e.clientY)
+    const leaf = el?.closest<HTMLElement>('[data-editor-leaf]')
+    const body = el?.closest<HTMLElement>('.leaf-body')
+    return {
+      main: !editorExpanded.value && !!path && !!el?.closest('.center-col'),
+      id: leaf?.dataset.editorLeaf,
+      pos: body ? hitPosition(e, body) : 'center' as const,
+      before: el?.closest<HTMLElement>('[data-editor-tab]')?.dataset.editorTab
+    }
+  }
+  function move(e: PointerEvent) {
+    if (e.pointerId !== start.pointerId) return
+    if (!dragging) {
+      if (Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) < 5) return
+      dragging = true
+      previewTabs.delete(tab.id)
+      if (!editorExpanded.value && path) transfer.value = {to: 'main', move: () => moveOut(tab)}
+    }
+    const dest = target(e)
+    if (dest.id) setDockDropHighlight(dest.id, dest.pos)
+    else clearDockDropHighlight()
+  }
+  function finish(e: PointerEvent) {
+    if (e.pointerId !== start.pointerId) return
+    const dest = target(e)
+    cleanup()
+    if (!dragging) return
+    if (dest.main) moveOut(tab)
+    else if (dest.id && dest.before !== tab.id) ideDockStore.dropTab(origin, dest.id, dest.pos, dest.before ?? null)
+  }
+  function escape(e: KeyboardEvent) { if (e.key === 'Escape') cleanup() }
+  function cleanup() {
+    cancelDrag = undefined
+    button.removeEventListener('pointermove', move)
+    button.removeEventListener('pointerup', finish)
+    button.removeEventListener('lostpointercapture', cleanup)
+    window.removeEventListener('keydown', escape, true)
+    window.removeEventListener('blur', cleanup)
+    if (button.hasPointerCapture(start.pointerId)) button.releasePointerCapture(start.pointerId)
+    if (dragging) { clearDockDropHighlight(); endTransfer() }
+  }
+  cancelDrag?.()
+  cancelDrag = cleanup
+  button.setPointerCapture(start.pointerId)
+  button.addEventListener('pointermove', move)
+  button.addEventListener('pointerup', finish)
+  button.addEventListener('lostpointercapture', cleanup)
+  window.addEventListener('keydown', escape, true)
+  window.addEventListener('blur', cleanup)
+}
+
 function onTabDragStart(ev: DragEvent, tab: DockTab): void {
   if (!ev.dataTransfer) return
   previewTabs.delete(tab.id)
@@ -213,8 +276,7 @@ function parseDrag(ev: DragEvent): { leafId: string; tabId: string } | null {
   }
 }
 
-function hitPosition(ev: DragEvent): DropPosition {
-  const el = bodyRef.value
+function hitPosition(ev: MouseEvent, el = bodyRef.value): DropPosition {
   if (!el) return 'center'
   const rect = el.getBoundingClientRect()
   const x = (ev.clientX - rect.left) / rect.width
@@ -286,13 +348,14 @@ onMounted(() => {
   document.addEventListener('mousedown', onDocClick)
 })
 onBeforeUnmount(() => {
+  cancelDrag?.()
   if (dockDropHighlight.value?.leafId === props.leaf.id) clearDockDropHighlight()
   document.removeEventListener('mousedown', onDocClick)
 })
 </script>
 
 <template>
-  <div class="dock-leaf">
+  <div class="dock-leaf" :data-editor-leaf="leaf.id">
     <div
       class="leaf-tabs"
       :class="{ 'chrome-host': chromeHost }"
@@ -315,9 +378,13 @@ onBeforeUnmount(() => {
           class="tab"
           :class="{ active: tab.id === leaf.activeTabId, temporary: previewTabs.has(tab.id) }"
           @dblclick="previewTabs.delete(tab.id)"
-          draggable="true"
+          :draggable="!pointerTabs || tab.kind !== 'editor'"
+          :data-editor-tab="tab.id"
+          @pointerdown="beginPointerDrag($event, tab)"
           :title="tab.kind === 'editor' ? tab.path : dockTabLabel(tab)"
           @click="selectTab(tab)"
+          @mousedown.middle.prevent
+          @auxclick.middle.prevent.stop="closeTab(tab, $event)"
           @dragstart="onTabDragStart($event, tab)"
           @dragend="onTabDragEnd"
           @dragover="onTabBarDragOver"

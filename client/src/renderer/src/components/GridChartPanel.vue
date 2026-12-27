@@ -946,6 +946,7 @@ function createGrid(): void {
       timeframes: ['1m', '5m', '15m', '1h', '4h', '1d'],
       symbols: chartStore.watchlistSymbolsFor(resolveExchange(), resolveProduct()),
       features: {
+        'hotkeys.symbolSearch': false,
         accountPanel: false,
         orderTicket: false,
         tradeButtons: false,

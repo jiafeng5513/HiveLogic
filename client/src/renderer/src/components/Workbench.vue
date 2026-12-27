@@ -32,8 +32,10 @@ onMounted(() => window.addEventListener('keydown', problemShortcut, true))
 onUnmounted(() => window.removeEventListener('keydown', problemShortcut, true))
 
 function editorShortcut(event: KeyboardEvent) {
-  if (event.code !== 'KeyE' || !(event.metaKey || event.ctrlKey) || !event.altKey ||
-    event.shiftKey || event.isComposing || event.getModifierState('AltGraph') || document.querySelector('dialog[open]')) return
+  const primary = (event.code === 'KeyE' || event.key.toLowerCase() === 'e') && (event.metaKey || event.ctrlKey) && event.altKey && !event.shiftKey
+  const alternate = (event.code === 'F11' || event.key === 'F11') && event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey
+  if ((!primary && !alternate) || event.isComposing || event.getModifierState('AltGraph') ||
+    document.querySelector('dialog[open]')) return
   event.preventDefault()
   event.stopPropagation()
   if (!event.repeat) void changeEditorLayout()

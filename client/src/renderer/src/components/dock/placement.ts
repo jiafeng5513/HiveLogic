@@ -71,7 +71,7 @@ export function endTransfer() {
   transfer.value = undefined
   document.removeEventListener('dragend', endTransfer, true)
   document.removeEventListener('drop', endTransfer)
-  window.removeEventListener('blur', endTransfer)
+  document.removeEventListener('dragstart', endTransfer, true)
 }
 export function startTransfer(event: DragEvent, to: Zone, move: () => void) {
   if (!event.dataTransfer) return
@@ -80,7 +80,8 @@ export function startTransfer(event: DragEvent, to: Zone, move: () => void) {
   event.dataTransfer.effectAllowed = 'move'
   document.addEventListener('dragend', endTransfer, true)
   document.addEventListener('drop', endTransfer)
-  window.addEventListener('blur', endTransfer)
+  // Native Windows drags can blur the source before the destination receives drop.
+  document.addEventListener('dragstart', endTransfer, true)
 }
 export function dropAt(zone: Zone) {
   const action = transfer.value

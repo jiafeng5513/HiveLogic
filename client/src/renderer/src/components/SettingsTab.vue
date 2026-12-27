@@ -921,7 +921,9 @@ onUnmounted(() => {
         <section class="dock-options" aria-label="Python 代码导航">
           <h2>Python 代码导航</h2>
           <p>转到定义　F12 或 ⌘ / Ctrl + 单击</p>
-          <p>内联查看定义　Option / Alt + F12，Esc 关闭</p>
+          <p>内联查看定义　Option / Alt + F12 或 ⌘ / Ctrl + Alt + 单击，Esc 关闭</p>
+          <p>快速打开　⌘ / Ctrl + P　　工作区搜索　⌘ / Ctrl + Shift + F</p>
+          <p>最大化或还原编辑区　⌘ / Ctrl + Alt + E 或 Ctrl + F11</p>
           <p>查找引用　Shift + F12</p>
           <p>当前文件符号　⌘ / Ctrl + Shift + O</p>
           <p>前后导航　Mac 使用 Ctrl + − 和 Ctrl + Shift + −，Windows 使用 Alt + ← / →</p>

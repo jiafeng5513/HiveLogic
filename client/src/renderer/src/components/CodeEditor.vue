@@ -33,6 +33,7 @@ function canClose() {
   return !currentPath.value || canCloseDocuments(currentPath.value)
 }
 const conflict = ref('')
+watch(() => modified(props.path ?? ''), dirty => { if (!dirty) conflict.value = '' })
 const currentPath = ref<string | null>(null)
 const sourceText = ref('')
 
@@ -76,7 +77,7 @@ async function loadActiveFile(opts?: { quiet?: boolean }): Promise<void> {
     const version = model?.getVersionId()
     const text = await window.api.readTextFile(path)
     if (!editor || token !== readGeneration) return
-    conflict.value = binding?.conflicts(text) ? '磁盘文件已修改，草稿已保留。请核对内容后重新打开文件。' : ''
+    conflict.value = binding?.conflicts(text) ? '磁盘文件已修改，草稿已保留。保存时可选择使用本地或外部更改。' : ''
     if (modified(path) || model?.getVersionId() !== version) return
     if (binding) {
       binding.refresh(text)
@@ -237,7 +238,17 @@ defineExpose({
 </template>
 
 <style scoped>
+.monaco-host :deep(.python-definition-link) {
+  cursor: pointer;
+  text-decoration: underline;
+  color: var(--accent) !important;
+}
+.monaco-host :deep(.view-zones:has(.python-peek)) {
+  z-index: 6;
+  pointer-events: none;
+}
 .monaco-host :deep(.python-peek) {
+  pointer-events: auto; z-index: 5;
   background:var(--bg-panel); border-block:1px solid var(--accent); color:var(--text-strong);
   overflow:auto; box-sizing:border-box; padding:4px 8px; font-size:12px;
 }

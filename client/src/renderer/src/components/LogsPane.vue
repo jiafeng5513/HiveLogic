@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { layoutStore, type LogLevel, type LogSource } from '../stores/layout'
 import { workspaceStore } from '../stores/workspace'
 
@@ -153,7 +153,7 @@ function clearQuery(): void {
 function onScroll(): void {
   if (!autoScroll.value) return
   const el = paneRef.value
-  if (!el) return
+  if (!el?.clientHeight) return
   stickToBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 48
 }
 
@@ -165,19 +165,15 @@ async function scrollToBottom(force = false): Promise<void> {
   el.scrollTop = el.scrollHeight
 }
 
-watch(
-  () => filteredLogs.value.length,
-  () => {
-    void scrollToBottom()
-  }
-)
-
-watch(
-  () => layoutStore.state.logs.length,
-  () => {
-    void scrollToBottom()
-  }
-)
+// The capped log array can rotate without changing length. A parked pane
+// also needs to catch up when its dock becomes visible again.
+watch(() => filteredLogs.value.at(-1), () => { void scrollToBottom() })
+let resize: ResizeObserver | undefined
+onMounted(() => {
+  resize = new ResizeObserver(() => { void scrollToBottom() })
+  if (paneRef.value) resize.observe(paneRef.value)
+})
+onBeforeUnmount(() => resize?.disconnect())
 
 function onLogClick(entry: { file?: string | null; line?: number | null }): void {
   const selected = window.getSelection()?.toString()
