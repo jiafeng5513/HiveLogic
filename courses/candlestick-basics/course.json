@@ -1,8 +1,8 @@
 {
   "id": "candlestick-basics",
   "title": "日本蜡烛图技术基础",
-  "description": "读懂一根 K 线，再对比相同的长下影线出现在两段不同走势中的含义。两章均使用模拟数据。",
-  "version": "0.1.0",
+  "description": "读懂一根 K 线，再对比相同的长下影线出现在两段不同走势中的含义。先用模拟数据练习，再对照两段 BTC/USD 历史日线。",
+  "version": "0.2.0",
   "chapters": [
     {
       "id": "candle",

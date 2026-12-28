@@ -1,0 +1,202 @@
+// Fresh profile and temporary courses. Default: compiled app, no Python.
+// --workbench uses the local SDK and a test-only renderer with store access.
+const { join, resolve } = require('node:path')
+const { tmpdir } = require('node:os')
+const fs = require('node:fs')
+const assert = require('node:assert/strict')
+if (!process.versions.electron) {
+  const root = fs.mkdtempSync(join(tmpdir(), 'hive-learning-'))
+  try {
+    const workbench = process.argv.includes('--workbench')
+    if (workbench) {
+      const build = require('node:child_process').spawnSync(process.execPath,
+        ['scripts/build-learning-probe.mjs', root], { stdio: 'inherit' })
+      assert.equal(build.status, 0, 'build test renderer')
+    }
+    for (const phase of workbench ? ['workbench'] : ['read', 'resume']) {
+      const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, phase],
+        { stdio: 'inherit', timeout: 45000 })
+      assert.equal(child.status, 0, phase)
+      assert.ok(fs.existsSync(join(root, phase + '.passed')), phase + ' did not finish')
+    }
+  } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }) }
+  return
+}
+
+const { app, session, dialog, shell } = require('electron')
+const [, , root, phase] = process.argv
+const workspace = join(root, 'workspace')
+const otherWorkspace = join(root, 'other-workspace')
+const id = 'candlestick-basics'
+const book = join(root, 'courses', id)
+const copy = join(workspace, 'courses', id)
+const profile = join(root, 'profile')
+for (const path of [workspace, otherWorkspace, profile, join(root, 'client')]) fs.mkdirSync(path, { recursive: true })
+if (phase !== 'resume') {
+  for (const dir of [workspace, otherWorkspace]) {
+    fs.mkdirSync(join(dir, '.hivelogic'))
+    for (const name of ['local.json', 'workspace.json']) fs.writeFileSync(join(dir, '.hivelogic', name), '{}')
+  }
+  fs.cpSync(resolve('../courses', id), book, { recursive: true })
+  const extra = join(root, 'courses', 'second')
+  fs.mkdirSync(extra)
+  fs.writeFileSync(join(extra, 'course.json'), JSON.stringify({
+    id: 'second', title: '另一本教材', version: '1', chapters: [{ id: 'start', title: '开篇', file: 'start.md' }]
+  }))
+  fs.writeFileSync(join(extra, 'start.md'), '# 另一章')
+}
+app.setPath('userData', profile)
+app.setAppPath(join(root, 'client'))
+process.env.HIVELOGIC_WORKSPACE = workspace
+process.env.HIVELOGIC_SDK_ROOT = root
+fs.writeFileSync(join(root, 'pyproject.toml'), '')
+delete process.env.HIVELOGIC_PYTHON
+delete process.env.ELECTRON_RENDERER_URL
+if (phase === 'workbench') {
+  process.env.HIVELOGIC_SDK_ROOT = resolve('../sdk')
+  process.env.HIVELOGIC_PYTHON_PORT = String(40000 + process.pid % 20000)
+  for (const file of ['strategies/breakout.py', 'library/__init__.py', 'library/patterns.py']) {
+    fs.cpSync(resolve('../workspace', file), join(workspace, file))
+  }
+  fs.cpSync(book, copy, { recursive: true })
+}
+app.whenReady().then(() => {
+  session.defaultSession.webRequest.onBeforeRequest((details, done) =>
+    done({ cancel: /^(https?|wss?):/.test(details.url) }))
+})
+let cancelled = false
+const selections = [otherWorkspace, workspace]
+dialog.showOpenDialog = async options => ({
+  canceled: false, filePaths: [options.properties.includes('openDirectory') ? selections.shift() : join(book, 'course.json')]
+})
+dialog.showMessageBox = async options => {
+  if (phase === 'resume' && options.detail?.startsWith(copy + '\n')) return { response: 1 }
+  cancelled = true
+  return { response: 0 }
+}
+// Exercise confirmation and cleanup without putting test data in the system bin.
+shell.trashItem = async path => {
+  assert.equal(phase, 'resume')
+  assert.equal(path, copy)
+  fs.renameSync(path, join(root, 'recycled'))
+}
+app.on('browser-window-created', (_, win) => {
+  win.show = win.focus = () => {}
+  if (phase === 'workbench') {
+    const load = win.loadFile.bind(win)
+    win.loadFile = () => load(join(root, 'renderer', 'index.html'))
+    win.webContents.on('console-message', ({ level, message }) => {
+      if (level >= 3) console.error(message.slice(0, 300))
+    })
+  }
+  win.webContents.once('did-finish-load', async () => {
+    if (!win.webContents.getURL().startsWith('file:')) return
+    try {
+      if (phase === 'workbench') {
+        console.log(await win.webContents.executeJavaScript('window.checkWorkbench()'))
+        assert.ok(!fs.readFileSync(join(workspace, 'indicators', 'demo.py'), 'utf8').includes('unsaved-probe'))
+        fs.writeFileSync(join(root, phase + '.passed'), '')
+        win.destroy()
+        app.quit()
+        return
+      }
+      await win.webContents.executeJavaScript('(' + exercise.toString() + ')("' + phase + '")')
+      const record = JSON.parse(fs.readFileSync(join(workspace, '.hivelogic', 'learning', id + '.json')))
+      assert.equal(record.chapter, 'hammer')
+      assert.deepEqual(record.completed, ['candle'])
+      assert.equal(fs.existsSync(join(copy, 'course.json')), phase === 'read')
+      assert.ok(fs.existsSync(join(book, 'course.json')))
+      assert.ok(fs.existsSync(join(workspace, 'courses', 'second', 'course.json')))
+      if (phase === 'read') assert.ok(cancelled)
+      else {
+        assert.ok(fs.existsSync(join(root, 'recycled', 'course.json')))
+        assert.equal(selections.length, 0)
+        assert.ok(!fs.existsSync(join(otherWorkspace, '.hivelogic', 'learning')))
+        assert.ok(!fs.existsSync(join(otherWorkspace, 'courses', id)))
+      }
+      fs.writeFileSync(join(root, phase + '.passed'), '')
+      console.log('Full client OK', phase)
+      win.destroy()
+      app.quit()
+    } catch (e) {
+      console.error(e.message)
+      if (phase === 'workbench') await win.webContents.executeJavaScript('window.api?.pythonStop()').catch(() => {})
+      app.exit(1)
+    }
+  })
+})
+setTimeout(() => {
+  console.error('Learning test timeout', phase)
+  app.quit()
+}, 38000).unref()
+require('../out/main/index.js')
+
+async function exercise(phase) {
+  const visible = selector => [...document.querySelectorAll(selector)].filter(x => x.getClientRects().length)
+  const button = label => visible('button').find(b => !b.disabled && b.innerText.includes(label))
+  const tab = title => visible('[role=tab]').find(el => el.innerText.includes(title))
+  async function wait(label, find) {
+    for (let i = 0; i < 150; i++) {
+      const node = find()
+      if (node) return node
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    throw Error(label + ' ' + document.body.innerText.slice(0, 450))
+  }
+  const click = async label => (await wait(label, () => button(label))).click()
+  await wait('startup', () => visible('button[title="新标签页"]')[0])
+  if (phase === 'read') {
+    visible('button[title="新标签页"]')[0].click()
+    await click('教学')
+    await wait('catalogue', () => visible('.library input').length === 2)
+    await click('预览本地教材')
+    await click('退出预览')
+    await wait('list', () => button('刷新'))
+    for (const box of visible('.library input')) {
+      box.click()
+      await Promise.resolve()
+    }
+    await click('添加到工作区')
+    await wait('added', () => visible('.library input:disabled').length === 2 && button('移除副本'))
+    await click('移除副本')
+    await click('打开教材')
+    await click('标记本章完成')
+    await click('下一章')
+    await wait('charts', () => visible('article figure canvas').length >= 4)
+    await click('教材管理')
+    const other = await wait('second', () => visible('.book').find(b => b.innerText.includes('另一本教材') && b.querySelector('button')))
+    other.querySelector('button').click()
+    await wait('second content', () => visible('article h1').some(h => h.innerText.includes('另一章')))
+    tab('教学').querySelector('.close').click()
+    tab('日本蜡烛图技术基础').click()
+  } else if (tab('日本蜡烛图技术基础')) tab('日本蜡烛图技术基础').click()
+  else {
+    visible('button[title="新标签页"]')[0].click()
+    await click('教学')
+    await click('继续学习')
+  }
+  const restored = () => button('上一章') && visible('article figure canvas').length >= 4
+  await wait('restored', restored)
+  if (phase === 'resume') {
+    const switchTo = async name => {
+      visible('[aria-label="全局菜单"]')[0].click()
+      await click('打开工作区…')
+      await wait(name, () => visible('[aria-label="全局菜单"]')[0]?.title.split(/[\\/]/).at(-1) === name)
+    }
+    await switchTo('other-workspace')
+    await wait('clear', () => !tab('日本蜡烛图技术基础') && !visible('.reading').length)
+    visible('button[title="新标签页"]')[0].click()
+    await click('教学')
+    await wait('fresh', () => visible('.library input:not(:disabled)').length === 2 && !button('继续学习'))
+    await switchTo('workspace')
+    await wait('return', () => tab('日本蜡烛图技术基础'))
+    tab('日本蜡烛图技术基础').click()
+    await wait('return to second chapter', restored)
+    await click('教材管理')
+    const row = await wait('remove book', () => visible('.book').find(el =>
+      el.innerText.includes('日本蜡烛图技术基础') && el.querySelector('button')))
+    const remove = [...row.querySelectorAll('button')].find(el => el.innerText === '移除副本')
+    remove.click()
+    await wait('removed', () => !tab('日本蜡烛图技术基础') && visible('.library input:not(:disabled)').length === 1)
+  }
+}

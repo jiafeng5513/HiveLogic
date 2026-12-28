@@ -1,4 +1,4 @@
-import { addCourse, catalogue, readCourseDirectory, readLesson, removeCourse } from './courses'
+import { addCourse, catalogue, extractExample, saveProgress, readCourseDirectory, readLesson, removeCourse } from './courses'
 import type { CourseRequest } from '../shared/courses'
 import { createLanguageSession } from './language'
 import { applyFileAction, listPyFilesInDir } from './workspaceFiles'
@@ -503,7 +503,10 @@ function seedWorkspaceFromTemplate(targetDir: string): void {
     const src = join(template, name)
     const dest = join(targetDir, name)
     if (existsSync(dest)) continue
-    cpSync(src, dest, { recursive: true })
+    cpSync(src, dest, {
+      recursive: true,
+      filter: path => path !== join(template, '.hivelogic', 'learning')
+    })
   }
 
   ensureDemoFile(targetDir)
@@ -540,11 +543,29 @@ function registerIpc(): void {
     return windowFromEvent(event)?.isMaximized() ?? false
   })
 
+  // Keep chapter changes, completion toggles and resets in arrival order.
+  let progressQueue: Promise<void> = Promise.resolve()
   ipcMain.handle(IPC.courses, async (_event, root: string, request: CourseRequest) => {
     const active = () => watchedIndicatorsDir === resolve(root, 'indicators')
     if (!active()) throw new Error('工作区已切换，请重新打开教材')
     const templates = app.isPackaged ? join(process.resourcesPath, 'courses') : resolve(app.getAppPath(), '../courses')
     const local = resolve(root, 'courses')
+    if (request.action === 'save' || request.action === 'reset') {
+      const task = progressQueue.then(async () => {
+        if (!active()) throw new Error('工作区已切换')
+        if (request.action === 'save' && !request.progress) throw new Error('缺少学习记录')
+        await saveProgress(local, request.id, request.action === 'save' ? request.progress : undefined)
+      })
+      progressQueue = task.catch(() => {})
+      await task
+      return { saved: true }
+    }
+    await progressQueue
+    if (!active()) throw new Error('工作区已切换')
+    if (request.action === 'extract') {
+      await extractExample(local, request.id, request.chapter, request.file, request.name, request.source)
+      return { saved: true }
+    }
     if (request.action === 'preview') {
       const selected = await dialog.showOpenDialog({
         title: '选择教材目录中的 course.json', properties: ['openFile'],
@@ -567,7 +588,7 @@ function registerIpc(): void {
         const answer = await dialog.showMessageBox({
           type: 'warning', buttons: ['取消', '移到回收站'], cancelId: 0, defaultId: 0,
           message: '移除这份教材及其中的个人修改？',
-          detail: path + '\n只移除这个目录。其他教材、内置模板和已提取的指标不受影响。'
+          detail: path + '\n只移除这个目录。学习进度、其他教材、内置模板和已提取的指标不受影响。'
         })
         if (answer.response === 1 && active()) await shell.trashItem(path)
       })

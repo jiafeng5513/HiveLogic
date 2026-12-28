@@ -10,13 +10,37 @@ const failure = ref('')
 let chart: Chart | undefined
 let observer: ResizeObserver | undefined
 
+// Measuring price labels and adding a scrollbar can narrow the plot after
+// setData. Refit only while the reader is still using the author's range.
+let following = true
+let frame = 0
+function takeControl() {
+  following = false
+  cancelAnimationFrame(frame)
+}
+function applyRange() {
+  const view = props.spec.view
+  if (view) chart?.setVisibleRange(view.start, view.end)
+  else chart?.fitContent()
+}
+function afterLayout() {
+  if (!following) return
+  cancelAnimationFrame(frame)
+  frame = requestAnimationFrame(() => {
+    if (following && chart && host.value?.clientWidth) applyRange()
+  })
+}
+
 function reset() {
   selected.value = props.spec.bars[props.spec.bars.length - 1]
+  following = true
   chart?.setAutoScale(true)
-  chart?.fitContent()
+  applyRange()
+  afterLayout()
 }
 
 function release() {
+  takeControl()
   observer?.disconnect()
   chart?.destroy()
   chart = undefined
@@ -27,26 +51,21 @@ onMounted(() => {
   observer = new ResizeObserver(() => {
     if (!el.clientWidth || !el.clientHeight) return
     if (chart) {
-      // A scrollbar or a Dock resize changes available width. Keep the whole
-      // example visible, but respect a reader who has zoomed into a subset.
-      const range = chart.getVisibleTimeRange()
-      const bars = props.spec.bars
-      const full = range && range.from <= bars[0].time && range.to >= bars[bars.length - 1].time
       chart.resize()
-      if (full) chart.fitContent()
+      afterLayout()
       return
     }
     try {
       chart = new Chart(el, {
         theme: 'dark', timeZone: 0, pageScroll: true, pauseWhenHidden: true,
         maxBarSpacing: 64, rightMargin: 2,
-        features: { trading: false, drawings: false, priceAxisAddButton: false }
+        features: { legend: false, trading: false, drawings: false, priceAxisAddButton: false }
       })
+      chart.on('resize', afterLayout)
       chart.setData(props.spec.bars.map(bar => ({ ...bar })))
-      const marker = props.spec.marker
-      if (marker) {
+      for (const marker of props.spec.markers ?? []) {
         const bar = props.spec.bars.find(b => b.time === marker.time)!
-        chart.setSignalMarkerStyle({ showConfidence: false, showLabel: true })
+        chart.setSignalMarkerStyle({ showConfidence: false, showLabel: false })
         chart.addSignalMarker({ time: bar.time, price: bar.low, direction: 'neutral',
           confidence: 1, source: 'lesson', label: marker.label, color: '#f0b85a' })
       }
@@ -66,7 +85,7 @@ onBeforeUnmount(release)
 
 <template>
   <figure>
-    <figcaption><strong>{{ spec.title }}</strong><span>模拟 · {{ spec.timeframe }}</span>
+    <figcaption><strong>{{ spec.title }}</strong><span>{{ spec.history ? '历史 · ' + spec.history.symbol : '模拟' }} · {{ spec.timeframe }}</span>
       <button type="button" @click="reset">恢复视图</button>
     </figcaption>
     <p v-if="failure" role="alert">{{ failure }}</p>
@@ -76,7 +95,19 @@ onBeforeUnmount(release)
         <span>开 {{ selected.open }}</span><span>高 {{ selected.high }}</span>
         <span>低 {{ selected.low }}</span><span>收 {{ selected.close }}</span>
       </div>
-      <div ref="host" class="plot" :aria-label="spec.title" />
+      <div ref="host" class="plot" :aria-label="spec.title"
+        @pointerdown.capture="takeControl" @wheel.ctrl.capture.passive="takeControl" @keydown.capture="takeControl" />
+      <ul v-if="spec.markers?.length" class="markers" aria-label="图中标记">
+        <li v-for="(point, i) in spec.markers" :key="i">
+          {{ point.label }} · {{ new Date(point.time).toISOString().slice(0, 16).replace('T', ' ') }} UTC
+        </li>
+      </ul>
+      <footer v-if="spec.history">
+        {{ spec.history.market }} · {{ spec.history.provider }} · {{ spec.history.license }}<br>
+        {{ new Date(spec.bars[0].time).toISOString().slice(0, 10) }} 至
+        {{ new Date(spec.bars[spec.bars.length - 1].time).toISOString().slice(0, 10) }} UTC
+        <details><summary>数据出处</summary>{{ spec.history.url }}</details>
+      </footer>
       <footer>移动鼠标读数 · 拖动平移 · Ctrl + 滚轮缩放 · 滚轮翻页</footer>
     </template>
   </figure>
@@ -90,6 +121,8 @@ figcaption span { color: #e3b96d }
 button { margin-left: auto; background: none; color: var(--accent); border: 0; cursor: pointer }
 .ohlc { font-variant-numeric: tabular-nums; padding-top: 0 }
 .plot { position: relative; height: clamp(210px, 32vh, 330px); background: #15171b }
+.markers { margin: 0; padding: 8px 14px 0; font-size: 12px; list-style: none }
+.markers li::before { content: '●'; color: #f0b85a; margin-right: 6px }
 footer, time { font-size: 12px; color: var(--text-muted) }
 footer { padding: 7px 14px }
 </style>

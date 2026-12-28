@@ -198,7 +198,7 @@ function isUnderDir(filePath: string, dirName: string): boolean {
 }
 
 let listGeneration = 0
-async function refreshWorkspaceLists(): Promise<void> {
+async function refreshWorkspaceLists(initial = false): Promise<void> {
   if (!state.current) {
     state.indicators = []
     state.strategies = []
@@ -232,7 +232,7 @@ async function refreshWorkspaceLists(): Promise<void> {
   let enabled = state.enabledIndicatorPaths.filter((p) => known.has(normPath(p)))
   // 只有从未写入过 enabledIndicators 时才默认启用一个。用户显式关掉全部（[]）必须保留。
   if (
-    !enabledIndicatorsSpecified &&
+    initial && !enabledIndicatorsSpecified &&
     !enabled.length &&
     state.activeIndicatorPath &&
     known.has(normPath(state.activeIndicatorPath))
@@ -351,7 +351,7 @@ async function openWorkspace(ws: WorkspaceResult): Promise<void> {
   configureWorkspaceUiPersist(ws.path, buildLocalPayload)
   applyLocalConfig(ws.path, disk)
 
-  await refreshWorkspaceLists()
+  await refreshWorkspaceLists(true)
   if (token !== openGeneration) return
   // Chart indicator can be active without forcing an IdeDock editor tab.
   if (!state.activeEditorPath && state.activeIndicatorPath) {

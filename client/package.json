@@ -17,6 +17,9 @@
     "test:wizard": "node --test scripts/test-strategy-wizard.mjs",
     "test:dock": "node --test scripts/test-dock.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.node.json --composite false && vue-tsc --noEmit -p tsconfig.web.json --composite false",
+    "check:course": "node scripts/check-course.mjs",
+    "verify:workbench": "node scripts/verify-learning.cjs --workbench",
+    "verify:learning": "node scripts/verify-learning.cjs",
     "verify:courses": "node scripts/verify-courses.cjs",
     "verify:language": "node scripts/verify-language.mjs",
     "verify:scale": "node scripts/verify-language.mjs --scale"

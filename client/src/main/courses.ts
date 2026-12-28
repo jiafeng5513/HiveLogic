@@ -1,6 +1,7 @@
 import { realpath, lstat, readdir, readFile, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { dirname, join, relative, resolve, sep, isAbsolute } from 'node:path'
-import type { Catalogue, Course, Lesson, LessonBlock, LessonChart, LessonBar } from '../shared/courses'
+import type { Catalogue, Course, Progress, Lesson, LessonBlock, LessonChart, LessonBar } from '../shared/courses'
 
 const validId = /^[a-z0-9][a-z0-9_-]{0,63}$/
 function idOf(value: unknown): string {
@@ -26,7 +27,7 @@ async function courseRoot(base: string, id: string) {
 }
 
 // Each reference is resolved against its declaring file, never the process cwd.
-async function resource(root: string, parent: string, ref: string, suffix: string) {
+async function resourcePath(root: string, parent: string, ref: string, suffix: string) {
   if (!ref.endsWith(suffix) || /[\\:\x00-\x1f]/.test(ref) || isAbsolute(ref))
     throw new Error('不支持的资源路径 ' + ref)
   const file = resolve(dirname(parent), ref)
@@ -37,6 +38,11 @@ async function resource(root: string, parent: string, ref: string, suffix: strin
   const info = await lstat(file)
   if (!info.isFile() || info.isSymbolicLink() || info.size > 2_000_000)
     throw new Error('资源必须是 2 MB 以内的普通文件 ' + ref)
+  return file
+}
+
+async function resource(root: string, parent: string, ref: string, suffix: string) {
+  const file = await resourcePath(root, parent, ref, suffix)
   return { file, content: await readFile(file, 'utf8') }
 }
 
@@ -64,7 +70,11 @@ export async function catalogue(templates: string, local: string): Promise<Catal
       await directory(base)
       for (const item of await readdir(base, { withFileTypes: true })) {
         if (item.name.startsWith('.') || item.isFile()) continue
-        try { list.push(await manifest(await courseRoot(base, item.name), item.name)) }
+        try {
+          const book = await manifest(await courseRoot(base, item.name), item.name)
+          list.push(book)
+          if (base === local) book.progress = await loadProgress(local, book)
+        }
         catch (e) { result.errors.push(item.name + '/course.json · ' + String(e)) }
       }
     } catch (e) {
@@ -91,20 +101,96 @@ function barsOf(data: unknown): LessonBar[] {
 async function loadChart(root: string, chapter: string, ref: string): Promise<LessonChart> {
   const { file, content } = await resource(root, chapter, ref, '.json')
   const spec = JSON.parse(content)
-  if (spec.source !== 'simulated') throw new Error('当前仅支持明确标注的模拟行情')
+  if (!['simulated', 'historical'].includes(spec.source)) throw new Error('必须注明模拟或历史行情')
   const data = await resource(root, file, text(spec.data), '.json')
   const bars = barsOf(JSON.parse(data.content))
   const chart: LessonChart = { title: text(spec.title), timeframe: text(spec.timeframe), bars }
-  if (spec.marker) {
-    if (!bars.some(b => b.time === spec.marker.time)) throw new Error('标记时间没有对应 K 线')
-    chart.marker = { time: spec.marker.time, label: text(spec.marker.label) }
+  if (spec.source === 'historical') {
+    if (spec.timezone !== 'UTC') throw new Error('历史数据须明确使用 UTC 时间')
+    chart.history = { provider: text(spec.provider), symbol: text(spec.symbol), market: text(spec.market),
+      license: text(spec.license), url: text(spec.url) }
   }
+  const times = new Set(bars.map(b => b.time))
+  if (spec.view) {
+    const { start, end } = spec.view
+    if (!times.has(start) || !times.has(end) || start >= end) throw new Error('初始视区须落在数据范围内')
+    chart.view = { start, end }
+  }
+  const markers = spec.markers ?? (spec.marker ? [spec.marker] : [])
+  if (!Array.isArray(markers) || markers.length > 100) throw new Error('标记应为最多 100 项的数组')
+  chart.markers = markers.map(m => {
+    if (!times.has(m.time)) throw new Error('标记时间没有对应 K 线')
+    return { time: m.time, label: text(m.label) }
+  })
   return chart
+}
+
+function cleanProgress(book: Course, raw: Progress): Progress {
+  const ids = new Set(book.chapters.map(ch => ch.id))
+  const current = ids.has(raw.chapter)
+  return {
+    chapter: current ? raw.chapter : book.chapters[0].id,
+    completed: [...new Set(raw.completed.filter(id => ids.has(id)))],
+    section: current && typeof raw.section === 'string' ? raw.section.slice(0, 256) : '',
+    version: book.version
+  }
+}
+
+async function progressDir(local: string, create: boolean) {
+  const config = join(dirname(local), '.hivelogic')
+  const dir = join(config, 'learning')
+  for (const path of [config, dir]) {
+    if (create) await mkdir(path, { recursive: true })
+    await directory(path)
+  }
+  return dir
+}
+
+async function loadProgress(local: string, book: Course): Promise<Progress | undefined> {
+  try {
+    const dir = await progressDir(local, false)
+    const data = await resource(dir, join(dir, 'index'), book.id + '.json', '.json')
+    return cleanProgress(book, JSON.parse(data.content))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('忽略不可用的学习记录', error)
+    return undefined
+  }
+}
+
+export async function saveProgress(local: string, id: string, progress?: Progress) {
+  const book = await manifest(await courseRoot(local, id), id)
+  const dir = await progressDir(local, true)
+  const target = join(dir, id + '.json')
+  if (!progress) return rm(target, { force: true })
+  const temp = join(dir, randomUUID() + '.tmp')
+  try {
+    await writeFile(temp, JSON.stringify(cleanProgress(book, progress)), { flag: 'wx' })
+    await rename(temp, target)
+  } finally { await rm(temp, { force: true }) }
+}
+
+export async function extractExample(local: string, id: string, chapter: string, file: string, name: string, source: string) {
+  if (!/^[A-Za-z][A-Za-z0-9_]{0,62}\.py$/.test(name) || /^(con|prn|aux|nul|com\d|lpt\d)\./i.test(name))
+    throw new Error('文件名须以英文字母开头，只用字母、数字、下划线及 .py 后缀')
+  const lesson = await readLesson(local, id, chapter)
+  const example = lesson.blocks.find(b => b.kind === 'example' && b.file === file)
+  if (example?.kind !== 'example' || example.source !== source) throw new Error('示例已变化，请重载后重新核对源码')
+  const dir = await directory(join(dirname(local), 'indicators'))
+  try {
+    await writeFile(join(dir, name), example.source, { flag: 'wx' })
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new Error('文件已存在，请换一个名字')
+    throw e
+  }
 }
 
 export async function readLesson(base: string, id: string, chapterId?: string): Promise<Lesson> {
   const root = await courseRoot(base, id)
-  return readCourseDirectory(root, chapterId, id)
+  const course = await manifest(root, id)
+  const progress = await loadProgress(base, course)
+  const lesson = await readCourseDirectory(root, chapterId ?? progress?.chapter, id)
+  lesson.course.progress = progress
+  return lesson
 }
 
 export async function readCourseDirectory(root: string, chapterId?: string, expected?: string): Promise<Lesson> {
@@ -122,21 +208,52 @@ export async function readCourseDirectory(root: string, chapterId?: string, expe
       const source = lines.slice(start, end).join('\n')
       if (source.trim()) blocks.push({ kind: 'markdown', text: source })
     }
-    let count = 0
+    let count = 0, images = 0, examples = 0
     for (let i = 0; i < lines.length; i++) {
+      const asset = !code && lines[i].match(/^(!?)\[([^\]]+)\]\(([^)]+)\)\s*$/)
+      if (asset) {
+        markdown(i)
+        const [, image, title, ref] = asset
+        try {
+          if (image) {
+            const ext = ref.match(/\.(png|jpe?g|webp)$/i)?.[1]
+            if (!ext || ++images > 16) throw new Error('仅支持 PNG、JPEG、WebP，每章最多 16 张')
+            const path = await resourcePath(root, file, ref, '.' + ext)
+            const mime = ext.toLowerCase().replace(/^jpg$/, 'jpeg')
+            blocks.push({ kind: 'image', alt: title, src: 'data:image/' + mime + ';base64,' + (await readFile(path)).toString('base64') })
+          } else if (ref.startsWith('#')) {
+            blocks.push({ kind: 'anchor', title, anchor: ref.slice(1) })
+          } else {
+            if (++examples > 8) throw new Error('每章最多 8 个示例')
+            const source = (await resource(root, file, ref, '.py')).content
+            blocks.push({ kind: 'example', title, file: ref, source })
+          }
+        } catch (e) { blocks.push({ kind: 'error', message: chapter.file + ' · ' + ref + ' · ' + String(e) }) }
+        start = i + 1
+        continue
+      }
       const fence = lines[i].match(/^\x60{3}([\w-]*)\s*$/)
       if (!fence) continue
       if (code) { if (!fence[1]) code = false; continue }
       if (!fence[1].startsWith('hivelogic-')) { code = true; continue }
       markdown(i)
+      if (fence[1] === 'hivelogic-answer') {
+        const end = lines.indexOf('\x60\x60\x60', i + 1)
+        if (end > i + 2) {
+          blocks.push({ kind: 'answer', title: lines[i + 1], text: lines.slice(i + 2, end).join('\n') })
+          i = end
+        } else blocks.push({ kind: 'error', message: chapter.file + ' · 解析块格式错误' })
+        start = i + 1
+        continue
+      }
       const ref = lines[i + 1]?.trim()
       start = i + 1
       try {
         if (lines[i + 2]?.trim() !== '\x60\x60\x60') throw new Error('图表块应为三行')
         start = i + 3
         i += 2
-        if (fence[1] !== 'hivelogic-chart' || ++count > 16) throw new Error('未知图表块或超过单章 16 图限制')
-        blocks.push({ kind: 'chart', chart: await loadChart(root, file, ref) })
+        if (!['hivelogic-chart', 'hivelogic-reveal'].includes(fence[1]) || ++count > 16) throw new Error('未知图表块或超过单章 16 图限制')
+        blocks.push({ kind: 'chart', chart: await loadChart(root, file, ref), reveal: fence[1] === 'hivelogic-reveal' })
       } catch (e) { blocks.push({ kind: 'error', message: chapter.file + ' · ' + ref + ' · ' + String(e) }) }
     }
     markdown(lines.length)
@@ -173,7 +290,7 @@ export async function addCourse(templates: string, local: string, id: string) {
     await copy(source, draft, 0)
     const book = await manifest(draft, id)
     for (const chapter of book.chapters) {
-      const error = (await readLesson(temp, id, chapter.id)).blocks.find(b => b.kind === 'error')
+      const error = (await readCourseDirectory(draft, chapter.id, id)).blocks.find(b => b.kind === 'error')
       if (error) throw new Error(error.message)
     }
     const exists = await lstat(target).catch(e => {

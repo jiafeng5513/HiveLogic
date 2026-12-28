@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { tabsStore } from '../stores/tabs'
 import { renderMarkdown } from '../utils/markdown'
-import type { Catalogue, CourseRequest, Lesson } from '../../../shared/courses'
+import type { Catalogue, CourseRequest, Lesson, LessonBlock } from '../../../shared/courses'
 import LessonChart from './LessonChart.vue'
 
 const props = defineProps<{ root: string; courseId?: string; active: boolean }>()
@@ -13,6 +13,56 @@ const busy = ref(false)
 const page = ref<HTMLElement>()
 const folded = ref(false)
 const sections = ref<string[]>([])
+const completed = ref<string[]>([])
+const section = ref('')
+const note = ref('')
+const example = shallowRef<Extract<LessonBlock, { kind: 'example' }>>()
+const fileName = ref('')
+const resetId = ref('')
+const done = computed(() => !!lesson.value && completed.value.includes(lesson.value.chapter.id))
+let jumpedTo: number | undefined
+function save() {
+  if (!props.courseId || !lesson.value || closed) return
+  const { course, chapter } = lesson.value
+  void window.api.courses(props.root, { action: 'save', id: props.courseId, progress: {
+    chapter: chapter.id, version: course.version, completed: [...completed.value], section: section.value
+  } }).catch(e => { error.value = '进度保存失败 · ' + String(e) })
+}
+function mark() {
+  if (!lesson.value) return
+  const current = lesson.value.chapter.id
+  completed.value = done.value ? completed.value.filter(id => id !== current) : [...completed.value, current]
+  save()
+}
+function track() {
+  const el = page.value
+  if (!el || !props.active || !el.clientHeight || busy.value || !props.courseId) return
+  if (jumpedTo === el.scrollTop) return
+  jumpedTo = undefined
+  const top = el.getBoundingClientRect().top + 24
+  const n = sectionHeadings().filter(h => h.getBoundingClientRect().top <= top).length
+  const next = el.scrollTop <= 2 ? '' : sections.value[n - 1] ?? ''
+  if (next !== section.value) { section.value = next; save() }
+}
+async function resetProgress(id: string) {
+  const tab = tabsStore.state.tabs.find(t => t.kind === 'learning' && t.courseId === id)
+  if (tab) tabsStore.closeTab(tab.id)
+  resetId.value = ''
+  await request({ action: 'reset', id })
+  if (!error.value && !closed) await request({ action: 'list' })
+}
+function showExample(block: Extract<LessonBlock, { kind: 'example' }>) {
+  example.value = block
+  fileName.value = block.file.split('/').pop()!
+  note.value = ''
+}
+async function extract() {
+  if (!example.value || !lesson.value || !props.courseId) return
+  const name = fileName.value
+  await request({ action: 'extract', id: props.courseId, chapter: lesson.value.chapter.id,
+    file: example.value.file, name, source: example.value.source })
+  if (!error.value) { example.value = undefined; note.value = '已复制到 indicators/' + name + '，未启用指标。' }
+}
 function sectionHeadings() {
   return Array.from(page.value?.querySelectorAll<HTMLElement>('article h2, article h3') ?? [])
 }
@@ -21,6 +71,11 @@ function jump(i: number) {
   const container = page.value
   if (container && target) {
     container.scrollTop += target.getBoundingClientRect().top - container.getBoundingClientRect().top - 12
+    jumpedTo = container.scrollTop
+    if (section.value !== sections.value[i]) {
+      section.value = sections.value[i]
+      save()
+    }
   }
 }
 const selected = ref<string[]>([])
@@ -39,13 +94,23 @@ async function request(op: CourseRequest) {
     const result = await window.api.courses(props.root, op)
     if (token !== generation) return
     if ('blocks' in result) {
+      jumpedTo = undefined
+      example.value = undefined
+      note.value = ''
+      const progress = result.course.progress
+      completed.value = progress?.completed ?? []
+      section.value = progress?.chapter === result.chapter.id ? progress.section : ''
       lesson.value = result
       revision.value++
       await nextTick()
       if (token !== generation) return
       sections.value = sectionHeadings().map(h => h.innerText)
       if (page.value) page.value.scrollTop = 0
-    } else {
+      const offset = sections.value.indexOf(section.value)
+      if (offset >= 0) jump(offset)
+      else section.value = ''
+      if (op.action === 'read') save()
+    } else if ('installed' in result) {
       books.value = result
       selected.value = selected.value.filter(id => result.available.some(b => b.id === id) &&
         !result.installed.some(b => b.id === id))
@@ -101,8 +166,15 @@ async function add() {
       <h2>当前工作区</h2>
       <p v-if="!books.installed.length" class="muted">{{ busy ? '正在读取教材…' : '还没有教材。选择下方的内置教材，添加后即可阅读。' }}</p>
       <div v-for="book in books.installed" :key="book.id" class="book">
-        <div><strong>{{ book.title }}</strong><p>{{ book.chapters.length }} 章 · v{{ book.version }}</p></div>
-        <button class="primary" @click="tabsStore.openLearning(undefined, book)">打开教材</button>
+        <div><strong>{{ book.title }}</strong><p>已完成 {{ book.progress?.completed.length ?? 0 }} / {{ book.chapters.length }} 章 · v{{ book.version }}</p>
+          <p v-if="book.progress">上次阅读 · {{ book.chapters.find(ch => ch.id === book.progress?.chapter)?.title }}</p></div>
+        <button class="primary" @click="tabsStore.openLearning(undefined, book)">{{ book.progress ? '继续学习' : '打开教材' }}</button>
+        <button v-if="book.progress" :disabled="busy" @click="resetId = book.id">重置进度</button>
+        <div v-if="resetId === book.id" class="confirm">
+          清除本书的学习记录并关闭阅读页？教材文件会保留。
+          <button @click="resetId = ''">取消</button>
+          <button :disabled="busy" @click="resetProgress(book.id)">确认重置</button>
+        </div>
         <button :disabled="busy" @click="request({ action: 'remove', id: book.id })">移除副本</button>
       </div>
       <h2>内置教材</h2>
@@ -119,6 +191,7 @@ async function add() {
       <header class="tools">
         <button :aria-expanded="!folded" @click="folded = !folded">目录</button>
         <strong>{{ courseId ? '' : '只读预览 · ' }}{{ lesson?.chapter?.title }}</strong>
+        <button v-if="courseId && lesson" :disabled="busy" @click="mark">{{ done ? '取消完成' : '标记本章完成' }}</button>
         <button :disabled="busy" @click="read(lesson?.chapter.id)">重载本章</button>
         <button v-if="courseId" @click="tabsStore.openLearning()">教材管理</button>
         <button v-else @click="leavePreview">退出预览</button>
@@ -129,18 +202,42 @@ async function add() {
           <b>{{ lesson.course.title }}</b>
           <template v-for="(ch, i) in lesson.course.chapters" :key="ch.id">
             <button :aria-current="ch.id === lesson.chapter.id ? 'page' : undefined"
-              @click="read(ch.id)">{{ i + 1 }} · {{ ch.title }}</button>
+              @click="read(ch.id)">{{ completed.includes(ch.id) ? '✓' : i + 1 }} · {{ ch.title }}</button>
             <template v-if="ch.id === lesson.chapter.id">
               <button v-for="(title, n) in sections" :key="n" class="section-link"
                 @click="jump(n)">{{ title }}</button>
             </template>
           </template>
         </nav>
-        <div ref="page" class="reading">
+        <div ref="page" class="reading" @scroll.passive="track">
           <article :key="revision">
             <template v-for="(block, i) in lesson.blocks" :key="i">
-              <LessonChart v-if="block.kind === 'chart'" :spec="block.chart" />
+              <details v-if="block.kind === 'chart' && block.reveal" class="answer">
+                <summary>展开后续图表 · {{ block.chart.title }}</summary>
+                <LessonChart :spec="block.chart" />
+              </details>
+              <LessonChart v-else-if="block.kind === 'chart'" :spec="block.chart" />
               <p v-else-if="block.kind === 'error'" role="alert">{{ block.message }}</p>
+              <details v-else-if="block.kind === 'answer'" class="answer">
+                <summary>{{ block.title }}</summary>
+                <div v-html="renderMarkdown(block.text, { links: false })" />
+              </details>
+              <figure v-else-if="block.kind === 'image'">
+                <img :src="block.src" :alt="block.alt" /><figcaption>{{ block.alt }}</figcaption>
+              </figure>
+              <button v-else-if="block.kind === 'anchor'" @click="jump(sections.indexOf(block.anchor))">{{ block.title }}</button>
+              <details v-else-if="block.kind === 'example'" class="answer">
+                <summary>{{ block.title }}</summary>
+                <pre><code>{{ block.source }}</code></pre>
+                <button v-if="courseId" @click="showExample(block)">提取到个人指标…</button>
+                <form v-if="example === block" @submit.prevent="extract">
+                  <p>仅复制此文件，不安装依赖。请先核对代码及来源。</p>
+                  <label>indicators/<input v-model="fileName" required /></label>
+                  <button type="button" @click="example = undefined">取消</button>
+                  <button :disabled="busy" class="primary">确认复制</button>
+                </form>
+                <p v-if="note" role="status">{{ note }}</p>
+              </details>
               <div v-else v-html="renderMarkdown(block.text, { links: false })" />
             </template>
             <footer>
@@ -178,6 +275,13 @@ nav button.section-link { margin-top:2px; padding-left:20px; color:var(--text-mu
 nav button[aria-current] { color:var(--accent); background:var(--bg-elevated) }
 .reading { flex:1; min-width:0 }
 article { font-size:15px; line-height:1.8; overflow-wrap:anywhere; user-select:text }
+article img { max-width:100% }
+article :deep(.table-wrap) { overflow:auto }
+article :deep(table) { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums }
+article :deep(th), article :deep(td) { padding:6px 10px; border:1px solid var(--border-soft); text-align:left }
+.answer, .confirm { margin:14px 0; padding:12px 16px; background:var(--bg-panel); border:1px solid var(--border-soft); border-radius:8px }
+.answer summary { color:var(--accent); cursor:pointer }
+.answer input { color:inherit; background:var(--bg-elevated); border:1px solid var(--border-soft); padding:6px; max-width:100% }
 article :deep(h1) { font-size:24px; margin:0 0 16px }
 article :deep(h2) { font-size:19px; margin:28px 0 8px }
 article :deep(pre) { overflow:auto; background:var(--bg-panel); padding:12px }

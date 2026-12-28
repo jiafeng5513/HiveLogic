@@ -1,5 +1,7 @@
 import { createApp, h, ref, nextTick } from 'vue'
 import { Chart } from '@tradecanvas/chart'
+import '../src/renderer/src/styles/app.css'
+import LearningPage from '../src/renderer/src/components/LearningPage.vue'
 import LessonChart from '../src/renderer/src/components/LessonChart.vue'
 import bars from '../../courses/candlestick-basics/data/down.json'
 import other from '../../courses/candlestick-basics/data/up.json'
@@ -48,6 +50,119 @@ window.probe = async () => {
   const end = performance.now()
   app.unmount()
   await measure(end)
+  try { metrics.reader = await verifyReader(charts) }
+  catch (e) { throw new Error(e.stack + ' ' + [...document.querySelectorAll('button')].map(b => b.innerText).join('|')) }
   metrics.canvas = document.querySelectorAll('canvas').length
   return metrics
+}
+
+async function verifyReader(charts) {
+  const root = document.querySelector('#root')
+  root.style.cssText = 'width:390px;height:640px'
+  const mount = courseId => {
+    const app = createApp(LearningPage, { root: 'test', courseId, active: true })
+    app.mount(root)
+    return app
+  }
+  const button = text => [...root.querySelectorAll('button')].find(b => b.innerText.includes(text))
+  async function until(name, check) {
+    for (let i = 0; i < 150; i++) {
+      await new Promise(resolve => setTimeout(resolve, 20))
+      if (check()) return
+    }
+    throw Error(name + ' · charts=' + charts.size + ' · ' + root.innerText.slice(0, 150))
+  }
+  let app = mount()
+  await until('list', () => root.querySelector('input'))
+  button('预览本地教材').click()
+  await until('preview', () => button('退出预览') && !button('标记本章完成'))
+  button('退出预览').click()
+  await until('catalogue', () => root.querySelector('input') && !root.querySelector('input').disabled)
+  root.querySelector('input').click()
+  await nextTick()
+  button('添加到工作区').click()
+  await until('add', () => button('打开教材'))
+  app.unmount()
+  const id = 'candlestick-basics'
+  app = mount(id)
+  await until('first chapter', () => button('下一章') && root.querySelector('table'))
+  button('标记本章完成').click()
+  button('下一章').click()
+  await until('questions only', () => charts.size === 4 && button('上一章'))
+  const reader = root.querySelector('.reading')
+  const history = [...charts].find(c => c.getData().at(-1).time === Date.UTC(2018, 1, 2))
+  const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  await frames()
+  const initial = JSON.stringify(history.getVisibleTimeRange())
+  if (history.getVisibleTimeRange().from !== Date.UTC(2018, 0, 23)) throw Error('initial range clipped ' + initial)
+  const plot = reader.querySelector('.plot')
+  plot.scrollIntoView({ block: 'center' })
+  const rect = plot.getBoundingClientRect()
+  const x = Math.round(rect.left + rect.width * 0.4), y = Math.round(rect.top + rect.height / 2)
+  const mouse = (type, extra = {}) => window.api.mouse({ type, x, y, ...extra })
+  const first = [...charts][0]
+  const view = () => JSON.stringify(first.getVisibleTimeRange())
+  const original = view(), position = reader.scrollTop
+  const time = reader.querySelector('time')
+  const initialTime = time.textContent
+  await mouse('mouseMoved')
+  await until('crosshair', () => time.textContent !== initialTime)
+  await mouse('mouseWheel', { deltaX: 0, deltaY: 60 })
+  await until('scroll page', () => reader.scrollTop > position)
+  if (view() !== original) throw Error('plain wheel zoomed chart')
+  const scrolled = reader.scrollTop
+  for (let i = 0; i < 5; i++) await mouse('mouseWheel', { modifiers: 2, deltaX: 0, deltaY: -120 })
+  await until('ctrl wheel zoom', () => view() !== original)
+  if (reader.scrollTop !== scrolled) throw Error('zoom moved page')
+  const zoomed = view()
+  await mouse('mousePressed', { button: 'left', buttons: 1, clickCount: 1 })
+  for (const dx of [10, 40, 80, 120]) await mouse('mouseMoved', { x: x + dx, button: 'left', buttons: 1 })
+  await mouse('mouseReleased', { x: x + 120, button: 'left', clickCount: 1 })
+  await until('drag', () => view() !== zoomed)
+  root.style.width = '414px'
+  await until('resize', () => plot.clientWidth > rect.width)
+  await frames()
+  if (view() === original) throw Error('resize discarded zoom')
+  root.style.width = '390px'
+  await frames()
+  reader.querySelector('figure button').click()
+  await until('restore', () => view() === original)
+  if (reader.scrollWidth > reader.clientWidth) throw Error('horizontal overflow')
+  history.setVisibleRange(history.getData()[4].time, history.getData()[7].time)
+  if (initial === JSON.stringify(history.getVisibleTimeRange())) throw Error('view unchanged')
+  root.querySelectorAll('article > figure button')[2].click()
+  if (initial !== JSON.stringify(history.getVisibleTimeRange())) throw Error('view reset failed ' + initial + ' => ' + JSON.stringify(history.getVisibleTimeRange()))
+  const reveals = [...root.querySelectorAll('details')].filter(el => el.querySelector('figure'))
+  reveals.at(-1).open = true
+  await until('outcome', () => charts.size === 5)
+  const reference = [...charts].at(-1)
+  const points = reference.getSignalMarkers()
+  if (points.length !== 2 || points.some(point =>
+    !reference.getData().some(bar => bar.time === point.time && bar.low === point.price))) throw Error('marker location')
+  reveals.at(-1).querySelector('.plot').scrollIntoView({ block: 'center' })
+  await frames()
+  const labels = reveals.at(-1).querySelectorAll('.markers li')
+  if (labels.length !== points.length || points.some((p, i) =>
+    !labels[i].textContent.includes(p.label))) throw Error('marker labels')
+  await window.api.snapshot()
+  root.querySelector('details pre').closest('details').open = true
+  await until('source', () => button('提取到个人指标'))
+  button('提取到个人指标').click()
+  await nextTick()
+  root.querySelector('form button[type=button]').click()
+  button('回到历史练习').click()
+  await nextTick()
+  if (root.querySelector('form') || !reader.scrollTop) throw Error('cancel or anchor failed')
+  app.unmount()
+  app = mount(id)
+  await until('resume', () => button('上一章') && root.querySelector('.reading')?.scrollTop > 0)
+  app.unmount()
+  app = mount()
+  await until('saved', () => button('继续学习') && root.innerText.includes('1 / 2'))
+  button('重置进度').click()
+  await nextTick()
+  button('确认重置').click()
+  await until('reset', () => button('打开教材') && charts.size === 0)
+  app.unmount()
+  return true
 }

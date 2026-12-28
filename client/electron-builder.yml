@@ -19,11 +19,14 @@ extraResources:
     to: courses
     filter:
       - "**/*"
+      - '!**/__pycache__/**'
+      - '!**/*.pyc'
   - from: ../workspace
     to: workspace-template
     filter:
       - '**/*'
       - '!courses/**'
+      - '!.hivelogic/learning/**'
       - '!**/.venv/**'
       - '!**/__pycache__/**'
       - '!**/.cache/**'

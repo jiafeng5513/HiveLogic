@@ -47,6 +47,7 @@ data/
 *.db-shm
 
 /workspace/courses/
+/workspace/.hivelogic/learning/
 !/courses/*/data/
 !/courses/*/data/*.json
 

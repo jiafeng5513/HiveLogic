@@ -78,6 +78,16 @@ export function renderMarkdown(src: string, options: { links?: boolean } = {}): 
       continue
     }
 
+    if (options.links === false && /^\|.*\|$/.test(line) && /^\|(?:\s*:?-{3,}:?\s*\|)+$/.test(lines[i + 1] ?? '')) {
+      closeList()
+      const row = (value: string, tag: string) => '<tr>' + value.slice(1, -1).split('|')
+        .map(cell => '<' + tag + '>' + format(cell.trim()) + '</' + tag + '>').join('') + '</tr>'
+      out.push('<div class="table-wrap"><table><thead>', row(line, 'th'), '</thead><tbody>')
+      i += 2
+      while (i < lines.length && /^\|.*\|$/.test(lines[i])) out.push(row(lines[i++], 'td'))
+      out.push('</tbody></table></div>')
+      continue
+    }
     const heading = line.match(/^(#{1,6})\s+(.+)$/)
     if (heading) {
       closeList()
