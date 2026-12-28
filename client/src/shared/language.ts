@@ -18,7 +18,7 @@ export type NavigationResult = { targets: CodeTarget[] }
 export type LanguageOperation =
   | { kind: 'configure'; level: CheckLevel }
   | { kind: 'sync'; path: string; text: string | null; revision?: number }
-  | { kind: 'disk'; path: string }
+  | { kind: 'disk'; path: string; created?: boolean }
   | { kind: 'retry' }
   | { kind: 'completion' | 'signatureHelp' | 'hover' | 'definition' | 'references' | 'documentSymbol'; path: string; position: Position }
   | { kind: 'resolve'; path: string; item: CompletionItem }

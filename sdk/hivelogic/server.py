@@ -17,12 +17,13 @@ from hivelogic import __version__
 from hivelogic.runtime import (
     get_calculate_count,
     invalidate_scripts,
+    diagnostics_from_exc,
     reset_calculate_count,
     run_calculate,
     run_read_meta,
 )
 
-from .workspace import bind_library, workspace_lock
+from .workspace import bind_library, indicator_root, version, workspace_lock
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = int(os.environ.get("HIVELOGIC_PYTHON_PORT", "18765"))
@@ -73,26 +74,33 @@ def stats_reset() -> dict[str, int]:
     return {"calculateCount": get_calculate_count()}
 
 
-def _prepare_workspace(script: str) -> None:
-    path = Path(script).resolve()
-    folder = next((p for p in path.parents if p.name == "indicators" and (p.parent / "library").is_dir()), None)
-    if folder and bind_library(folder.parent):
-        invalidate_scripts()
-
-
 @app.post("/v1/meta")
 def meta(body: MetaRequest) -> dict[str, Any]:
     with workspace_lock:
-        return run_read_meta(
+        result = run_read_meta(
             script_path=body.scriptPath,
             inputs=body.inputs,
         )
+        if not result["diagnostics"]:
+            try:
+                result["revision"] = version(indicator_root(body.scriptPath), (Path(body.scriptPath).resolve(),))
+            except Exception as exc:
+                result["diagnostics"] = diagnostics_from_exc(exc, body.scriptPath).to_dict()
+        return result
 
 
 @app.post("/v1/calculate")
 def calculate(body: CalculateRequest) -> dict[str, Any]:
     with workspace_lock:
-        _prepare_workspace(body.scriptPath)
+        try:
+            if bind_library(indicator_root(body.scriptPath)):
+                invalidate_scripts()
+        except Exception as exc:
+            # A failed initializer may already have unbound the old package.
+            invalidate_scripts()
+            return {"requestId": body.requestId, "series": {}, "meta": {},
+                    "diagnostics": diagnostics_from_exc(exc, body.scriptPath).to_dict(),
+                    "calculateCount": get_calculate_count()}
         result = run_calculate(
             request_id=body.requestId,
             script_path=body.scriptPath,

@@ -42,9 +42,9 @@ def request_data():
 
 def invoke(data, root=ROOT):
     p = subprocess.run(
-        [sys.executable, "-I", "-B", "-m", "hivelogic.study", str(root)],
+        [sys.executable, "-I", "-X", "utf8", "-B", "-m", "hivelogic.study", str(root)],
         input=json.dumps(data),
-        text=True,
+        encoding="utf-8",
         capture_output=True,
         check=False,
         timeout=15,
@@ -135,6 +135,107 @@ assert hits()==[4,5,6,8], hits()
         timeout=15,
     )
     assert proc.returncode == 0, proc.stderr
+
+
+def test_indirect_dependency_and_workspace_isolation(tmp_path, request_data):
+    # Exercise one long-running worker without changing pytest's module bindings.
+    for name in ("a", "b"):
+        root = tmp_path / name
+        for folder in ("library", "indicators", "strategies", "research"):
+            shutil.copytree(ROOT / folder, root / folder, ignore=shutil.ignore_patterns("__pycache__"))
+        lib = root / "library"
+        (lib / "patterns.py").rename(lib / "rules.py")
+        (lib / "patterns.py").write_text("from .rules import breakout_details, valid_breakout, prior_high\n")
+    a = tmp_path / "a"
+    rules = a / "library/rules.py"
+    original = rules.read_bytes()
+    before = invoke(request_data, a)
+    rules.write_bytes(original.replace(b"bars.close >", b"bars.high  >"))
+    after = invoke(request_data, a)
+    assert before["revision"] != after["revision"]
+    assert before["events"][0]["time"] == 4 * HOUR
+    assert after["events"][0]["time"] == 3 * HOUR
+    rules.write_bytes(original)
+    assert invoke(request_data, a) == before
+
+    script = r"""
+import json, os, sys
+from pathlib import Path
+from hivelogic.server import calculate, CalculateRequest, meta, MetaRequest
+a, b = Path(sys.argv[1]) / 'a', Path(sys.argv[1]) / 'b'
+data = json.load(sys.stdin)
+rows = data.pop('bars')
+def run(root, period=3):
+    return calculate(CalculateRequest(requestId='live', scriptPath=str(root/'indicators/breakout.py'),
+        bars=rows, inputs={'period':period}, context=data, forceReload=False))
+def hits(root, period=3):
+    out = run(root, period)
+    assert not out['diagnostics'], out
+    return [i+1 for i,x in enumerate(out['series']['signal']) if x is not None]
+def info():
+    return meta(MetaRequest(scriptPath=str(a/'indicators/breakout.py')))
+rules = a/'library/rules.py'
+original = rules.read_bytes()
+stamp = rules.stat().st_mtime_ns
+assert hits(a) == [5,6,20]
+assert hits(a, 10) == [20]
+assert hits(a) == [5,6,20]
+assert hits(b) == [5,6,20]
+(b/'library').rename(b/'missing')
+assert run(b)['diagnostics'], 'deleted library leaked cached functions'
+assert hits(a) == [5,6,20]
+assert run(b)['diagnostics'], 'another workspace leaked library'
+rev = info()['revision']
+rules.write_bytes(original.replace(b'bars.close >', b'bars.high  >'))
+os.utime(rules, ns=(stamp,stamp))
+assert info()['revision'] != rev
+assert hits(a) == [4,5,6,8,20]
+rules.unlink()
+assert 'rules' in run(a)['diagnostics']['message']
+rules.write_bytes(b'def broken(:\n')
+err = run(a)['diagnostics']
+assert Path(err['file']) == rules and err['line'] == 1, err
+rules.write_bytes(b'raise RuntimeError("dependency failed")\n')
+err = run(a)['diagnostics']
+assert Path(err['file']) == rules and err['line'] == 1, err
+rules.write_bytes(original)
+assert hits(a) == [5,6,20]
+init = a/'library/__init__.py'
+saved = init.read_bytes()
+init.write_bytes(b'raise RuntimeError("init failed")\n')
+err = run(a)['diagnostics']
+assert Path(err['file']) == init and err['line'] == 1, err
+init.unlink()
+assert run(a)['diagnostics']
+init.write_bytes(saved)
+assert hits(a) == [5,6,20]
+assert info()['revision'] == rev
+"""
+    proc = subprocess.run(
+        [sys.executable, "-I", "-B", "-X", "utf8", "-c", script, str(tmp_path)],
+        input=json.dumps(request_data), encoding="utf-8", capture_output=True, timeout=20,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_changed_library_during_replay_is_rejected(tmp_path, request_data):
+    for folder in ("library", "strategies"):
+        shutil.copytree(ROOT / folder, tmp_path / folder, ignore=shutil.ignore_patterns("__pycache__"))
+    # Edit deterministically on the first bar instead of racing the subprocess.
+    script = tmp_path / "strategies/breakout.py"
+    source = script.read_bytes()
+    script.write_bytes(source.replace(b"    setup = breakout_details", b"""    from pathlib import Path
+    dependency = Path(__file__).parents[1] / "library/patterns.py"
+    if not dependency.read_bytes().endswith(b"# changed"):
+        with dependency.open("ab") as f:
+            f.write(b"# changed")
+    setup = breakout_details"""))
+    request = {**request_data, "strategy": "breakout.py"}
+    with pytest.raises(AssertionError, match="工作区代码已改变"):
+        invoke(request, tmp_path)
+    retry = invoke(request, tmp_path)
+    assert retry["revision"] == invoke({"strategy": "breakout.py", "describe": True}, tmp_path)["revision"]
+    assert Decimal(retry["equity"]) == Decimal("1098.9")
 
 
 def test_performance_round_trip(request_data):

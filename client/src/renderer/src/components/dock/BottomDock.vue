@@ -151,16 +151,21 @@ function closeItem(itemId: number) {
 // A single IPC subscription serves all mounted reports, including hidden charts.
 watch(() => items.value.length > 0, (retained, _, cleanup) => {
   if (!retained) return
-  function sourceSaved(path: string) {
+  function sourceSaved(path: string, tree = false) {
     const normalized = path.replaceAll('\\', '/')
     for (const item of items.value) {
-      if (normalized.includes('/library/') || normalized.endsWith('/strategies/' + item.strategy))
+      const root = item.source.workspace.replaceAll('\\', '/').replace(/\/$/, '') + '/'
+      if (!normalized.startsWith(root)) continue
+      const relative = normalized.slice(root.length)
+      const strategy = 'strategies/' + item.strategy
+      if (relative === 'library' || relative.startsWith('library/') || relative === strategy ||
+          (tree && strategy.startsWith(relative + '/')))
         item.revision++
     }
   }
   cleanup(onEditorSave(sourceSaved))
   cleanup(window.api.onIndicatorFileChanged(({ event, path }) => {
-    if (event === 'source') sourceSaved(path)
+    sourceSaved(path, event === 'tree')
   }))
 })
 watch(studyRequest, request => {

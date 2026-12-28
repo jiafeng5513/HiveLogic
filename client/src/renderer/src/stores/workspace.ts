@@ -277,8 +277,10 @@ async function startIndicatorWatch(workspacePath: string): Promise<void> {
       changes.clear()
       state.activeFileEpoch++
     }, 160)
-    if (event === 'tree') return
-    if (isUnderDir(path, 'indicators') || isUnderDir(path, 'library')) invalidateSources()
+    // Directory moves can generate a single tree event with no child filenames.
+    const root = normPath(workspacePath).replace(/\/$/, '')
+    if (isUnderDir(path, 'indicators') || isUnderDir(path, 'library') ||
+        (event === 'tree' && normPath(path) === root + '/library')) invalidateSources()
   })
   unsubscribeIndicatorWatch = () => { window.clearTimeout(timer); stop() }
 }

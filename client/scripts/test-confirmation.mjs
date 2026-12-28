@@ -8,7 +8,7 @@ test('a quiet close recalculates once and inputs stay with their own indicator',
     layout: 'export const layoutStore = {appendLog(...args) {window.logs.push(args)}, setBottomTab() {}}',
     chartHosts: 'export const chartHosts = {get: () => ({getActiveChart: () => window.chart})}',
     tabs: `export const tabsStore = {state: {activeTabId: 'tab'},
-      activeTab: {value: {kind:'chart', exchange:'okx', product:'spot', timeframe:'1h'}}}`,
+      activeTab: {value: window.tab}}`,
     workspace: `export const workspaceStore = {navigate() {window.jumps++}, state: {enabledIndicatorPaths: ['other.py','custom.py'],
       pythonStatus: 'running'}, workspacePath: {value:'demo'}}`
   }
@@ -40,6 +40,7 @@ test('a quiet close recalculates once and inputs stay with their own indicator',
   Date.now = () => close - 1
   globalThis.window = {
     logs: [], jumps: 0,
+    tab: {kind:'chart', exchange:'okx', product:'spot', timeframe:'1h'},
     setTimeout(fn, ms) { assert.equal(ms, 1); timer = fn; return 1 },
     chart: {
       getData: () => [row], getSymbol: () => 'BTC-USDT',
@@ -103,4 +104,70 @@ test('a quiet close recalculates once and inputs stay with their own indicator',
   assert.deepEqual(activeIndicatorErrors(), [])
   assert.deepEqual(calls.at(-1), ['custom.py', {period:20}, close])
   assert.equal(instances.get('custom').params.period, 20)
+
+  const requests = []
+  let revision = 'v1'
+  api.pythonReadMeta = async req => ({ ...await pythonReadMeta(req), revision })
+  api.pythonCalculate = async req => { requests.push(req); return pythonCalculate(req) }
+  const history = [{ ...row, time: row.time - 7200000 }, { ...row, time: row.time - 3600000 }, row]
+  window.chart.getData = () => history
+  await run('data-update')
+  requests.length = 0
+  await run('data-update')
+  assert.equal(requests.length, 0)
+  history[1].high++
+  await run('data-update')
+  assert.deepEqual(requests.map(r => r.scriptPath), ['other.py', 'custom.py'])
+  assert.ok(requests.every(r => !r.prevSeries))
+  requests.length = 0
+  revision = 'v2'
+  await run('data-update')
+  assert.equal(requests.length, 2)
+  assert.ok(requests.every(r => !r.prevSeries))
+  requests.length = 0
+  window.tab.product = 'usdm'
+  await run('data-update')
+  assert.equal(requests.length, 2)
+  assert.ok(requests.every(r => r.context.product === 'usdm' && !r.prevSeries))
+  requests.length = 0
+  instances.get('custom').params.period = 7
+  await run('data-update')
+  assert.deepEqual(requests.map(r => r.inputs), [{period:7}])
+  assert.equal(requests[0].prevSeries, undefined)
+
+  // The symbol and chart stay the same while the product changes during IPC.
+  api.pythonCalculate = async req => {
+    if (req.scriptPath === 'custom.py') {
+      window.tab.product = 'spot'
+      return {diagnostics}
+    }
+    return pythonCalculate(req)
+  }
+  await run('editor-save')
+  assert.deepEqual(activeIndicatorErrors(), [])
+  api.pythonCalculate = async req => {
+    if (req.scriptPath === 'custom.py') instances.get('custom').params.period = 12
+    return pythonCalculate(req)
+  }
+  await run('editor-save')
+  assert.equal(instances.get('custom').params.period, 12)
+
+  // A superseded response cannot overwrite a newer successful chart.
+  let release, started
+  const pending = new Promise(resolve => { started = resolve })
+  api.pythonCalculate = async req => {
+    if (req.scriptPath !== 'custom.py') return pythonCalculate(req)
+    started()
+    return new Promise(resolve => { release = () => resolve({ diagnostics }) })
+  }
+  const slow = run('editor-save')
+  await pending
+  api.pythonCalculate = pythonCalculate
+  const logCount = window.logs.length
+  const refreshed = run('editor-save')
+  release()
+  await Promise.all([slow, refreshed])
+  assert.ok(!window.logs.slice(logCount).some(([line]) => line.includes('incomplete')))
+  assert.deepEqual(activeIndicatorErrors(), [])
+  assert.equal(instances.get('custom').params.period, 12)
 })

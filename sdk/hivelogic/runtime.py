@@ -13,6 +13,7 @@ from typing import Any
 from hivelogic.declarations import parse_declaration, describe
 from hivelogic.indicator_runtime import execute, preflight
 from hivelogic.diagnostics import Diagnostics
+from hivelogic.workspace import indicator_root
 
 
 @dataclass
@@ -51,15 +52,18 @@ def reset_calculate_count() -> None:
     _calculate_count = 0
 
 
-def _diagnostics_from_exc(exc: BaseException, script_path: str) -> Diagnostics:
+def diagnostics_from_exc(exc: BaseException, script_path: str) -> Diagnostics:
     if isinstance(exc, SyntaxError):
         return Diagnostics(message=f"{type(exc).__name__}: {exc.msg}",
                            file=exc.filename or script_path, line=exc.lineno)
     tb = traceback.extract_tb(exc.__traceback__)
     file: str | None = script_path
     line: int | None = None
+    entry = Path(script_path).resolve()
+    root = indicator_root(script_path)
     for frame in reversed(tb):
-        if frame.filename == script_path or Path(frame.filename).name == Path(script_path).name:
+        filename = Path(frame.filename)
+        if filename == entry or filename.is_relative_to(root / "library"):
             file = frame.filename
             line = frame.lineno
             break
@@ -133,7 +137,7 @@ def run_read_meta(
             "meta": _default_meta(script_path),
             "inputs": inputs or {},
             "lookback": 0,
-            "diagnostics": _diagnostics_from_exc(exc, script_path).to_dict(),
+            "diagnostics": diagnostics_from_exc(exc, script_path).to_dict(),
         }
 
 
@@ -165,5 +169,5 @@ def run_calculate(
             request_id=request_id,
             meta=_default_meta(script_path),
             series={},
-            diagnostics=_diagnostics_from_exc(exc, script_path),
+            diagnostics=diagnostics_from_exc(exc, script_path),
         )

@@ -466,13 +466,23 @@ test('bottom dock preserves the running study, selection and preferred height', 
   assert.match(first.textContent, /period=5/)
   assert.doesNotMatch(first.textContent, /period=99/)
   assert.equal(progress.size, 0)
-  for (const message of ['回测超时', 'on_bar error']) {
+  for (const message of ['回测超时', 'on_bar error', 'ModuleNotFoundError: library.rules', '缺少本地行情快照', '已收盘样本不足']) {
     window.api.pythonStudy = async () => { throw Error(message) }
     await rerun()
     assert.match(first.textContent, message === '回测超时' ? /已超时/ : /运行失败/)
+    assert.ok(first.textContent.includes(message))
+    assert.doesNotMatch(first.textContent, /已完成/)
+    assert.match(first.textContent, /显示上次成功报告/)
     assert.match(first.textContent, /period=5/)
     assert.equal(markers.size, 4)
   }
+  window.api.pythonStudy = async () => {
+    throw Error("Traceback (most recent call last):\n  File 'breakout.py', line 3\nModuleNotFoundError: No module named 'library.rules'\n")
+  }
+  await rerun()
+  assert.match(first.querySelector('pre[role=status]').textContent, /找不到 Python 模块 library.rules/)
+  assert.match(first.querySelector('.traceback pre').textContent, /line 3/)
+  assert.doesNotMatch(q('.study-config .error').textContent, /Traceback/)
   window.api.describeStrategy = async () => ({ revision: 'test', warmup: 'period',
     fields: { period: { default: 3, kind: 'int' } } })
   window.api.pythonStudy = async body => {
@@ -712,7 +722,10 @@ test('bottom dock preserves the running study, selection and preferred height', 
   await click('.study-config .reset')
   assert.equal(q(parameter).value, '3')
   assert.match(active().textContent, /period=30/)
-  for (const callback of listeners) callback({ event: 'source', path: 'config/library/patterns.py' })
+  for (const callback of listeners) callback({ event: 'source', path: 'old/library/patterns.py' })
+  await nextTick()
+  assert.doesNotMatch(fixed.textContent, /源码已更新/)
+  for (const callback of listeners) callback({ event: 'tree', path: 'config/library' })
   await nextTick()
   assert.match(fixed.textContent, /源码已更新 · 保留原版本/)
   assert.match(active().textContent, /源码已更新/)

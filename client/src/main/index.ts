@@ -393,12 +393,15 @@ function startWatchingIndicators(workspacePath: string, win: BrowserWindow | nul
   stopWatchingIndicators()
   watchedIndicatorsDir = dir
   try {
-    indicatorWatcher = watch(workspacePath, { recursive: true }, (_, filename) => {
+    indicatorWatcher = watch(workspacePath, { recursive: true }, (event, filename) => {
       if (!filename || !win || win.isDestroyed() || win.webContents.isDestroyed()) return
       const rel = String(filename).replaceAll('\\', '/')
       if (!/^(library|research|strategies|indicators)(\/|$)/.test(rel) || /(^|\/)(\.|__pycache__)/.test(rel)) return
       const path = join(workspacePath, rel)
-      if (rel.endsWith('.py')) void language?.handle({ kind: 'disk', path }).catch(() => undefined)
+      if (/\.pyi?$/i.test(rel)) {
+        void language?.handle({ kind: 'disk', path, created: event === 'rename' && existsSync(path) })
+          .catch(() => undefined)
+      }
       const until = selfWriteIgnoreUntil.get(path)
       if (until && Date.now() < until && existsSync(path)) return
       selfWriteIgnoreUntil.delete(path)

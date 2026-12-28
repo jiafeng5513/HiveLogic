@@ -42,6 +42,10 @@ test('Pyright editor bridge: retry, typed completions, signature, hover, auto-im
   const caller = join(root, 'caller.py')
   const shared = join(root, 'shared.py')
   writeFileSync(shared, 'def value() -> int: return 5')
+  const dependency = join(root, 'restored.py')
+  const consumer = join(root, 'consumer.py')
+  writeFileSync(dependency, 'def current() -> int: return 1')
+  writeFileSync(consumer, 'from restored import current\nnumber: int = current()')
   const baseline = join(root, 'baseline.py')
   writeFileSync(baseline, 'flag: int = "bad"')
   writeFileSync(caller, 'from shared import value\nx: int = value()')
@@ -97,12 +101,50 @@ test('Pyright editor bridge: retry, typed completions, signature, hover, auto-im
   assert.ok(resolved.additionalTextEdits.some(edit => edit.newText.includes('StrategyContext')))
   // Wait for the first workspace pass, then edit the open library while caller stays closed.
   await expectReport(baseline, 'reportAssignmentType')
+  rmSync(dependency)
+  await session.handle({ kind: 'disk', path: dependency })
+  await expectReport(consumer, 'reportMissingImports')
+  writeFileSync(dependency, 'def current() -> int: return 2')
+  await session.handle({ kind: 'disk', path: dependency, created: true })
+  await expectReport(consumer)
+  assert.equal(reports.get(consumer).problems.length, 0)
   await session.handle({ kind: 'sync', path: shared, text: 'def value() -> int: return 5', revision: 0 })
   await session.handle({ kind: 'sync', path: shared, text: 'def value() -> str: return "bad"', revision: 1 })
   await expectReport(caller, 'reportAssignmentType')
   assert.equal(reports.get(caller).problems[0].line, 2)
   await session.handle({ kind: 'sync', path: shared, text: 'def value() -> int: return 2', revision: 2 })
   await expectReport(caller)
+  // Completions in an unchanged caller follow the open dependency, not its disk version.
+  const memberLabels = async (service, file) => {
+    const text = 'from shared import value\nvalue().'
+    await service.handle({ kind: 'sync', path: file, text })
+    const reply = await service.handle({ kind: 'completion', path: file, position: { line: 1, character: 8 } })
+    return reply.items.map(item => item.label)
+  }
+  const other = realpathSync(mkdtempSync(join(tmpdir(), 'HiveLogic other-')))
+  const otherPath = join(other, 'test.py')
+  writeFileSync(join(other, 'shared.py'), 'def value() -> str: return "other"')
+  let otherStatus
+  const second = createLanguageSession(other, {
+    isDestroyed: () => false, send: (_, event) => { if (event.state) otherStatus = event.state }
+  })
+  t.after(() => {
+    second.stop()
+    rmSync(other, { recursive: true, force: true })
+  })
+  const checkMembers = async (service, file, expected, excluded) => {
+    const members = await memberLabels(service, file)
+    assert.ok(members.includes(expected), expected)
+    assert.ok(!members.includes(excluded), excluded)
+  }
+  await second.handle({ kind: 'sync', path: otherPath, text: '' })
+  for (let i = 0; i < 300 && otherStatus === 'starting'; i++) await sleep(50)
+  assert.equal(otherStatus, 'ready')
+  await checkMembers(session, path, 'bit_length', 'upper')
+  await checkMembers(second, otherPath, 'upper', 'bit_length')
+  await session.handle({ kind: 'sync', path: shared, revision: 3, text: 'def value() -> list[int]: return []' })
+  await checkMembers(session, path, 'append', 'bit_length')
+  await checkMembers(second, otherPath, 'upper', 'append')
   const invalid = { kind: 'sync', path, text: 'x: int = "bad"', revision: 23 }
   await session.handle(invalid)
   await expectReport(path, 'reportAssignmentType', 23)
@@ -113,6 +155,13 @@ test('Pyright editor bridge: retry, typed completions, signature, hover, auto-im
   await session.handle({ kind: 'configure', level: 'basic' })
   reports.clear()
   await expectReport(baseline, 'reportAssignmentType')
+  rmSync(dependency)
+  await session.handle({ kind: 'disk', path: dependency })
+  await expectReport(consumer, 'reportMissingImports')
+  writeFileSync(dependency, 'def current() -> int: return 2')
+  await session.handle({ kind: 'disk', path: dependency, created: true })
+  await expectReport(consumer)
+  assert.equal(reports.get(consumer).problems.length, 0)
   assert.ok(!reports.get(path)?.problems.some(p => p.code === 'reportUnknownParameterType'))
   await session.handle({ ...invalid, text: 'from unknown166 import missing\nx = (', revision: 25 })
   await expectReport(path, 'reportMissingImports', 25)
@@ -131,7 +180,7 @@ test('Pyright editor bridge: retry, typed completions, signature, hover, auto-im
   const references = await locate('references', path, 1, 2)
   assert.ok(references.some(r => r.path === caller && r.line === 2))
   assert.ok(references.some(r => r.path === shared && r.line === 1))
-  await session.handle({ kind: 'sync', path: shared, revision: 3,
+  await session.handle({ kind: 'sync', path: shared, revision: 4,
     text: 'from hivelogic.ta import highest\n\ndef value(): return highest' })
   assert.equal((await locate('definition', path, 1, 2))[0].line, 3)
   const symbols = await locate('documentSymbol', shared, 0, 0)

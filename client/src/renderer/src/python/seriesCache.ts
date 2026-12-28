@@ -5,6 +5,7 @@ export type CachedSeries = {
   symbol: string
   timeframe: string
   barTimes: number[]
+  bars?: readonly { time: number; open: number; high: number; low: number; close: number; volume: number }[]
   series: Record<string, Array<number | null>>
   /** Envelope palette (string colours indexed by paletteBy series). */
   palette?: string[]

@@ -135,6 +135,23 @@ try {
     await assert.rejects(jobs.page('many', kind, -1), /页码/)
     await assert.rejects(jobs.page('many', kind, Math.ceil(n / 50)), /页码/)
   }
+  // A missing dependency or missing data must never publish a ready report.
+  const previous = structuredClone(result)
+  const oldPage = await jobs.page('many', 'decisions', 0)
+  const missing = { ...body, history: undefined, asOfMs: 2 * step, bars: [page('BTC-USDT', '1h', 1, step)[0]] }
+  writeFileSync(script, 'from library.missing_s12 import signal\nfrom hivelogic import StrategyContext, strategy\n@strategy("Plain")\ndef on_bar(ctx: StrategyContext): return signal()\n')
+  await assert.rejects(jobs.run('retry', missing, async () => undefined), /ModuleNotFoundError.*library/)
+  await assert.rejects(jobs.page('retry', 'decisions', 0), /已释放/)
+  writeFileSync(script, 'from hivelogic import StrategyContext, strategy\n@strategy("Plain")\ndef on_bar(ctx: StrategyContext): return None\n')
+  await assert.rejects(jobs.run('retry', body, async () => undefined), /缺少本地行情快照/)
+  await assert.rejects(jobs.run('retry', { ...missing, bars: [] }, async () => undefined), /已收盘样本/)
+  await assert.rejects(jobs.page('retry', 'decisions', 0), /已释放/)
+  const recovered = await jobs.run('retry', body, async () => short)
+  assert.notEqual(recovered.revision, previous.revision)
+  assert.equal(recovered.fillCount, 0)
+  assert.deepEqual(result, previous)
+  assert.deepEqual(await jobs.page('many', 'decisions', 0), oldPage)
+  jobs.release('retry')
   jobs.release('many')
   await assert.rejects(jobs.page('many', 'fills', 0), /已释放/)
   writeFileSync(script, 'import time\nfrom hivelogic import StrategyContext, strategy\n@strategy("Plain")\ndef on_bar(ctx: StrategyContext): time.sleep(10)\n')

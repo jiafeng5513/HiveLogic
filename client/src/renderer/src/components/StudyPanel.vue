@@ -26,6 +26,16 @@ const status = ref('准备中')
 const progress = shallowRef<StudyProgress>()
 const previous = computed(() => !!report.value && status.value !== '已完成')
 const error = ref('')
+const traceback = ref('')
+function showFailure(message: string) {
+  const detail = message.replace(/^Error invoking remote method '[^']+': Error: /, '').trim()
+  const lines = detail.split(/\r?\n/)
+  const cause = lines.at(-1) ?? detail
+  const missing = /^ModuleNotFoundError: No module named '([^']+)'/.exec(cause)
+  const summary = missing ? '找不到 Python 模块 ' + missing[1] + '，请检查工作区文件或解释器依赖。' : cause
+  error.value = props.strategy + ' · ' + summary
+  traceback.value = lines.length > 1 || missing ? detail : ''
+}
 const unmatchedInputs = ref<string[]>([])
 const schema = shallowRef<StrategyDescription>()
 let runRevision = props.revision
@@ -336,6 +346,7 @@ function dirty() {
   if (stale.value) return
   status.value = appliedSettings === effectiveSettings() ? '已完成' : '参数已修改'
   error.value = ''
+  traceback.value = ''
 }
 function detach() {
   window.clearInterval(monitor)
@@ -346,6 +357,7 @@ function markStale(message: string) {
   stale.value = true
   if (!busy.value) status.value = '需重新运行'
   error.value = message
+  traceback.value = ''
   emit('ready', false)
   detach()
 }
@@ -527,6 +539,7 @@ async function run(configureOnly = false) {
   emit('ready', false)
   status.value = '准备中'
   error.value = ''
+  traceback.value = ''
   progress.value = undefined
   const unsubscribe = window.api.onStudyProgress(event => {
     if (id !== runningId.value || event.id !== id) return
@@ -581,6 +594,7 @@ async function run(configureOnly = false) {
     detach()
     stale.value = false
     error.value = ''
+    traceback.value = ''
     focusedTime.value = undefined
     locationHint.value = ''
     zone.value = runZone
@@ -598,7 +612,7 @@ async function run(configureOnly = false) {
     runningId.value = ''
     status.value = String(e).includes('回测超时') ? '已超时' : '运行失败'
     const message = e instanceof Error ? e.message : String(e)
-    error.value = props.strategy + ' · ' + message.replace(/^Error invoking remote method '[^']+': Error: /, '')
+    showFailure(message)
     schemaRevision = undefined
     emit('ready', !!report.value && !stale.value)
   } finally {
@@ -670,7 +684,13 @@ onBeforeUnmount(() => {
     <div v-if="unmatchedInputs.length && !frozen" role="status" class="caption">
       未沿用旧参数 {{ unmatchedInputs.join('、') }}，请在回测配置中核对。
     </div>
-    <pre v-if="error && !frozen">{{ error }}</pre>
+    <template v-if="error && !frozen">
+      <pre role="status">{{ error }}</pre>
+      <details v-if="traceback" class="traceback">
+        <summary>查看错误详情</summary>
+        <pre>{{ traceback }}</pre>
+      </details>
+    </template>
     <div v-else-if="!report && !busy" class="empty">请在「回测配置」中确认参数并运行 {{ strategy }}</div>
     <template v-if="snapshot && report">
       <div class="caption">
@@ -814,6 +834,8 @@ button:disabled { cursor: default; opacity: .5 }
 progress { width: 72px; height: 6px; vertical-align: middle; accent-color: var(--accent) }
 button:hover, .selected { color: var(--accent); background: var(--bg-hover) }
 .caption, .empty { padding: 3px 12px; color: var(--text-muted) }
+.traceback { padding: 0 12px 6px; user-select: text }
+.traceback summary { cursor: pointer }
 pre { margin: 0; white-space: pre-wrap; padding: 6px 12px; color: var(--text-strong) }
 .scroll { flex: 1; min-height: 110px; overflow: auto }
 table { width: 100%; text-align: right; white-space: nowrap; border-collapse: collapse }

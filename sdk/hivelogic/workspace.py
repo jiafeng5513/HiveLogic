@@ -10,6 +10,12 @@ workspace_lock = RLock()
 _binding: tuple[Path, str] | None = None
 
 
+def indicator_root(script: str) -> Path:
+    """Resolve the workspace even when the library was deleted or never existed."""
+    path = Path(script).resolve()
+    return next((p.parent for p in path.parents if p.name == "indicators"), path.parent)
+
+
 def version(root: Path, entries: tuple[Path, ...] = ()) -> str:
     digest = hashlib.sha256()
     for path in (*sorted((root / "library").rglob("*.py")), *entries):

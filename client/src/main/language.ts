@@ -204,7 +204,9 @@ export function createLanguageSession(root: string, sender: WebContents) {
     if (op.kind === 'disk') {
       const exists = existsSync(op.path)
       if (!exists) publish({ uri: uri(op.path), diagnostics: [] })
-      await service.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: uri(op.path), type: exists ? 2 : 3 }] })
+      // A Created notification invalidates Pyright's unresolved-import cache.
+      const type = !exists ? 3 : op.created ? 1 : 2
+      await service.notify('workspace/didChangeWatchedFiles', { changes: [{ uri: uri(op.path), type }] })
       return null
     }
     if (!texts.has(op.path)) return null

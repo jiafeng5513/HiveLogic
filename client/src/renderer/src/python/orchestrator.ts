@@ -19,6 +19,7 @@ import {
 let sourceEpoch = 0
 export function invalidateSources(): void {
   sourceEpoch++
+  queuedRefresh++
   runGeneration++
   clearSeriesCache()
   schedulePythonRecalculate('fs-watch', 300)
@@ -26,6 +27,7 @@ export function invalidateSources(): void {
 
 let requestSeq = 0
 let runGeneration = 0
+let queuedRefresh = 0
 let inFlight: Promise<void> | null = null
 let emptyBarsRetries = 0
 let softRetries = 0
@@ -256,13 +258,6 @@ function styleFromMeta(meta: Record<string, unknown>): {
   return { colors, lineWidths, opacity }
 }
 
-function barsFingerprint(data: OHLCBar[]): string {
-  if (!data.length) return '0'
-  const first = data[0]
-  const last = data[data.length - 1]
-  return `${data.length}:${first.time}:${last.time}:${last.close}:${last.volume ?? 0}`
-}
-
 function stemScriptId(scriptPath: string): string {
   const nested = nestedId(scriptPath)
   if (nested) return nested
@@ -310,7 +305,7 @@ function collectInputs(chart: Chart, scriptPath: string): Record<string, unknown
 
 function inputsFingerprint(inputs: Record<string, unknown>): string {
   const keys = Object.keys(inputs).sort()
-  return keys.map((k) => `${k}=${String(inputs[k])}`).join('&')
+  return JSON.stringify(keys.map(k => [k, inputs[k]]))
 }
 
 /**
@@ -721,10 +716,18 @@ export function schedulePythonRecalculate(reason: string, delayMs = 250): void {
 
 /** Detect tip / new-bar incremental window against last cached series. */
 function resolveUpdateWindow(
-  data: { time: number }[],
+  data: ReturnType<typeof toBars>,
   cached: CachedSeries | undefined
 ): { fromIndex: number; prevSeries: Record<string, Array<number | null>> } | null {
   if (!cached?.barTimes?.length || !cached.series) return null
+  const prior = cached.bars
+  if (!prior) return null
+  // A tip update can reuse only an unchanged OHLCV prefix.
+  for (let i = 0; i < data.length - 1; i++) {
+    const a = prior[i], b = data[i]
+    if (!a || a.time !== b.time || a.open !== b.open || a.high !== b.high ||
+        a.low !== b.low || a.close !== b.close || a.volume !== b.volume) return null
+  }
   const times = cached.barTimes
   if (data.length === 0 || times.length === 0) return null
   if (normalizeBarTime(data[0].time) !== normalizeBarTime(times[0])) return null
@@ -778,10 +781,16 @@ async function recalculateOnePythonIndicator(
   const scope = JSON.stringify([tabId, host?.activeCell?.() ?? 0])
   const relative = toWorkspaceRelative(workspaceStore.workspacePath.value, scriptPath)
   const live = collectInputs(chart, scriptPath)
+  const initialInputs = inputsFingerprint(live)
+  const market = currentMarket(chart)
+  const current = () => generation === runGeneration && resolveActiveChart().chart === chart &&
+    currentMarket(chart) === market && enabledIndicatorScripts().includes(scriptPath) &&
+    inputsFingerprint(collectInputs(chart, scriptPath)) === initialInputs
   const saved = !Object.keys(live).length && relative ? readScript(relative, scope) : undefined
   let gearInputs = saved ? sanitizeInputs(saved) : live
 
   // H1: resolve lookback from META (+ merged defaults) before calculate — TV countBack style.
+  let revision: string | undefined
   let confirmedBars = false
   let inputs = gearInputs
   let lookback = 0
@@ -797,9 +806,10 @@ async function recalculateOnePythonIndicator(
       gearInputs = {}
       metaRes = await window.api.pythonReadMeta({ scriptPath, inputs: {}, forceReload: true })
     }
+    revision = metaRes.revision
     confirmedBars = metaRes.meta.confirmedBars === true
     if (metaRes.diagnostics) {
-      if (generation === runGeneration && resolveActiveChart().chart === chart) {
+      if (current()) {
         reportScriptError(chart, scriptPath, metaRes.diagnostics)
       }
       return
@@ -811,9 +821,12 @@ async function recalculateOnePythonIndicator(
           : 0
     }
   } catch (error) {
-    layoutStore.appendLog(`[python] 读取指标声明失败: ${String(error)}`)
+    if (!current()) return
+    reportScriptError(chart, scriptPath, { message: '读取指标声明失败: ' + String(error) })
+    scheduleSoftRetry(reason, generation, 1500)
+    return
   }
-  if (generation !== runGeneration) return
+  if (!current()) return
 
   if (lookback > 0 && data.length < lookback) {
     const beforeLen = data.length
@@ -834,7 +847,7 @@ async function recalculateOnePythonIndicator(
       layoutStore.setBottomTab('logs')
     }
   }
-  if (generation !== runGeneration) return
+  if (!current()) return
 
   const symbol =
     widget?.getSymbol?.() || chart.getSymbol?.() || tabsStore.activeChartSymbol.value || 'UNKNOWN'
@@ -849,7 +862,7 @@ async function recalculateOnePythonIndicator(
   if (tab?.kind !== 'chart') return
   const { exchange, product } = tab
   const identity = JSON.stringify([workspaceStore.workspacePath.value, exchange, product, symbol,
-    timeframe, inputsFingerprint(inputs), lookback, sourceEpoch])
+    timeframe, inputsFingerprint(inputs), lookback, sourceEpoch, revision])
   if (!data.length) return
   const asOfMs = Date.now()
   const intervals: Record<string, number> = {
@@ -860,7 +873,7 @@ async function recalculateOnePythonIndicator(
   const pending = confirmedBars && interval > 0 && closeAt > asOfMs
   if (pending && closeAt - asOfMs <= interval) scheduleConfirmation(chart, closeAt)
   const rows = toBars(data)
-  const fingerprint = confirmedBars ? JSON.stringify(rows) : barsFingerprint(data)
+  const fingerprint = JSON.stringify(rows)
   const fp = `${fingerprint}|${identity}|${pending}`
   const prevFp = getBarFingerprint(chart, scriptPath)
   const forceReasons = new Set([
@@ -893,10 +906,11 @@ async function recalculateOnePythonIndicator(
   const requestId = nextRequestId()
   const beforeStats = await window.api.pythonGetStats().catch(() => ({ calculateCount: -1 }))
 
+  if (!current()) return
   const prevCached = getSeriesCache(chart, scriptPath, identity)
   const tip =
     reason === 'data-update' || reason.startsWith('data-update')
-      ? resolveUpdateWindow(data, prevCached)
+      ? resolveUpdateWindow(rows, prevCached)
       : null
 
   try {
@@ -911,8 +925,7 @@ async function recalculateOnePythonIndicator(
       context: { exchange, product, symbol, timeframe, timezone, asOfMs }
     })
 
-    if (generation !== runGeneration || resolveActiveChart().chart !== chart ||
-        (widget?.getSymbol?.() || symbol) !== symbol || String(widget?.getTimeframe?.() || timeframe) !== timeframe) return
+    if (!current()) return
     if (result.diagnostics) {
       reportScriptError(chart, scriptPath, result.diagnostics)
       return
@@ -946,6 +959,7 @@ async function recalculateOnePythonIndicator(
       scriptPath,
       symbol,
       timeframe,
+      bars: rows,
       barTimes: rows.map((b) => b.time),
       series: result.series,
       ...(Array.isArray(result.palette) ? { palette: result.palette.filter((c) => typeof c === 'string') } : {}),
@@ -983,18 +997,24 @@ async function recalculateOnePythonIndicator(
         ` · inputs{${inputSummary}} · ${reason}`
     )
   } catch (error) {
-    layoutStore.appendLog(`[python] 请求失败: ${String(error)}`)
+    if (!current()) return
+    reportScriptError(chart, scriptPath, { message: '请求失败: ' + String(error) })
     layoutStore.setBottomTab('logs')
     scheduleSoftRetry(reason, generation, 1500)
   }
 }
 
 export async function recalculateActivePythonIndicator(reason: string): Promise<void> {
+  // Keep the current calculation live during a steady stream of quotes.
+  // Only the most recent queued refresh needs to read the latest chart.
+  const queued = ++queuedRefresh
   if (inFlight) {
+    if (!reason.startsWith('data-update')) runGeneration++
     await inFlight
+    if (queued !== queuedRefresh) return
   }
-
   const generation = ++runGeneration
+
   const run = (async () => {
     const scripts = enabledIndicatorScripts()
     if (!scripts.length) {
@@ -1024,10 +1044,10 @@ export async function recalculateActivePythonIndicator(reason: string): Promise<
     }
   })()
 
-  inFlight = run.finally(() => {
+  inFlight = run
+  try { await run } finally {
     if (inFlight === run) inFlight = null
-  })
-  await inFlight
+  }
 }
 
 /** For P1 acceptance: pan/zoom must not bump Python calculateCount. */

@@ -9,6 +9,7 @@ export const paths = shallowReactive(new Map<editor.ITextModel, string>())
 const revisions = new Map<string, number>()
 let revision = 0
 export const checkLevel = shallowRef<CheckLevel>('basic')
+export function invalidateLanguageQueries() { revision++ }
 export function installDiagnostics() {
   const saved = localStorage.getItem('hivelogic.editor.typeCheck')
   if (saved && Object.hasOwn(checkLevels, saved)) checkLevel.value = saved as CheckLevel
@@ -64,7 +65,8 @@ async function send(op: LanguageOperation) {
 
 function sync(path: string, model?: editor.ITextModel) {
   if (!root || !/\.pyi?$/i.test(path)) return
-  if (model) revisions.set(path, ++revision)
+  revision++
+  if (model) revisions.set(path, revision)
   else revisions.delete(path)
   void send({ kind: 'sync', path, text: model?.getValue() ?? null, revision: revisions.get(path) })
 }
@@ -93,7 +95,8 @@ export function languageDocument(model: editor.ITextModel) {
   if (!path || languageStatus.value?.state !== 'ready') return
   const version = model.getVersionId()
   const current = generation
-  const valid = () => current === generation && path === paths.get(model) && model.getVersionId() === version
+  const dependencies = revision
+  const valid = () => dependencies === revision && current === generation && path === paths.get(model) && model.getVersionId() === version
   return {
     valid,
     async query(op: Omit<Extract<LanguageOperation, { position: unknown }>, 'path'> |

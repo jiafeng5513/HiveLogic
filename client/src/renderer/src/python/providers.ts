@@ -2,7 +2,7 @@ import * as monaco from 'monaco-editor'
 import type { CompletionItem, Hover, MarkupContent, Position, Range, SignatureHelp, TextEdit } from 'vscode-languageserver-types'
 import { watchEffect } from 'vue'
 import { byFile } from '../stores/problems'
-import { installDiagnostics, paths, languageDocument, languageState } from '../stores/language'
+import { installDiagnostics, invalidateLanguageQueries, paths, languageDocument, languageState } from '../stores/language'
 
 const L = monaco.languages
 const position = (p: monaco.Position): Position => ({ line: p.lineNumber - 1, character: p.column - 1 })
@@ -16,6 +16,15 @@ const kinds = ['Text', 'Method', 'Function', 'Constructor', 'Field', 'Variable',
 export function installPythonProviders() {
   window.api.onLanguageStatus(languageState)
   installDiagnostics()
+  // A caller's Monaco model version does not change when an import changes on disk.
+  window.api.onIndicatorFileChanged(({ path, event }) => {
+    if (event !== 'source' && !/\.pyi$/i.test(path)) return
+    invalidateLanguageQueries()
+    for (const editor of monaco.editor.getEditors()) {
+      if (editor.hasTextFocus() && editor.getModel()?.getLanguageId() === 'python')
+        editor.trigger('dependency-change', 'hideSuggestWidget', {})
+    }
+  })
   const severity = [0, monaco.MarkerSeverity.Error, monaco.MarkerSeverity.Warning,
     monaco.MarkerSeverity.Info, monaco.MarkerSeverity.Hint]
   watchEffect(() => {

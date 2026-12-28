@@ -239,6 +239,7 @@ export type PythonReadMetaRequest = {
 }
 
 export type PythonReadMetaResponse = {
+  revision?: string
   meta: Record<string, unknown>
   inputs: Record<string, unknown>
   lookback: number
