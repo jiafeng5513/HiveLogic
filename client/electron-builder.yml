@@ -15,10 +15,15 @@ extraResources:
       - dist/**/*
       - LICENSE.txt
   # Release「新建工作区」模板；开发态直接读仓库根目录 workspace/
+  - from: ../courses
+    to: courses
+    filter:
+      - "**/*"
   - from: ../workspace
     to: workspace-template
     filter:
       - '**/*'
+      - '!courses/**'
       - '!**/.venv/**'
       - '!**/__pycache__/**'
       - '!**/.cache/**'

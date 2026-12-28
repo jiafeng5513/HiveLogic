@@ -55,6 +55,10 @@ const comingSoon = [
           <div class="card-title">筛选器</div>
           <div class="card-meta muted">Binance / OKX · 现货与合约</div>
         </button>
+        <button class="card" type="button" @click="tabsStore.openLearning(tabId)">
+          <div class="card-title">教学</div>
+          <div class="card-meta muted">离线教材 · 在图表中练习读懂 K 线</div>
+        </button>
         <button class="card" type="button" @click="openSettings">
           <div class="card-title">设置</div>
           <div class="card-meta muted">工作区与运行时偏好</div>

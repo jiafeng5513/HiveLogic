@@ -7,21 +7,22 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;')
 }
 
-function inlineFormat(text: string): string {
+function inlineFormat(text: string, links: boolean): string {
   let s = escapeHtml(text)
   s = s.replace(/`([^`]+)`/g, '<code>$1</code>')
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
   s = s.replace(/__([^_]+)__/g, '<strong>$1</strong>')
   s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>')
   s = s.replace(/_([^_]+)_/g, '<em>$1</em>')
-  s = s.replace(
+  if (links) s = s.replace(
     /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
     '<a href="$2" target="_blank" rel="noreferrer">$1</a>'
   )
   return s
 }
 
-export function renderMarkdown(src: string): string {
+export function renderMarkdown(src: string, options: { links?: boolean } = {}): string {
+  const format = (value: string) => inlineFormat(value, options.links !== false)
   const lines = src.replace(/\r\n/g, '\n').split('\n')
   const out: string[] = []
   let i = 0
@@ -81,7 +82,7 @@ export function renderMarkdown(src: string): string {
     if (heading) {
       closeList()
       const level = heading[1].length
-      out.push(`<h${level}>${inlineFormat(heading[2].trim())}</h${level}>`)
+      out.push(`<h${level}>${format(heading[2].trim())}</h${level}>`)
       i += 1
       continue
     }
@@ -93,7 +94,7 @@ export function renderMarkdown(src: string): string {
         listType = 'ul'
         out.push('<ul>')
       }
-      out.push(`<li>${inlineFormat(ul[1])}</li>`)
+      out.push(`<li>${format(ul[1])}</li>`)
       i += 1
       continue
     }
@@ -105,7 +106,7 @@ export function renderMarkdown(src: string): string {
         listType = 'ol'
         out.push('<ol>')
       }
-      out.push(`<li>${inlineFormat(ol[1])}</li>`)
+      out.push(`<li>${format(ol[1])}</li>`)
       i += 1
       continue
     }
@@ -113,13 +114,13 @@ export function renderMarkdown(src: string): string {
     const bq = line.match(/^>\s?(.*)$/)
     if (bq) {
       closeList()
-      out.push(`<blockquote><p>${inlineFormat(bq[1])}</p></blockquote>`)
+      out.push(`<blockquote><p>${format(bq[1])}</p></blockquote>`)
       i += 1
       continue
     }
 
     closeList()
-    out.push(`<p>${inlineFormat(line)}</p>`)
+    out.push(`<p>${format(line)}</p>`)
     i += 1
   }
 

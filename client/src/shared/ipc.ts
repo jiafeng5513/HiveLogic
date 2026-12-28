@@ -1,4 +1,5 @@
 export const IPC = {
+  courses: 'courses:request',
   language: 'language:request',
   diagnostics: 'language:diagnostics',
   languageStatus: 'language:status',

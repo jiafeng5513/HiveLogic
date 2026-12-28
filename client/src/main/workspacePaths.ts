@@ -81,6 +81,7 @@ const SKIP_NAMES = new Set([
   '__pycache__',
   'node_modules',
   '.cache',
+  'courses',
   'local.json'
 ])
 

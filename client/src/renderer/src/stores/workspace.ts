@@ -78,6 +78,7 @@ function persistEnabledIndicators(_paths: string[]): void {
   requestWorkspaceUiPersist()
 }
 
+export const learningRoot = reactive({ path: '' })
 const state = reactive<WorkspaceState>({
   current: null,
   recent: loadRecent(),
@@ -344,6 +345,7 @@ async function openWorkspace(ws: WorkspaceResult): Promise<void> {
   if (state.current && !canCloseDocuments()) return
   clearWorkspaceUiPersist()
   setLanguageRoot('')
+  learningRoot.path = ''
   state.current = ws
   remember(ws)
   configureWorkspaceUiPersist(ws.path, buildLocalPayload)
@@ -365,6 +367,7 @@ async function openWorkspace(ws: WorkspaceResult): Promise<void> {
   }
 
   await startIndicatorWatch(ws.path)
+  if (token === openGeneration) learningRoot.path = ws.path
 }
 
 async function pickOpen(): Promise<boolean> {
@@ -383,6 +386,7 @@ async function pickCreate(): Promise<boolean> {
 
 function closeWorkspace(): void {
   if (!canCloseDocuments()) return
+  learningRoot.path = ''
   openGeneration++
   unsubscribeIndicatorWatch?.()
   unsubscribeIndicatorWatch = null

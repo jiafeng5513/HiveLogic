@@ -1,3 +1,4 @@
+import type { CourseRequest, CourseResponse } from '../shared/courses'
 import type { LanguageOperation, LanguageResult, LanguageStatus } from '../shared/language'
 import type { StudyRequest, StudyReport, StrategyDescription, StudyPage, StudyTable, StudyProgress } from '../shared/ipc'
 import { contextBridge, ipcRenderer } from 'electron'
@@ -36,6 +37,8 @@ const api = {
   onLanguageStatus: (callback: (status: LanguageStatus) => void) => {
     ipcRenderer.on(IPC.languageStatus, (_, status) => callback(status))
   },
+  courses: (root: string, request: CourseRequest): Promise<CourseResponse> =>
+    ipcRenderer.invoke(IPC.courses, root, request),
   openWorkspace: (): Promise<WorkspaceResult | null> => ipcRenderer.invoke(IPC.openWorkspace),
   createWorkspace: (): Promise<WorkspaceResult | null> => ipcRenderer.invoke(IPC.createWorkspace),
   workspaceExists: (workspacePath: string): Promise<boolean> =>

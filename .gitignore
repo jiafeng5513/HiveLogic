@@ -46,6 +46,10 @@ data/
 *.db-wal
 *.db-shm
 
+/workspace/courses/
+!/courses/*/data/
+!/courses/*/data/*.json
+
 # AI / local tool dirs
 .omo/
 .opencode/

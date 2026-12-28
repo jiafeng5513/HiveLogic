@@ -1,3 +1,5 @@
+import { addCourse, catalogue, readCourseDirectory, readLesson, removeCourse } from './courses'
+import type { CourseRequest } from '../shared/courses'
 import { createLanguageSession } from './language'
 import { applyFileAction, listPyFilesInDir } from './workspaceFiles'
 import { createScript } from './createScript'
@@ -377,6 +379,7 @@ function disposeLanguage() {
 }
 let indicatorWatcher: FSWatcher | null = null
 let watchedIndicatorsDir: string | null = null
+let previewDirectory: string | undefined
 /** Paths we wrote ourselves — ignore fs.watch echo briefly. */
 const selfWriteIgnoreUntil = new Map<string, number>()
 
@@ -385,6 +388,7 @@ function stopWatchingIndicators(): void {
   indicatorWatcher?.close()
   indicatorWatcher = null
   watchedIndicatorsDir = null
+  previewDirectory = undefined
 }
 
 function startWatchingIndicators(workspacePath: string, win: BrowserWindow | null): void {
@@ -534,6 +538,41 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.windowIsMaximized, (event): boolean => {
     return windowFromEvent(event)?.isMaximized() ?? false
+  })
+
+  ipcMain.handle(IPC.courses, async (_event, root: string, request: CourseRequest) => {
+    const active = () => watchedIndicatorsDir === resolve(root, 'indicators')
+    if (!active()) throw new Error('工作区已切换，请重新打开教材')
+    const templates = app.isPackaged ? join(process.resourcesPath, 'courses') : resolve(app.getAppPath(), '../courses')
+    const local = resolve(root, 'courses')
+    if (request.action === 'preview') {
+      const selected = await dialog.showOpenDialog({
+        title: '选择教材目录中的 course.json', properties: ['openFile'],
+        filters: [{ name: '教材清单', extensions: ['json'] }]
+      })
+      if (selected.canceled || !active()) return catalogue(templates, local)
+      const file = selected.filePaths[0]
+      if (basename(file) !== 'course.json') throw new Error('请选择 course.json')
+      previewDirectory = dirname(file)
+      return readCourseDirectory(previewDirectory)
+    }
+    if (request.action === 'previewChapter') {
+      if (!previewDirectory) throw new Error('请重新选择教材清单')
+      return readCourseDirectory(previewDirectory, request.chapter)
+    }
+    if (request.action === 'read') return readLesson(local, request.id, request.chapter)
+    if (request.action === 'add') await addCourse(templates, local, request.id)
+    if (request.action === 'remove') {
+      await removeCourse(templates, local, request.id, async path => {
+        const answer = await dialog.showMessageBox({
+          type: 'warning', buttons: ['取消', '移到回收站'], cancelId: 0, defaultId: 0,
+          message: '移除这份教材及其中的个人修改？',
+          detail: path + '\n只移除这个目录。其他教材、内置模板和已提取的指标不受影响。'
+        })
+        if (answer.response === 1 && active()) await shell.trashItem(path)
+      })
+    }
+    return catalogue(templates, local)
   })
 
   ipcMain.handle(IPC.openWorkspace, async (): Promise<WorkspaceResult | null> => {

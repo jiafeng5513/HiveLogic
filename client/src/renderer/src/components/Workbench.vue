@@ -11,6 +11,8 @@ import PanelToggle from './PanelToggle.vue'
 import LeftSidebar from './LeftSidebar.vue'
 import GridChartPanel from './GridChartPanel.vue'
 import SettingsTab from './SettingsTab.vue'
+import LearningPage from './LearningPage.vue'
+import { learningRoot } from '../stores/workspace'
 import NewTabPage from './NewTabPage.vue'
 import ScreenerPage from './ScreenerPage.vue'
 import IdeDock from './IdeDock.vue'
@@ -27,6 +29,7 @@ import {
 const { chrome } = useWindowChrome()
 
 const activeKind = computed(() => tabsStore.activeTab.value?.kind ?? null)
+const learningTabs = computed(() => tabsStore.state.tabs.filter(t => t.kind === 'learning'))
 const screenerAlive = ref(false)
 watch(
   activeKind,
@@ -130,6 +133,12 @@ const centerSize = computed(() => {
                 <div v-if="activeNewTabId" v-show="activeKind === 'newtab'" class="stage-layer">
                   <NewTabPage :tab-id="activeNewTabId" />
                 </div>
+                <template v-if="learningRoot.path">
+                  <div v-for="tab in learningTabs" :key="learningRoot.path + ':' + tab.id"
+                    v-show="tab.id === tabsStore.state.activeTabId" class="stage-layer">
+                    <LearningPage :root="learningRoot.path" :course-id="tab.courseId" :active="tab.id === tabsStore.state.activeTabId" />
+                  </div>
+                </template>
                 <div v-if="screenerAlive" v-show="activeKind === 'screener'" class="stage-layer">
                   <ScreenerPage />
                 </div>

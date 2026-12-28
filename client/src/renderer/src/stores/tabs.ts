@@ -47,7 +47,14 @@ export type ScreenerTab = {
   title: '筛选器'
 }
 
-export type AppTab = ChartTab | SettingsTab | NewTab | ScreenerTab
+export type LearningTab = {
+  id: string
+  kind: 'learning'
+  title: string
+  courseId?: string
+}
+
+export type AppTab = LearningTab | ChartTab | SettingsTab | NewTab | ScreenerTab
 
 const MAX_ALIVE_CHARTS = 5
 const DEFAULT_SYMBOL = 'BTCUSDT'
@@ -139,6 +146,23 @@ function openNewTab(options: { focus?: boolean; persistNow?: boolean } = {}): st
   if (options.persistNow !== false) persist()
   layoutStore.appendLog('打开新标签页')
   return tab.id
+}
+
+function openLearning(replaceTabId?: string, book?: { id: string; title: string }) {
+  const existing = state.tabs.find(t => t.kind === 'learning' && t.courseId === book?.id)
+  const index = state.tabs.findIndex(t => t.kind === 'newtab' && t.id === replaceTabId)
+  if (existing) {
+    if (index >= 0) state.tabs.splice(index, 1)
+    setActive(existing.id)
+    return
+  }
+  const tab: LearningTab = {
+    kind: 'learning', title: book?.title ?? '教学', courseId: book?.id,
+    id: index >= 0 ? state.tabs[index].id : newId('learning')
+  }
+  if (index >= 0) state.tabs.splice(index, 1, tab)
+  else state.tabs.push(tab)
+  setActive(tab.id)
 }
 
 function tabProduct(tab: ChartTab): ProductKind {
@@ -490,6 +514,8 @@ function clearWorkspaceSession(): void {
 
 function isValidTab(tab: AppTab): tab is AppTab {
   if (!tab || typeof tab !== 'object' || typeof tab.id !== 'string') return false
+  if (tab.kind === 'learning') return typeof tab.title === 'string' &&
+    (tab.courseId === undefined || typeof tab.courseId === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(tab.courseId))
   if (tab.kind === 'settings' || tab.kind === 'newtab' || tab.kind === 'screener') return true
   if (tab.kind === 'chart') {
     return typeof tab.symbol === 'string' && tab.symbol.length > 0
@@ -540,6 +566,7 @@ export const tabsStore = {
   chartTabs,
   activeChartSymbol,
   setActive,
+  openLearning,
   openNewTab,
   openChartTab,
   launchChartFromNewTab,

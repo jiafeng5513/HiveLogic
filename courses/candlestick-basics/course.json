@@ -1,0 +1,18 @@
+{
+  "id": "candlestick-basics",
+  "title": "日本蜡烛图技术基础",
+  "description": "读懂一根 K 线，再对比相同的长下影线出现在两段不同走势中的含义。两章均使用模拟数据。",
+  "version": "0.1.0",
+  "chapters": [
+    {
+      "id": "candle",
+      "title": "认识一根 K 线",
+      "file": "chapters/candle.md"
+    },
+    {
+      "id": "hammer",
+      "title": "锤子线与上吊线",
+      "file": "chapters/hammer.md"
+    }
+  ]
+}
