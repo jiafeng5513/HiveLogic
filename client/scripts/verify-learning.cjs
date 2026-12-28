@@ -7,6 +7,12 @@ const assert = require('node:assert/strict')
 if (!process.versions.electron) {
   const root = fs.mkdtempSync(join(tmpdir(), 'hive-learning-'))
   try {
+    if (process.argv.includes('--desktop')) {
+      const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, 'desktop'],
+        { stdio: 'inherit' })
+      assert.equal(child.status, 0, 'desktop')
+      return
+    }
     const workbench = process.argv.includes('--workbench')
     if (workbench) {
       const build = require('node:child_process').spawnSync(process.execPath,
@@ -61,15 +67,25 @@ if (phase === 'workbench') {
   fs.cpSync(book, copy, { recursive: true })
 }
 app.whenReady().then(() => {
+  if (phase === 'desktop') session.defaultSession.enableNetworkEmulation({ offline: true })
   session.defaultSession.webRequest.onBeforeRequest((details, done) =>
     done({ cancel: /^(https?|wss?):/.test(details.url) }))
 })
+if (phase === 'desktop') {
+  console.log('Temporary workspace', workspace)
+  console.log('Preview file', join(book, 'course.json'))
+  require('../out/main/index.js')
+  return
+}
 let cancelled = false
 const selections = [otherWorkspace, workspace]
-dialog.showOpenDialog = async options => ({
-  canceled: false, filePaths: [options.properties.includes('openDirectory') ? selections.shift() : join(book, 'course.json')]
-})
-dialog.showMessageBox = async options => {
+dialog.showOpenDialog = async (owner, options) => {
+  if (!options && owner.properties.includes('openDirectory')) return { canceled: false, filePaths: [selections.shift()] }
+  assert.equal(owner.webContents.isDestroyed(), false)
+  return { canceled: false, filePaths: [join(book, 'course.json')] }
+}
+dialog.showMessageBox = async (owner, options) => {
+  assert.equal(owner.webContents.isDestroyed(), false)
   if (phase === 'resume' && options.detail?.startsWith(copy + '\n')) return { response: 1 }
   cancelled = true
   return { response: 0 }

@@ -545,7 +545,7 @@ function registerIpc(): void {
 
   // Keep chapter changes, completion toggles and resets in arrival order.
   let progressQueue: Promise<void> = Promise.resolve()
-  ipcMain.handle(IPC.courses, async (_event, root: string, request: CourseRequest) => {
+  ipcMain.handle(IPC.courses, async (event, root: string, request: CourseRequest) => {
     const active = () => watchedIndicatorsDir === resolve(root, 'indicators')
     if (!active()) throw new Error('工作区已切换，请重新打开教材')
     const templates = app.isPackaged ? join(process.resourcesPath, 'courses') : resolve(app.getAppPath(), '../courses')
@@ -567,7 +567,9 @@ function registerIpc(): void {
       return { saved: true }
     }
     if (request.action === 'preview') {
-      const selected = await dialog.showOpenDialog({
+      const owner = windowFromEvent(event)
+      if (!owner) throw new Error('教材窗口已关闭')
+      const selected = await dialog.showOpenDialog(owner, {
         title: '选择教材目录中的 course.json', properties: ['openFile'],
         filters: [{ name: '教材清单', extensions: ['json'] }]
       })
@@ -585,12 +587,14 @@ function registerIpc(): void {
     if (request.action === 'add') await addCourse(templates, local, request.id)
     if (request.action === 'remove') {
       await removeCourse(templates, local, request.id, async path => {
-        const answer = await dialog.showMessageBox({
+        const owner = windowFromEvent(event)
+        if (!owner) throw new Error('教材窗口已关闭')
+        const answer = await dialog.showMessageBox(owner, {
           type: 'warning', buttons: ['取消', '移到回收站'], cancelId: 0, defaultId: 0,
           message: '移除这份教材及其中的个人修改？',
           detail: path + '\n只移除这个目录。学习进度、其他教材、内置模板和已提取的指标不受影响。'
         })
-        if (answer.response === 1 && active()) await shell.trashItem(path)
+        if (answer.response === 1 && !owner.isDestroyed() && active()) await shell.trashItem(path)
       })
     }
     return catalogue(templates, local)
