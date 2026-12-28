@@ -378,17 +378,15 @@ defineExpose({
 }
 
 .path {
-  position: absolute;
-  right: 8px;
-  bottom: 4px;
-  max-width: 70%;
+  flex: none;
+  min-width: 0;
+  padding: 2px 8px;
+  text-align: right;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-mono);
   font-size: 10px;
   opacity: 0.65;
-  pointer-events: none;
-  z-index: 1;
 }
 </style>

@@ -77,6 +77,10 @@ export function bindLanguage(path: string, model: editor.ITextModel) {
   const listener = model.onDidChangeContent(() => sync(path, model))
   return {
     move(next: string) {
+      if (next === path) return
+      // didClose may not publish a final empty diagnostic list for a renamed draft.
+      byFile.delete(path)
+      if (selectedProblem.value?.path === path) selectedProblem.value = undefined
       sync(path)
       path = next
       paths.set(model, next)

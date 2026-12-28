@@ -777,7 +777,11 @@ test('editor and logs move between real dock outlets without remounting', async 
           getModel() {return model}, hasTextFocus() {return true},
           getScrollTop() {return 43}, setScrollTop(x) {this.scroll = x},
           getLayoutInfo() {return {contentWidth: 400}}, revealLineInCenter() {},
-          changeViewZones(fn) {fn({addZone: z => { this.peek = z.domNode; return 'zone' }, removeZone: () => {this.peek = null}})},
+          changeViewZones(fn) {fn({addZone: z => {
+            this.peek = z.domNode
+            this.suppressMouseDown = z.suppressMouseDown
+            return 'zone'
+          }, removeZone: () => {this.peek = null}})},
           createDecorationsCollection() { return {clear: () => this.links = [], set: links => this.links = links} },
           onMouseMove(fn) {this.move = fn; return {dispose(){}}}, onMouseLeave() {return {dispose(){}}},
           onMouseDown(fn) {this.down = fn; return {dispose(){}}}, onKeyDown() {return {dispose(){}}},
@@ -829,6 +833,8 @@ test('editor and logs move between real dock outlets without remounting', async 
           import * as navigation from '/src/renderer/src/stores/editorNavigation'
           import {mouseHistory} from '/src/renderer/src/python/navigation'
           import {languageStatus} from '/src/renderer/src/stores/language'
+          import {byFile, selectedProblem} from '/src/renderer/src/stores/problems'
+          Object.assign(window, {byFile, selectedProblem})
           window.addEventListener('mousedown', mouseHistory, true)
           window.languageStatus = languageStatus
           import * as search from '/src/renderer/src/utils/editorSearch'
@@ -912,6 +918,13 @@ test('editor and logs move between real dock outlets without remounting', async 
   assert.equal(editor.peek, null)
   assert.equal(editor.scroll, 43)
   assert.equal(window.direction, undefined)
+  editor.down(pointer)
+  await settle()
+  assert.ok(!editor.suppressMouseDown, 'Monaco must not capture preview button clicks')
+  editor.peek.querySelector('button:last-of-type').click()
+  assert.equal(editor.peek, null)
+  assert.equal(window.destination.path, 'patterns.py')
+  window.destination = undefined
   pointer.event.altKey = false
   editor.down(pointer)
   await settle()
@@ -967,6 +980,9 @@ test('editor and logs move between real dock outlets without remounting', async 
   assert.equal(placement.activeDocument.value, 'file:demo/second.py')
   const moved = window.editor
   moved.setValue('draft to move')
+  const oldProblem = { path: 'demo/second.py', severity: 1 }
+  window.byFile.set(oldProblem.path, [oldProblem])
+  window.selectedProblem.value = oldProblem
   placement.movedFiles.set('file:demo/new.py', 'file:demo/second.py')
   store.moveEditor('demo/second.py', 'demo/new.py')
   await settle()
@@ -975,6 +991,8 @@ test('editor and logs move between real dock outlets without remounting', async 
   assert.equal(window.docs.modified('demo/second.py'), false)
   assert.equal(window.editor, moved)
   assert.equal(moved.value, 'draft to move')
+  assert.equal(window.byFile.has(oldProblem.path), false, 'moving a draft clears its old diagnostics')
+  assert.equal(window.selectedProblem.value, undefined)
   placement.movedFiles.set('file:demo/second.py', 'file:demo/new.py')
   store.moveEditor('demo/new.py', 'demo/second.py')
   await settle()

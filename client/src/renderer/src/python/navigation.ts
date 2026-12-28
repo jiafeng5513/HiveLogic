@@ -99,7 +99,8 @@ export function attachNavigation(editor: monaco.editor.IStandaloneCodeEditor) {
       node.append(pre)
     }
     editor.changeViewZones(accessor => {
-      zone = accessor.addZone({ afterLineNumber: line, heightInLines: body ? 10 : 2, domNode: node, suppressMouseDown: true })
+      // Let the preview buttons receive clicks without starting Monaco's text selection.
+      zone = accessor.addZone({ afterLineNumber: line, heightInLines: body ? 10 : 2, domNode: node })
     })
     editor.revealLineInCenter(line)
   }
