@@ -67,7 +67,7 @@ if (phase === 'workbench') {
   fs.cpSync(book, copy, { recursive: true })
 }
 app.whenReady().then(() => {
-  if (phase === 'desktop') session.defaultSession.enableNetworkEmulation({ offline: true })
+  if (phase !== 'workbench') session.defaultSession.enableNetworkEmulation({ offline: true })
   session.defaultSession.webRequest.onBeforeRequest((details, done) =>
     done({ cancel: /^(https?|wss?):/.test(details.url) }))
 })
@@ -115,6 +115,10 @@ app.on('browser-window-created', (_, win) => {
         win.destroy()
         app.quit()
         return
+      }
+      if (process.env.HIVE_CHECK_HOST_OFFLINE === '1') {
+        assert.equal(require('electron').net.isOnline(), false, 'host offline')
+        assert.equal(await win.webContents.executeJavaScript('navigator.onLine'), false, 'renderer offline')
       }
       await win.webContents.executeJavaScript('(' + exercise.toString() + ')("' + phase + '")')
       const record = JSON.parse(fs.readFileSync(join(workspace, '.hivelogic', 'learning', id + '.json')))

@@ -8,7 +8,7 @@ globalThis.localStorage = {
   setItem: (key, value) => { memory.set(key, String(value)) },
   removeItem: (key) => { memory.delete(key) }
 }
-if (!globalThis.navigator) {
+if (globalThis.navigator?.platform !== 'Win32') {
   Object.defineProperty(globalThis, 'navigator', { value: { platform: 'Win32' } })
 }
 

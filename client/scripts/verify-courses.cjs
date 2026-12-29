@@ -89,6 +89,9 @@ app.whenReady().then(async () => {
     await debug.sendCommand('Performance.enable')
     const listeners = async () => (await debug.sendCommand('Performance.getMetrics')).metrics
       .find(m => m.name === 'JSEventListeners').value
+    const heap = () => win.webContents.executeJavaScript('+(performance.memory.usedJSHeapSize / 1048576).toFixed(2)')
+    await debug.sendCommand('HeapProfiler.collectGarbage')
+    const baseline = await heap()
     const before = await listeners()
     const result = await win.webContents.executeJavaScript('window.probe()')
     assert.ok(result, 'Probe failed to initialize')
@@ -96,6 +99,7 @@ app.whenReady().then(async () => {
     // Wait for input debounce timers to settle before checking detached listeners.
     await new Promise(resolve => setTimeout(resolve, 1200))
     await debug.sendCommand('HeapProfiler.collectGarbage')
+    result.gcHeapMiB = [baseline, await heap()]
     result.listeners = [before, await listeners()]
     console.log(JSON.stringify({ ...result, requests }))
     assert.equal(result.reader, true)

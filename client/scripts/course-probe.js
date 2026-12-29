@@ -6,24 +6,28 @@ import LessonChart from '../src/renderer/src/components/LessonChart.vue'
 import bars from '../../courses/candlestick-basics/data/down.json'
 import other from '../../courses/candlestick-basics/data/up.json'
 
+const heapMiB = () => +(performance.memory.usedJSHeapSize / 1048576).toFixed(2)
+const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+
 window.probe = async () => {
   const charts = new Set()
   const { setData, destroy } = Chart.prototype
   Chart.prototype.setData = function (data) { charts.add(this); return setData.call(this, data) }
   Chart.prototype.destroy = function () { charts.delete(this); return destroy.call(this) }
   const count = ref(1)
-  const app = createApp({ render: () => Array.from({ length: count.value }, (_, i) =>
+  const makeArticle = () => createApp({ render: () => Array.from({ length: count.value }, (_, i) =>
     h('section', { key: i }, [
       h('p', '长文阅读。'.repeat(60)),
       h(LessonChart, { spec: { title: '模拟样本 ' + i, bars: i % 2 ? other : bars, timeframe: '1h' } })
     ])
   ) })
-  const metrics = { live: [], elapsedMs: [], heapMiB: [] }
+  const app = makeArticle()
+  const metrics = { live: [], elapsedMs: [], heapMiB: [], readerHeapMiB: {} }
   async function measure(start) {
     await nextTick()
-    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+    await frames()
     metrics.elapsedMs.push(Math.round(performance.now() - start))
-    metrics.heapMiB.push(Math.round(performance.memory.usedJSHeapSize / 1048576))
+    metrics.heapMiB.push(heapMiB())
     metrics.live.push(charts.size)
   }
   const initial = performance.now()
@@ -50,13 +54,20 @@ window.probe = async () => {
   const end = performance.now()
   app.unmount()
   await measure(end)
-  try { metrics.reader = await verifyReader(charts) }
+  const article = makeArticle()
+  const start = performance.now()
+  article.mount('#root')
+  await frames()
+  metrics.longMountMs = Math.round(performance.now() - start)
+  if (charts.size !== 12 || [...charts].some(c => !c.getVisibleTimeRange())) throw Error('long article')
+  article.unmount()
+  try { metrics.reader = await verifyReader(charts, metrics) }
   catch (e) { throw new Error(e.stack + ' ' + [...document.querySelectorAll('button')].map(b => b.innerText).join('|')) }
   metrics.canvas = document.querySelectorAll('canvas').length
   return metrics
 }
 
-async function verifyReader(charts) {
+async function verifyReader(charts, metrics) {
   const root = document.querySelector('#root')
   root.style.cssText = 'width:390px;height:640px'
   const mount = courseId => {
@@ -84,15 +95,19 @@ async function verifyReader(charts) {
   await until('add', () => button('打开教材'))
   app.unmount()
   const id = 'candlestick-basics'
+  const opened = performance.now()
   app = mount(id)
   await until('first chapter', () => button('下一章') && root.querySelector('table'))
+  await frames()
+  metrics.firstChapterMs = Math.round(performance.now() - opened)
+  metrics.readerHeapMiB.first = heapMiB()
   button('标记本章完成').click()
   button('下一章').click()
   await until('questions only', () => charts.size === 4 && button('上一章'))
   const reader = root.querySelector('.reading')
   const history = [...charts].find(c => c.getData().at(-1).time === Date.UTC(2018, 1, 2))
-  const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
   await frames()
+  metrics.readerHeapMiB.second = heapMiB()
   const initial = JSON.stringify(history.getVisibleTimeRange())
   if (history.getVisibleTimeRange().from !== Date.UTC(2018, 0, 23)) throw Error('initial range clipped ' + initial)
   const plot = reader.querySelector('.plot')
@@ -107,8 +122,10 @@ async function verifyReader(charts) {
   const initialTime = time.textContent
   await mouse('mouseMoved')
   await until('crosshair', () => time.textContent !== initialTime)
-  await mouse('mouseWheel', { deltaX: 0, deltaY: 60 })
+  // Small pixel deltas approximate a trackpad scroll, including its deceleration.
+  for (const deltaY of [16, 16, 12, 8, 5, 3]) await mouse('mouseWheel', { deltaX: 0, deltaY })
   await until('scroll page', () => reader.scrollTop > position)
+  await frames()
   if (view() !== original) throw Error('plain wheel zoomed chart')
   const scrolled = reader.scrollTop
   for (let i = 0; i < 5; i++) await mouse('mouseWheel', { modifiers: 2, deltaX: 0, deltaY: -120 })
@@ -154,6 +171,8 @@ async function verifyReader(charts) {
   await nextTick()
   if (root.querySelector('form') || !reader.scrollTop) throw Error('cancel or anchor failed')
   app.unmount()
+  await frames()
+  metrics.readerHeapMiB.closed = heapMiB()
   app = mount(id)
   await until('resume', () => button('上一章') && root.querySelector('.reading')?.scrollTop > 0)
   app.unmount()
