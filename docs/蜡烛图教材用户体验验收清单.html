@@ -1,0 +1,45 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HiveLogic · 教材体验记录</title>
+<style>
+*{box-sizing:border-box}body{background:#f2f5f4;color:#183338;margin:auto;max-width:800px;font:16px/1.7 system-ui;padding:16px}header{position:sticky;top:0;background:#f2f5f4;padding:10px 0;border-bottom:1px solid #c9d7d4}button,select,textarea{border-radius:8px;padding:8px;border:1px solid #bfd1ce;font:inherit;color:inherit;background:white}button{background:#075f55;color:white;float:right;cursor:pointer}small{display:block;color:#526965}h1{font-size:26px}summary{font-weight:700;font-size:19px;cursor:pointer;padding:15px 0}details{border-bottom:1px solid #c9d7d4}article{background:white;padding:18px;border-radius:14px;margin-bottom:12px}h3{margin:0 0 10px;color:#066256}label{display:flex;align-items:start;gap:14px;margin-bottom:14px}textarea{width:100%;resize:vertical}select{font-size:14px}select:valid{background:#e0f4eb} @media(max-width:520px){label{flex-direction:column;gap:4px}small{font-size:11px}}
+</style>
+<header><button id="out">导出记录</button><b id="progress"></b><small id="state"></small></header>
+<h1>蜡烛图教程 · 第 3～20 章</h1>
+<p>HiveLogic　0.6.1　／　先用教材做，再合上提示讲一遍。选做项单独记录。核对依据在倒数第二栏，完成后再展开。</p>
+<main></main>
+<script>
+const data=
+[["开始前", ["记录方式　勾选表示已体验，每章另记结果。独立＝仅靠正文和界面完成并能解释；提示＝展开解答或求助后完成；受阻＝仍无法完成；未测＝跳过或条件不足。选做题单记，允许只走读图路线。熟悉代码的体验者可另标「凭经验」。"], [["检查项", ["在「教学」确认已添加 0.6.1。旧工作区副本不会自动升级，需要时用新工作区添加，保留原来的进度和脚本。", "记录日期、应用版本、屏幕缩放、工作区、Python 状态（未配置／已有／未知）。已有可用环境就保留，把首次安装记为「未测」。", "准备一张有历史数据的行情图，记下来源、品种、周期、UTC 起止时间。比较修改前后时固定区间，使用已收盘的 K 线。", "首次操作只用教材和界面。卡住时先记下当时的想法，再回读、看提示或求助。遇到环境阻断，继续纸笔题，把依赖环境的任务标为「受阻」。"]]]], ["第一轮 · 从纸笔到第一次改代码", [], [["03　让计算机寻找长下影线", ["不读完整源码，先手算两根历史样本。倍数从 2 改成 3，预测哪根会落选。", "按教材找到 Python 环境，指出当前选用哪一个、从哪里看出可以运行。若未通过，找出第一条错误，看看能否知道下一步该做什么。", "从教材取得指标，在个人行情上让圆点出现，再关闭和重新启用。记下第一次以为「已经运行」的时刻。", "找到倍数，依次试 1、2、3、5，再恢复 2。每次确认改动已生效。没有变化时，能否判断该检查哪个样本或控件？"]], ["04　同一种外形，两种定义", ["找到振幅版个人文件。先圈出正文要求改的那个比较符，预测等号会影响哪一根，再修改、保存、切回行情核对。", "恢复原条件并验证。若改错，能否找回可运行版本？记下是否弄混文件名、指标显示名、参数面板和编辑器。"]], ["05　给形态补上趋势", ["画出间隔为 7 时的两个比较点和观察根。说出至少需要几根，历史不够时怎么写。", "找到代码里代表这三个位置的写法。能否用日常语言区分「给一个名字赋值」和「判断两个值相等」？"]]]], ["第二轮 · 从看懂条件到独立改写", [], [["06　吞没形态", ["遮住影线，只比较实体。开关从严格切到宽松再恢复，解释哪组会变。能否说清函数接收什么、交回什么，以及正文三行能否单独运行？"]], ["07　乌云盖顶与刺透形态", ["手算前一根实体中点。取消跳空要求后，指出一个新增和一个仍落选的样本，分别解释原因。记录是否能分清前收、前低和中点。"]], ["08　十字线", ["依次预测 0%、10%、20% 的筛选结果。解释这次把数字调大与第 3 章有什么不同，并判断振幅为零时怎么办。"]], ["09　早晨之星与黄昏之星", ["逐根揭晓三根组合，指出最早何时能标记。再加一根，检查旧点是否应该移动。若下标看不懂，试着把每个下标换成图上时间。"]], ["10　我的形态工具箱", ["只启用工具箱，解释同一根为何有多个符号。关闭再打开「显示单根十字线」，预测哪些符号会受影响。", "选做｜另取文件名，只启用副本。先不展开提示，尝试把固定的 10% 变成可调参数。记下第一个不知道该在哪里改的地方。", "选做｜检查开关和数字框是否能同时使用。试 10 → 9 → 10，与原版同区间比较。若失败，能否找到出错行或恢复原版？"]]]], ["第三轮 · 解释为什么有点或没点", [], [["11　前期高低点", ["指出计算参考线用了哪几根，窗口移动后移走了谁。用 04:00 的开、低、收解释它与前高的关系，能否分清线和点的用途？"]], ["12　趋势与均线", ["在 07:00 的标记处，指出实际比较的两个均线值及其时刻。改变端点间隔，解释两种趋势判断为什么可能相反。"]], ["13　成交量", ["找一根有长下影却无放量方块的线。分别遇到量不足、零成交量、缺失数据时，能否判断哪些结论还成立？"]], ["14　条件组合", ["每次只放宽一个要求，再恢复。指出 04、05、06 各被哪一项挡住。能否用一句话解释「关掉要求」之后筛选规则如何变化？", "选做｜改成只允许从上方接近或刚好触及，检查负差值会不会混进来。下一章开始前确认用回原规则。"]], ["15　假突破与失效", ["填完 03、07 两行。分别指出触及、跌破、收在下方以及确认时刻。能否区分「窗口内无」和「待定」？", "选做｜把观察期从三根缩成两根，先预测第三根才发生的事件会怎样，再检查标记。"]]]], ["第四轮 · 从数点到验证假设", [], [["16　检验一个问题", ["不看汇总，逐行算 A 段命中组和未命中组的分子、分母。指出最后一个候选为何这样处理，再从一个结算方块找回观察根。"]], ["17　参数实验", ["在同一段数据比较不同倍数。解释四倍与五倍的差别，并找出一个出现在多组里的样本。能否说明为什么不能直接挑出「最好」的一档？"]], ["18　样本外复查", ["先写下条件和预期再看 B 段。若已看过，记为回顾练习。指出新收一根后两段边界怎么动，以及改过规则后下一次该用哪段资料验证。"]]]], ["第五轮 · 从指标到策略和报告", [], [["19　从指标到策略", ["先在纸上跟一笔交易，标出外形命中、发出请求、可能成交三个时刻。说出持仓期间再出现圆点时会怎样。", "选做上机｜仅凭正文新建独立策略，替换模板、保存并找到它。记下是否知道从哪一行复制到哪一行、是否保留缩进、有没有误用指标文件。", "选做上机｜运行前核对行情、倍数、持有根数、模拟资金、数量、单边费率和滑点。确认能先配置再运行，能分辨指标参数和策略参数。", "选做上机｜从一次决策追到成交及对应交易。没有成交时，找证据说明是未发请求、预算不足、没有下一根开盘，还是没有信号。", "选做上机｜保留首份结果，只改滑点重跑。检查区间和成交笔数是否相同，解释一次买价或卖价变化。记录是否误以为保存后旧报告会自动刷新。"]], ["20　第一次独立研究", ["不照抄范例，写三句话交代数据和规则、有效样本和结果、还缺什么证据。挑一行从原始价格复算到结算时刻。", "对照指标表格，指出可见候选行与全窗统计的区别。换成收盘跌破时，能否指出要换哪个价格、保留哪个参照值？", "选做｜用第 19 章的报告对账，区分已平仓盈亏、剩余现金和持仓市值。若指标与策略结果不同，先核对区间及起始仓位。"]]]], ["每轮结束 · 在 MacBook 上复查", [], [["检查项", ["在常用窗口宽度下用触控板阅读长代码和表格，能否看清行首缩进、行尾条件与最后一列？复制后有没有漏行？", "从教材切到编辑器、行情或报告再返回，能否找回刚才的小节、品种和副本？至少一次关闭并重新打开教材，核对续读位置。", "哪个术语第一次出现时只能猜？哪一步必须看答案才知道怎么操作？关掉提示后，能否换一根线或换一个参数独立重做？"]]]], ["完成后再看 · 核对依据", ["下面的时间和数字只用于教材固定样本。个人行情按相同规则核对，点数和成交次数可以不同。个人代码不会重绘教材插图。", "章节　用来定位困难的核对点", "| --- | --- |", "03　两根下影约为实体的 3.32、2.34 倍。三倍只保留前者。预览只读，添加后才能提取，复制后还要启用，改参数后移开输入焦点。", "04～05　严格大于改成大于等于，只新增 01:00。Mac 用 ⌘S 保存。间隔 7 跨 8 个时刻，加观察根共 9 根。", "06～09　放宽吞没新增 02:00。取消跳空要求新增 03:00，末组仍卡在中点。十字线比例是上限，零振幅单独处理。三根形态到末根收盘才确认。", "10　加参数要处理导入、参数声明和函数调用。固定图 04:00 在 9% 时菱形消失、圆点保留，恢复 10% 后菱形回来。", "11～13　前高 110，04:00 开 113、低 103、收 114。第 12 章比较 05、06 的均线 113 和 111。第 13 章按约定遇零跳过，缺字段要查数据来源。", "14～15　原版分别只放宽位置、量能、外形，依次找回 04、05、06。观察未满时不能把尚未发生的事记为窗口内无。", "16～18　A 段两倍命中组 3/5，另有 1 次待定，未命中组 4/4。四倍 0/1，五倍无有效样本。「冻结倍数」仍可改，已看过的资料不能当作新样本。", "19　「基础回测」直接运行，「回测配置」先设置。倍数 2、持有 3 根、资金 1000、代码数量 1、单边费率框填 0.1 表示 0.1%、初始滑点 0。A 段 6 次命中、5 次成交、2 笔已平仓、1 笔未平仓。", "20　只替换后三根的比较字段，观察根仍取低点。候选最多展示最近六条，末行统计全窗。A 段期末现金 893.484 加持仓市值 103 得权益 996.484。"], []], ["体验后反馈", [], [["最早无法独立完成的是第＿＿章，停在＿＿。读者当时以为＿＿。", []], ["最需要补一张截图或一个演示的是＿＿。最需要补一个生活化例子的是＿＿。", []], ["即使做对也无法解释的是＿＿。能合上教材独立重做的是＿＿。", []], ["受阻及未测项＿＿。希望优先解决的三处＿＿、＿＿、＿＿。", []]]]];
+const main=document.querySelector('main'),key='hivelogic.061.ux',fields=[]
+let saved=[]
+try{saved=JSON.parse(localStorage.getItem(key))||[]}catch{}
+function add(parent,tag,t=''){const e=document.createElement(tag);e.textContent=t;parent.append(e);return e}
+function bind(e){e.value=saved[fields.length]||'';fields.push(e);e.oninput=update}
+data.forEach(([title,notes,groups],i)=>{
+ const section=add(main,'details');section.open=i<2;add(section,'summary',title)
+ notes.forEach(n=>add(section,'p',n))
+ groups.forEach(([h,tasks],j)=>{
+ const card=add(section,'article');add(card,'h3',h)
+ tasks.forEach(t=>{const l=add(card,'label'),s=add(l,'select');s.required=true
+ ;['待记录','独立','凭经验','需提示','理解困难','受阻','未测'].forEach((v,k)=>s.add(new Option(v,k?v:'')));bind(s);add(l,'span',t)})
+ const a=add(card,'textarea');a.rows=3;a.placeholder=i===0?'日期、机器和环境、行情区间':i===8?'写下反馈…':'耗时、第一次停顿、当时以为…实际看到…靠什么继续？能独立重做吗？';a.setAttribute('aria-label',h+' 记录');bind(a)
+ })
+})
+function update(){
+ const n=fields.filter(e=>e.tagName==='SELECT')
+ document.querySelector('#progress').textContent='已记录 '+n.filter(e=>e.value).length+' / '+n.length+' 项'
+ const msg=document.querySelector('#state')
+ try{localStorage.setItem(key,JSON.stringify(fields.map(e=>e.value)));msg.textContent='已存本浏览器，请定期导出备份'}catch{msg.textContent='无法保存，请在关闭前导出'}
+}
+update()
+document.querySelector('#out').onclick=()=>{
+ let lines=['# HiveLogic 0.6.1 体验记录',new Date().toLocaleString()]
+ for(const d of main.children){if(!d.querySelector('article'))continue
+ lines.push('','## '+d.firstChild.textContent)
+ for(const c of d.querySelectorAll('article')){
+ lines.push('','### '+c.firstChild.textContent)
+ for(const l of c.querySelectorAll('label'))lines.push('- 【'+(l.firstChild.value||'待记录')+'】'+l.lastChild.textContent)
+ lines.push(c.querySelector('textarea').value)
+ }}
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/plain;charset=utf-8'}));a.download='HiveLogic-体验记录.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)
+}
+</script></html>
