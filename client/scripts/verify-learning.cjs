@@ -37,7 +37,9 @@ const id = 'candlestick-basics'
 const experiments = [
   ['long_shadow.py', '让计算机寻找长下影线'], ['shadow_range.py', '同一种外形，两种定义'],
   ['shadow_context.py', '给形态补上趋势'], ['engulf.py', '吞没形态'], ['midpoint.py', '乌云盖顶与刺透形态'],
-  ['doji.py', '十字线'], ['stars.py', '早晨之星与黄昏之星'], ['toolbox.py', '我的形态工具箱']
+  ['doji.py', '十字线'], ['stars.py', '早晨之星与黄昏之星'], ['toolbox.py', '我的形态工具箱'],
+  ['levels.py', '前期高低点'], ['average.py', '趋势与均线'], ['volume.py', '成交量'],
+  ['filters.py', '条件组合'], ['failure.py', '假突破与失效']
 ]
 const book = join(root, 'courses', id)
 const copy = join(workspace, 'courses', id)

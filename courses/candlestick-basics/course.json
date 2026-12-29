@@ -1,8 +1,8 @@
 {
   "id": "candlestick-basics",
   "title": "日本蜡烛图技术基础",
-  "description": "从读懂一根 K 线到制作自己的形态工具箱。用十章离线图表练习外形、趋势和多根组合，配置 Python 后可提取、修改并核对个人指标。",
-  "version": "0.4.0",
+  "description": "从一根 K 线到组合形态，再用前期高低点、均线和成交量筛选样本，追踪信号何时失效。十五章可离线读图，配置 Python 后可提取并修改个人指标。",
+  "version": "0.5.0",
   "chapters": [
     {
       "id": "candle",
@@ -53,6 +53,31 @@
       "id": "toolbox",
       "title": "我的形态工具箱",
       "file": "chapters/toolbox.md"
+    },
+    {
+      "id": "levels",
+      "title": "前期高低点",
+      "file": "chapters/levels.md"
+    },
+    {
+      "id": "average",
+      "title": "趋势与均线",
+      "file": "chapters/average.md"
+    },
+    {
+      "id": "volume",
+      "title": "成交量",
+      "file": "chapters/volume.md"
+    },
+    {
+      "id": "filters",
+      "title": "条件组合",
+      "file": "chapters/filters.md"
+    },
+    {
+      "id": "failure",
+      "title": "假突破与失效",
+      "file": "chapters/failure.md"
     }
   ]
 }

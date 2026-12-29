@@ -1,0 +1,6 @@
+{
+  "title": "八小时观察窗",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/screen.json"
+}

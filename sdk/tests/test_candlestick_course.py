@@ -98,9 +98,13 @@ def test_pattern_exercises(calculate, name, inputs, hits):
     assert [i for i, value in enumerate(layer) if value is not None] == hits
 
 
-@pytest.mark.parametrize("name", ["engulf", "midpoint", "doji", "stars", "toolbox"])
+@pytest.mark.parametrize("name", [
+    "engulf", "midpoint", "doji", "stars", "toolbox",
+    "levels", "average", "volume", "filters", "failure",
+])
 def test_no_early_or_retroactive_marks(calculate, name):
-    rows = sample("overlap" if name == "toolbox" else name)
+    case = "breach" if name in ("levels", "average", "volume", "filters", "failure") else name
+    rows = sample("overlap" if case == "toolbox" else case)
     complete = calculate(name, rows)
     for end in range(1, len(rows) + 1):
         assert calculate(name, rows[:end]) == {k: v[:end] for k, v in complete.items()}
@@ -131,3 +135,68 @@ def test_toolbox_matches_standalone(calculate, case):
         }
     reference["十字"] = [None] * len(rows)
     assert calculate("toolbox", rows, show_single=False) == reference
+
+
+def marked(values):
+    return [i for i, value in enumerate(values) if value is not None]
+
+
+def test_prior_levels_and_distance(calculate):
+    rows = sample("screen")
+    lines = calculate("levels", rows)
+    assert lines["前低"] == [None] * 3 + [100, 101, 101, 101, 101]
+    assert lines["前高"] == [None] * 3 + [111, 110, 115, 115, 115]
+    assert marked(lines["靠近前低"]) == [3, 5, 6, 7]
+    assert marked(calculate("levels", rows, distance=0)["靠近前低"]) == [6]
+    shorter = calculate("levels", rows, period=2)
+    assert (shorter["前低"][-1], shorter["前高"][-1]) == (101, 113)
+
+
+def test_endpoint_vs_sma(calculate):
+    rows = sample("screen")
+    lines = calculate("average", rows)
+    assert lines["收盘均线"] == [None, 107.5, 106.5, 105.5, 110, 113, 111, 108]
+    assert marked(lines["此前方向相反"]) == [7]
+    assert not marked(calculate("average", rows, length=3)["此前方向相反"])
+    assert 7 in marked(calculate("average", rows, gap=1, length=3)["此前方向相反"])
+
+
+@pytest.mark.parametrize("percent,hits", [(150, [3, 4, 6, 7]), (155, [3, 4, 6]), (180, [3, 4])])
+def test_relative_volume(calculate, percent, hits):
+    assert marked(calculate("volume", sample("screen"), percent=percent)["达到量能门槛"]) == hits
+
+
+def test_zero_volume_in_current_and_baseline(calculate):
+    rows = sample("screen")
+    rows[5]["volume"] = 0
+    assert marked(calculate("volume", rows)["达到量能门槛"]) == [3, 4]
+    assert marked(calculate("filters", rows)["保留样本"]) == [3]
+    assert marked(calculate("filters", rows, volume=False)["保留样本"]) == [3, 5, 7]
+    assert marked(calculate("failure", rows)["观察根"]) == [3]
+    for row in rows:
+        row["volume"] = 0
+    assert not marked(calculate("volume", rows)["达到量能门槛"])
+
+
+@pytest.mark.parametrize("disabled,hits", [
+    ((), [3, 7]), (("shape",), [3, 6, 7]), (("level",), [3, 4, 7]),
+    (("volume",), [3, 5, 7]), (("volume", "level"), [3, 4, 5, 7]),
+    (("shape", "level", "volume"), [3, 4, 5, 6, 7]),
+])
+def test_filter_switches(calculate, disabled, hits):
+    layers = calculate("filters", sample("screen"), **dict.fromkeys(disabled, False))
+    assert marked(layers["保留样本"]) == hits
+
+
+def test_three_distinct_events_and_expiry(calculate):
+    rows = sample("breach")
+    assert rows[:8] == sample("screen")
+    events = calculate("failure", rows)
+    assert events["观察根"] == calculate("filters", rows)["保留样本"]
+    assert {name: marked(values) for name, values in events.items()} == {
+        "观察根": [3, 7], "首次触及": [6, 8], "首次跌破": [9], "首次收在下方": [10]
+    }
+    rows[8].update(low=98, close=99)
+    events = calculate("failure", rows)
+    assert marked(events["首次触及"]) == [6, 8]
+    assert marked(events["首次跌破"]) == marked(events["首次收在下方"]) == [8]
