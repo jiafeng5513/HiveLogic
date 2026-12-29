@@ -2,7 +2,8 @@ import { tabsStore as tabs } from '../src/renderer/src/stores/tabs'
 import { chartHosts } from '../src/renderer/src/stores/chartHosts'
 import { workspaceStore as ws } from '../src/renderer/src/stores/workspace'
 import { modified } from '../src/renderer/src/stores/editorDocuments'
-import { requestStudy } from '../src/renderer/src/stores/study'
+import trainingBars from '../../courses/candlestick-basics/data/train.json'
+import { activeConfig, requestStudy } from '../src/renderer/src/stores/study'
 import { dockLayout } from '../src/renderer/src/stores/dockLayout'
 import { pluginKey } from '@tradecanvas/chart'
 import { editor, Uri } from 'monaco-editor'
@@ -66,6 +67,18 @@ window.checkWorkbench = async () => {
   if (model.isDisposed() || model.getValue() !== draft || !modified(path)) throw Error('editor changed')
   if (JSON.stringify(dockLayout) !== layout) throw Error('dock changed')
   if (!button('取消固定') || markers.size !== 2) throw Error('report changed')
+  chart.setData(trainingBars)
+  requestStudy('shadow_hold.py', true)
+  const lesson = await wait('course configuration', () => {
+    const config = activeConfig.value
+    return config?.strategy === 'shadow_hold.py' && config.schema && !config.busy && config
+  })
+  Object.assign(lesson.draft, { initialCash: 1000, feePercent: 0.1, slipPercent: 0, local: false })
+  lesson.run()
+  await wait('course fills', () => button('成交明细 5'))
+  const trades = await wait('course trades', () => button('交易记录 2'))
+  trades.click()
+  await wait('course open position', () => document.body.innerText.includes('另有 1 笔未平仓'))
   await window.api.pythonStop()
-  return 'Workbench OK: 80 bars, pinned report, fill plugins, unsaved model, Dock'
+  return 'Workbench OK: 80 bars, pinned report, fill plugins, unsaved model, Dock, chapter 19: 5 fills / 2 closed / 1 open'
 }

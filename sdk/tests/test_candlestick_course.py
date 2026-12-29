@@ -1,11 +1,13 @@
 """Run the same standalone files learners extract, including a live last bar."""
 import json
+from decimal import Decimal
 from pathlib import Path
 from shutil import copyfile
 
 import pytest
 
 from hivelogic.runtime import run_calculate
+from hivelogic.study import study
 
 BOOK = Path(__file__).resolve().parents[2] / "courses" / "candlestick-basics"
 
@@ -19,7 +21,7 @@ def calculate(tmp_path):
     scripts = tmp_path / "indicators"
     scripts.mkdir()
 
-    def run(name, rows, *, daily=False, live=False, **inputs):
+    def run(name, rows, *, daily=False, live=False, table=False, **inputs):
         path = scripts / f"{name}.py"
         copyfile(BOOK / "examples" / path.name, path)
         duration = 86_400_000 if daily else 3_600_000
@@ -29,6 +31,10 @@ def calculate(tmp_path):
                          timeframe="1d" if daily else "1h",
                          asOfMs=rows[-1]["time"] + duration - int(live)))
         assert not result.diagnostics, result.diagnostics
+        if table:
+            cells = result.drawings[0]["cells"]
+            return [[c["text"] for c in cells if c["row"] == row]
+                    for row in sorted({c["row"] for c in cells})][1:]
         return {p["title"]: result.series[p["key"]] for p in result.meta["plots"]}
 
     return run
@@ -200,3 +206,81 @@ def test_three_distinct_events_and_expiry(calculate):
     events = calculate("failure", rows)
     assert marked(events["首次触及"]) == [6, 8]
     assert marked(events["首次跌破"]) == marked(events["首次收在下方"]) == [8]
+
+
+def test_event_denominator_and_completion(calculate):
+    rows = sample("train")
+    flags = calculate("events", rows)
+    assert marked(flags["候选"]) == [0, 2, 4, 6, 8, 10]
+    assert marked(flags["候选三根内跌破"]) == [3, 7, 11]
+    assert calculate("events", rows, table=True) == [
+        ["命中", "3/5 (60.0%)", "1"], ["未命中", "4/4 (100.0%)", "2"]]
+    # A breach after two bars stays pending until the third closes.
+    assert calculate("events", rows[:4], live=True, table=True)[0] == ["命中", "无样本", "2"]
+    rows[2]["low"] = 100
+    assert calculate("events", rows[:4], table=True)[0] == ["命中", "0/1 (0.0%)", "1"]
+
+
+def test_parameter_table_and_audit(calculate):
+    rows = sample("train")
+    assert calculate("sweep", rows, table=True) == [
+        ["1", "8", "1", "5/7 (71.4%)"], ["2", "6", "1", "3/5 (60.0%)"],
+        ["3", "3", "0", "1/3 (33.3%)"], ["5", "0", "0", "无样本"]]
+    audit = calculate("audit", rows, table=True)
+    assert [r[0] for r in audit[:-1]] == ["11", "9", "7", "5", "3", "1"]
+    assert [r[2] for r in audit[:-1]] == ["跌破", "未破", "跌破", "未破", "跌破", "待定"]
+    assert audit[-1] == ["全窗", "待定 1", "3/5 (60.0%)"]
+    assert calculate("audit", rows, ratio=4, table=True)[-1][-1] == "0/1 (0.0%)"
+
+
+def test_separate_holdout(calculate):
+    a, b = sample("train"), sample("holdout")
+    assert b[0]["time"] == a[-1]["time"] + 3600000
+    assert calculate("split", a + b, table=True) == [
+        ["A", "3", "1/3 (33.3%)"], ["B", "3", "2/3 (66.7%)"]]
+    assert calculate("split", a + b, ratio=2, table=True)[0] == ["A", "5", "3/5 (60.0%)"]
+    assert calculate("split", a + b, live=True, table=True)[0][0] == "历史不足"
+    assert calculate("events", a + b, table=True) == calculate("events", b, table=True)
+
+
+@pytest.fixture
+def replay_lesson(tmp_path):
+    root = tmp_path.resolve()
+    (root / "strategies").mkdir()
+    chapter = (BOOK / "chapters/signals.md").read_text(encoding="utf8")
+    source = chapter.split("```python\n")[1].split("```")[0]
+    (root / "strategies/shadow_hold.py").write_text(source, encoding="utf8")
+
+    def replay(rows, **settings):
+        request = dict(strategy="shadow_hold.py", bars=rows, asOfMs=rows[-1]["time"] + 3600000,
+                       initialCash=1000, feeRate=0.001, slippage=0, exchange="okx",
+                       product="spot", symbol="BTC-USDT", timeframe="1h")
+        return study(root, {**request, **settings})
+
+    return replay
+
+
+def test_course_strategy_report(replay_lesson, calculate):
+    rows = sample("train")
+    assert rows[:5] == sample("replay")
+    report = replay_lesson(rows)
+    signals = calculate("signals", rows)["原始候选（未检查仓位）"]
+    assert [s["checks"]["外形命中"] for s in report["decisions"]] == [v is not None for v in signals]
+    assert [f["time"] for f in report["fills"]] == [rows[i]["time"] for i in (1, 4, 5, 8, 9)]
+    assert [Decimal(f["price"]) for f in report["fills"]] == [104, 103, 102, 102, 105]
+    assert [Decimal(t["pnl"]) for t in report["performance"]["trades"]] == [
+        Decimal("-1.207"), Decimal("-0.204")]
+    assert report["decisions"][-1]["status"] == "no_next_open"
+    assert Decimal(report["equity"]) == Decimal("996.484")
+    assert Decimal(report["performance"]["unrealized"]) == Decimal("-2.105")
+
+
+def test_course_trade_boundaries(replay_lesson):
+    rows = sample("replay")
+    partial = replay_lesson(rows[:4])
+    assert len(partial["fills"]) == 1
+    assert partial["decisions"][-1]["status"] == "no_next_open"
+    assert not replay_lesson(rows, initialCash=100)["fills"]
+    buy, sell = replay_lesson(rows, slippage=0.001)["fills"]
+    assert Decimal(buy["price"]) == Decimal("104.104")
+    assert Decimal(sell["price"]) == Decimal("102.897")

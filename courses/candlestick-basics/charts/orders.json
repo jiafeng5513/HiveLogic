@@ -1,0 +1,28 @@
+{
+  "title": "A 段 · 核对五次成交",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/train.json",
+  "markers": [
+    {
+      "time": 1704070800000,
+      "label": "买入"
+    },
+    {
+      "time": 1704081600000,
+      "label": "卖出"
+    },
+    {
+      "time": 1704085200000,
+      "label": "买入"
+    },
+    {
+      "time": 1704096000000,
+      "label": "卖出"
+    },
+    {
+      "time": 1704099600000,
+      "label": "买入"
+    }
+  ]
+}

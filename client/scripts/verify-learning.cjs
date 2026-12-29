@@ -39,7 +39,9 @@ const experiments = [
   ['shadow_context.py', '给形态补上趋势'], ['engulf.py', '吞没形态'], ['midpoint.py', '乌云盖顶与刺透形态'],
   ['doji.py', '十字线'], ['stars.py', '早晨之星与黄昏之星'], ['toolbox.py', '我的形态工具箱'],
   ['levels.py', '前期高低点'], ['average.py', '趋势与均线'], ['volume.py', '成交量'],
-  ['filters.py', '条件组合'], ['failure.py', '假突破与失效']
+  ['filters.py', '条件组合'], ['failure.py', '假突破与失效'],
+  ['events.py', '检验一个问题'], ['sweep.py', '参数实验'], ['split.py', '样本外复查'],
+  ['signals.py', '从指标到策略'], ['audit.py', '第一次独立研究']
 ]
 const book = join(root, 'courses', id)
 const copy = join(workspace, 'courses', id)
@@ -72,6 +74,11 @@ if (phase === 'workbench') {
     fs.cpSync(resolve('../workspace', file), join(workspace, file))
   }
   fs.cpSync(book, copy, { recursive: true })
+  // Exercise the exact chapter 19 listing in this disposable test workspace only.
+  const chapter = fs.readFileSync(join(book, 'chapters', 'signals.md'), 'utf8')
+  const strategy = chapter.match(/^```python\r?\n([\s\S]*?)^```\r?$/m)
+  assert.ok(strategy, 'missing course strategy')
+  fs.writeFileSync(join(workspace, 'strategies', 'shadow_hold.py'), strategy[1])
 }
 app.whenReady().then(() => {
   if (phase !== 'workbench') session.defaultSession.enableNetworkEmulation({ offline: true })

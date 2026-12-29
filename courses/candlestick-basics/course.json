@@ -1,8 +1,8 @@
 {
   "id": "candlestick-basics",
   "title": "日本蜡烛图技术基础",
-  "description": "从一根 K 线到组合形态，再用前期高低点、均线和成交量筛选样本，追踪信号何时失效。十五章可离线读图，配置 Python 后可提取并修改个人指标。",
-  "version": "0.5.0",
+  "description": "从一根 K 线到第一次独立研究。二十章离线读图，配套 Python 自定义指标、策略编写与回测核对练习。",
+  "version": "0.6.0",
   "chapters": [
     {
       "id": "candle",
@@ -78,6 +78,31 @@
       "id": "failure",
       "title": "假突破与失效",
       "file": "chapters/failure.md"
+    },
+    {
+      "id": "events",
+      "title": "检验一个问题",
+      "file": "chapters/events.md"
+    },
+    {
+      "id": "sweep",
+      "title": "参数实验",
+      "file": "chapters/sweep.md"
+    },
+    {
+      "id": "split",
+      "title": "样本外复查",
+      "file": "chapters/split.md"
+    },
+    {
+      "id": "signals",
+      "title": "从指标到策略",
+      "file": "chapters/signals.md"
+    },
+    {
+      "id": "audit",
+      "title": "第一次独立研究",
+      "file": "chapters/audit.md"
     }
   ]
 }
