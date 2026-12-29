@@ -9,10 +9,10 @@ class Params(Inputs):
 
 @indicator("长下影线练习", overlay=True, lookback=1)
 def calculate(ctx: IndicatorContext[Params]) -> None:
-    flags = []
-    for bar in ctx.bars.closed:
+    flags = [False] * len(ctx.bars)
+    for i, bar in enumerate(ctx.bars.closed):
         body = abs(bar.close - bar.open)
         lower = min(bar.open, bar.close) - bar.low
         upper = bar.high - max(bar.open, bar.close)
-        flags.append(body > 0 and lower >= ctx.inputs.ratio * body and upper <= body)
+        flags[i] = (body > 0 and lower >= ctx.inputs.ratio * body and upper <= body)
     ctx.plot.marker(flags, "长下影", shape=Shape.DOT, position=Position.BELOW_BAR)

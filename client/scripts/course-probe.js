@@ -175,9 +175,20 @@ async function verifyReader(charts, metrics) {
   metrics.readerHeapMiB.closed = heapMiB()
   app = mount(id)
   await until('resume', () => button('上一章') && root.querySelector('.reading')?.scrollTop > 0)
+  for (const [title, count] of [['让计算机寻找长下影线', 2], ['同一种外形，两种定义', 1], ['给形态补上趋势', 3]]) {
+    button('下一章').click()
+    await until(title, () => root.querySelector('article h1')?.textContent === title && charts.size === count)
+    for (const details of root.querySelectorAll('article details')) details.open = true
+    await frames()
+    const page = root.querySelector('.reading')
+    if (!button('提取到个人指标') || !page.querySelector('table') || page.scrollWidth > page.clientWidth) {
+      throw Error('chapter layout or example: ' + title)
+    }
+  }
+  await until('historical outcome', () => charts.size === 4)
   app.unmount()
   app = mount()
-  await until('saved', () => button('继续学习') && root.innerText.includes('1 / 2'))
+  await until('saved', () => button('继续学习') && root.innerText.includes('1 / 5'))
   button('重置进度').click()
   await nextTick()
   button('确认重置').click()

@@ -105,7 +105,8 @@ test('progress follows IDs across revisions and stays local after removal or res
   const book = JSON.parse(await readFile(file, 'utf8'))
   await saveProgress(a, id, { chapter: 'hammer', section: '参考资料', completed: ['candle', 'candle', 'gone'] })
   assert.equal((await readLesson(b, id)).course.progress, undefined)
-  book.chapters.reverse()
+  // Simulate the original two-chapter edition, then delete the saved chapter.
+  book.chapters = book.chapters.filter(ch => ['candle', 'hammer'].includes(ch.id)).reverse()
   book.version = '2'
   await writeFile(file, JSON.stringify(book))
   assert.deepEqual((await readLesson(a, id)).course.progress,

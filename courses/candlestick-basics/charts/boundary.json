@@ -1,0 +1,6 @@
+{
+  "title": "四根试样 · 从左到右编号 1 至 4",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/boundary.json"
+}

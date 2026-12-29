@@ -123,6 +123,9 @@ app.on('browser-window-created', (_, win) => {
       await win.webContents.executeJavaScript('(' + exercise.toString() + ')("' + phase + '")')
       const record = JSON.parse(fs.readFileSync(join(workspace, '.hivelogic', 'learning', id + '.json')))
       assert.equal(record.chapter, 'hammer')
+      for (const file of ['long_shadow.py', 'shadow_range.py', 'shadow_context.py']) {
+        assert.deepEqual(fs.readFileSync(join(workspace, 'indicators', file)), fs.readFileSync(join(book, 'examples', file)))
+      }
       assert.deepEqual(record.completed, ['candle'])
       assert.equal(fs.existsSync(join(copy, 'course.json')), phase === 'read')
       assert.ok(fs.existsSync(join(book, 'course.json')))
@@ -183,6 +186,18 @@ async function exercise(phase) {
     await click('标记本章完成')
     await click('下一章')
     await wait('charts', () => visible('article figure canvas').length >= 4)
+    for (const [file, title] of [['long_shadow.py', '让计算机寻找长下影线'],
+      ['shadow_range.py', '同一种外形，两种定义'], ['shadow_context.py', '给形态补上趋势']]) {
+      await click('下一章')
+      await wait(title, () => document.querySelector('article h1')?.textContent === title)
+      const source = await wait(file, () => document.querySelector('article details pre')?.closest('details'))
+      source.open = true
+      await click('提取到个人指标')
+      await click('确认复制')
+      await wait('copied ' + file, () => document.querySelector('article [role=status]')?.textContent.includes(file))
+    }
+    await click('锤子线与上吊线')
+    await wait('back to chapter two', () => visible('article figure canvas').length >= 4)
     await click('教材管理')
     const other = await wait('second', () => visible('.book').find(b => b.innerText.includes('另一本教材') && b.querySelector('button')))
     other.querySelector('button').click()
