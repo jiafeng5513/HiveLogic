@@ -1,6 +1,8 @@
 import { tabsStore as tabs } from '../src/renderer/src/stores/tabs'
 import { chartHosts } from '../src/renderer/src/stores/chartHosts'
 import { workspaceStore as ws } from '../src/renderer/src/stores/workspace'
+import { leftDockStore } from '../src/renderer/src/stores/leftDock'
+import { getLivePythonPlugins } from '../src/renderer/src/python/orchestrator'
 import { modified } from '../src/renderer/src/stores/editorDocuments'
 import trainingBars from '../../courses/candlestick-basics/data/train.json'
 import { activeConfig, requestStudy } from '../src/renderer/src/stores/study'
@@ -79,6 +81,26 @@ window.checkWorkbench = async () => {
   const trades = await wait('course trades', () => button('交易记录 2'))
   trades.click()
   await wait('course open position', () => document.body.innerText.includes('另有 1 笔未平仓'))
+  // Use the same A segment for the chapter 3 parameter experiment.
+  leftDockStore.openBuiltin('indicators')
+  const toggle = await wait('indicator switch', () =>
+    document.querySelector('.indicator-row input[aria-label*="long_shadow"]'))
+  if (!toggle.checked) toggle.click()
+  leftDockStore.openBuiltin('params')
+  const field = await wait('ratio parameter', () => [...document.querySelectorAll('label.param')]
+    .find(label => label.textContent.includes('下影线最少为实体的倍数'))?.querySelector('input'))
+  const verifyHits = expected => wait('ratio hits ' + expected, () => {
+    const plugins = getLivePythonPlugins(chart)
+    const study = plugins && [...plugins.values()].find(p => p.descriptor.name === '长下影线练习')
+    return study?.series.signal?.filter(value => value != null).length === expected
+  })
+  await verifyHits(6)
+  for (const [ratio, count] of [[3, 3], [2, 6]]) {
+    field.value = String(ratio)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    field.dispatchEvent(new Event('change', { bubbles: true }))
+    await verifyHits(count)
+  }
   await window.api.pythonStop()
-  return 'Workbench OK: 80 bars, pinned report, fill plugins, unsaved model, Dock, chapter 19: 5 fills / 2 closed / 1 open'
+  return 'Workbench OK: 80 bars, pinned report, fill plugins, unsaved model, Dock, ratio hits 6/3/6, chapter 19: 5 fills / 2 closed / 1 open'
 }

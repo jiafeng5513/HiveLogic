@@ -2,7 +2,7 @@
   "id": "candlestick-basics",
   "title": "日本蜡烛图技术基础",
   "description": "从一根 K 线到第一次独立研究。二十章离线读图，配套 Python 自定义指标、策略编写与回测核对练习。",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "chapters": [
     {
       "id": "candle",

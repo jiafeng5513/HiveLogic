@@ -74,6 +74,7 @@ if (phase === 'workbench') {
     fs.cpSync(resolve('../workspace', file), join(workspace, file))
   }
   fs.cpSync(book, copy, { recursive: true })
+  fs.cpSync(join(book, 'examples', 'long_shadow.py'), join(workspace, 'indicators', 'long_shadow.py'))
   // Exercise the exact chapter 19 listing in this disposable test workspace only.
   const chapter = fs.readFileSync(join(book, 'chapters', 'signals.md'), 'utf8')
   const strategy = chapter.match(/^```python\r?\n([\s\S]*?)^```\r?$/m)

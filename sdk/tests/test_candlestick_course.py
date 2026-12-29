@@ -21,9 +21,15 @@ def calculate(tmp_path):
     scripts = tmp_path / "indicators"
     scripts.mkdir()
 
-    def run(name, rows, *, daily=False, live=False, table=False, **inputs):
+    def run(name, rows, *, daily=False, live=False, table=False, edits=(), **inputs):
         path = scripts / f"{name}.py"
         copyfile(BOOK / "examples" / path.name, path)
+        if edits:
+            source = path.read_text(encoding="utf8")
+            for old, new in edits:
+                assert source.count(old) == 1
+                source = source.replace(old, new)
+            path.write_text(source, encoding="utf8")
         duration = 86_400_000 if daily else 3_600_000
         result = run_calculate(
             request_id="course", script_path=str(path), bars=rows, inputs=inputs,
@@ -284,3 +290,47 @@ def test_course_trade_boundaries(replay_lesson):
     buy, sell = replay_lesson(rows, slippage=0.001)["fills"]
     assert Decimal(buy["price"]) == Decimal("104.104")
     assert Decimal(sell["price"]) == Decimal("102.897")
+
+
+def test_first_edits(calculate):
+    relaxed = calculate("shadow_range", sample("boundary"),
+                        edits=[("3 * lower > 2", "3 * lower >= 2")])
+    assert marked(relaxed["超过全长三分之二"]) == [1, 2]
+    minimum = calculate("doji", sample("doji"), edits=[("span > 0", "span >= 2")])
+    assert marked(minimum["十字"]) == [0, 2]
+
+
+def test_toolbox_homework(calculate):
+    chapter = (BOOK / "chapters/toolbox.md").read_text(encoding="utf8")
+    field = next(line for line in chapter.split("`") if line.startswith("limit = Int("))
+    extra = chapter.split("```python\n")[-1].split("```")[0]
+    edits = [
+        ("Bool, IndicatorContext", "Bool, Int, IndicatorContext"),
+        ("class Params(Inputs):", f"class Params(Inputs):\n    {field}"),
+        ("doji(bars[i], 10)", "doji(bars[i], ctx.inputs.limit)"),
+        ("position=Position.TOP)", "position=Position.TOP)\n" + extra),
+    ]
+    for limit, show, expected in [(10, True, [4]), (9, True, []), (10, False, [])]:
+        layers = calculate("toolbox", sample("overlap"), edits=edits, limit=limit, show_single=show)
+        assert marked(layers["吞没且十字"]) == expected
+        assert marked(layers["吞没"]) == [2, 4]
+
+
+def test_screening_homework(calculate):
+    chapter = (BOOK / "chapters/filters.md").read_text(encoding="utf8")
+    replacement = chapter.split("```python\n")[-1].split("```")[0]
+    edits = [("        near = abs(bar.low - min(b.low for b in prior)) <= 1\n", replacement)]
+    assert marked(calculate("filters", sample("screen"), edits=edits)["保留样本"]) == [3]
+    assert marked(calculate("filters", sample("screen"), edits=edits, level=False)["保留样本"]) == [3, 4, 7]
+    result = calculate("failure", sample("breach"), edits=[("max(3, i - 3)", "max(3, i - 2)")])
+    assert {k: marked(v) for k, v in result.items()} == {
+        "观察根": [3, 7], "首次触及": [8], "首次跌破": [9], "首次收在下方": []
+    }
+
+
+def test_research_homework(calculate):
+    rows = sample("train")
+    sweep = calculate("sweep", rows, table=True, edits=[("(1, 2, 3, 5)", "(1, 2, 3, 4, 5)")])
+    assert sweep[-2] == ["4", "1", "0", "0/1 (0.0%)"]
+    audit = calculate("audit", rows, table=True, edits=[("bars[j].low", "bars[j].close")])
+    assert audit[-1] == ["全窗", "待定 1", "0/5 (0.0%)"]
