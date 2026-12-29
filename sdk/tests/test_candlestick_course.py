@@ -78,3 +78,56 @@ def test_history_boundary_and_future(calculate):
     before = calculate("shadow_context", sample("down"))
     after = calculate("shadow_context", sample("after"))
     assert before == {k: v[:-3] for k, v in after.items()}
+
+
+@pytest.mark.parametrize("name,inputs,hits", [
+    ("engulf", {}, [1]),
+    ("engulf", {"strict": False}, [1, 2]),
+    ("midpoint", {}, [1]),
+    ("midpoint", {"gap": False}, [1, 3]),
+    ("doji", {"percent": 0}, [2, 4]),
+    ("doji", {}, [0, 2, 4]),
+    ("doji", {"percent": 20}, [0, 1, 2, 4]),
+    ("stars", {}, [2, 5]),
+    ("stars", {"percent": 10}, [2, 5]),
+    ("stars", {"percent": 9}, []),
+])
+def test_pattern_exercises(calculate, name, inputs, hits):
+    rows = sample(name)
+    layer, = calculate(name, rows, **inputs).values()
+    assert [i for i, value in enumerate(layer) if value is not None] == hits
+
+
+@pytest.mark.parametrize("name", ["engulf", "midpoint", "doji", "stars", "toolbox"])
+def test_no_early_or_retroactive_marks(calculate, name):
+    rows = sample("overlap" if name == "toolbox" else name)
+    complete = calculate(name, rows)
+    for end in range(1, len(rows) + 1):
+        assert calculate(name, rows[:end]) == {k: v[:end] for k, v in complete.items()}
+        assert calculate(name, rows[:end], live=True) == {
+            k: v[:end - 1] + [None] for k, v in complete.items()
+        }
+
+
+def test_reveal_starts_with_question(calculate):
+    assert sample("stars")[:2] == sample("pair")
+    for close in (104, 105, 107):
+        rows = sample("stars")[:3]
+        rows[-1]["close"] = close
+        assert (calculate("stars", rows)["星形组合"][-1] is not None) == (close > 105)
+
+
+@pytest.mark.parametrize("case", ["engulf", "midpoint", "doji", "stars", "overlap"])
+def test_toolbox_matches_standalone(calculate, case):
+    rows = sample(case)
+    reference = {}
+    for name in ("engulf", "midpoint", "doji", "stars"):
+        reference.update(calculate(name, rows))
+    assert calculate("toolbox", rows) == reference
+    if case == "overlap":
+        assert {key: [i for i, x in enumerate(values) if x is not None]
+                for key, values in reference.items()} == {
+            "吞没": [2, 4], "穿过中点": [], "十字": [4], "星形组合": [2]
+        }
+    reference["十字"] = [None] * len(rows)
+    assert calculate("toolbox", rows, show_single=False) == reference

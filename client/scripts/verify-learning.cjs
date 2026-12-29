@@ -34,6 +34,11 @@ const [, , root, phase] = process.argv
 const workspace = join(root, 'workspace')
 const otherWorkspace = join(root, 'other-workspace')
 const id = 'candlestick-basics'
+const experiments = [
+  ['long_shadow.py', '让计算机寻找长下影线'], ['shadow_range.py', '同一种外形，两种定义'],
+  ['shadow_context.py', '给形态补上趋势'], ['engulf.py', '吞没形态'], ['midpoint.py', '乌云盖顶与刺透形态'],
+  ['doji.py', '十字线'], ['stars.py', '早晨之星与黄昏之星'], ['toolbox.py', '我的形态工具箱']
+]
 const book = join(root, 'courses', id)
 const copy = join(workspace, 'courses', id)
 const profile = join(root, 'profile')
@@ -120,10 +125,10 @@ app.on('browser-window-created', (_, win) => {
         assert.equal(require('electron').net.isOnline(), false, 'host offline')
         assert.equal(await win.webContents.executeJavaScript('navigator.onLine'), false, 'renderer offline')
       }
-      await win.webContents.executeJavaScript('(' + exercise.toString() + ')("' + phase + '")')
+      await win.webContents.executeJavaScript('(' + exercise.toString() + ')("' + phase + '",' + JSON.stringify(experiments) + ')')
       const record = JSON.parse(fs.readFileSync(join(workspace, '.hivelogic', 'learning', id + '.json')))
       assert.equal(record.chapter, 'hammer')
-      for (const file of ['long_shadow.py', 'shadow_range.py', 'shadow_context.py']) {
+      for (const [file] of experiments) {
         assert.deepEqual(fs.readFileSync(join(workspace, 'indicators', file)), fs.readFileSync(join(book, 'examples', file)))
       }
       assert.deepEqual(record.completed, ['candle'])
@@ -154,7 +159,7 @@ setTimeout(() => {
 }, 38000).unref()
 require('../out/main/index.js')
 
-async function exercise(phase) {
+async function exercise(phase, experiments) {
   const visible = selector => [...document.querySelectorAll(selector)].filter(x => x.getClientRects().length)
   const button = label => visible('button').find(b => !b.disabled && b.innerText.includes(label))
   const tab = title => visible('[role=tab]').find(el => el.innerText.includes(title))
@@ -186,8 +191,7 @@ async function exercise(phase) {
     await click('标记本章完成')
     await click('下一章')
     await wait('charts', () => visible('article figure canvas').length >= 4)
-    for (const [file, title] of [['long_shadow.py', '让计算机寻找长下影线'],
-      ['shadow_range.py', '同一种外形，两种定义'], ['shadow_context.py', '给形态补上趋势']]) {
+    for (const [file, title] of experiments) {
       await click('下一章')
       await wait(title, () => document.querySelector('article h1')?.textContent === title)
       const source = await wait(file, () => document.querySelector('article details pre')?.closest('details'))

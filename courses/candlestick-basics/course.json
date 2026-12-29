@@ -1,8 +1,8 @@
 {
   "id": "candlestick-basics",
   "title": "日本蜡烛图技术基础",
-  "description": "从读懂一根 K 线到亲手修改长下影线指标。用模拟和历史行情比较两种定义，再加入趋势判断。五章均可离线读图，编程实验需配置 Python。",
-  "version": "0.3.0",
+  "description": "从读懂一根 K 线到制作自己的形态工具箱。用十章离线图表练习外形、趋势和多根组合，配置 Python 后可提取、修改并核对个人指标。",
+  "version": "0.4.0",
   "chapters": [
     {
       "id": "candle",
@@ -28,6 +28,31 @@
       "id": "context",
       "title": "给形态补上趋势",
       "file": "chapters/context.md"
+    },
+    {
+      "id": "engulf",
+      "title": "吞没形态",
+      "file": "chapters/engulf.md"
+    },
+    {
+      "id": "midpoint",
+      "title": "乌云盖顶与刺透形态",
+      "file": "chapters/midpoint.md"
+    },
+    {
+      "id": "doji",
+      "title": "十字线",
+      "file": "chapters/doji.md"
+    },
+    {
+      "id": "stars",
+      "title": "早晨之星与黄昏之星",
+      "file": "chapters/stars.md"
+    },
+    {
+      "id": "toolbox",
+      "title": "我的形态工具箱",
+      "file": "chapters/toolbox.md"
     }
   ]
 }

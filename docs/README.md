@@ -9,7 +9,7 @@
 | 当前做到哪一步 | [总体规划](./implementation/02-总体规划.md)记录里程碑，[待办事项](./待办事项.md)跟踪尚未验收的工作 |
 | 接手编辑器和快捷键 | [计划 16 的修复与复验记录](./implementation/16-Python编辑器与语言智能服务.md#修复与复验记录)，再看更新后的人工检查清单 |
 | 编写和验证研究脚本 | [算法复用](./implementation/12-Python个人算法库与策略基础架构设计.md) → [SDK 声明](./implementation/15-Python%20SDK%20声明体系与开发体验重构.md) → [回测](./implementation/10-策略回测.md) |
-| 体验交互式教材 | 从新标签页进入「教学」。参见[验收记录](./implementation/18-交互式教材与教学工作台.md#第二轮实施与验证)、[教材创作指南](./教材创作指南.md)、[蜡烛图教材内容规划](./蜡烛图教材内容规划.md)及[五章教材](../courses/candlestick-basics/course.json)。[多窗口](./implementation/17-多窗口与多屏工作区.md)仍未排期 |
+| 体验交互式教材 | 从新标签页进入「教学」。参见[验收记录](./implementation/18-交互式教材与教学工作台.md#第二轮实施与验证)、[教材创作指南](./教材创作指南.md)、[蜡烛图教材内容规划](./蜡烛图教材内容规划.md)及[十章教材](../courses/candlestick-basics/course.json)。[多窗口](./implementation/17-多窗口与多屏工作区.md)仍未排期 |
 
 ## 目录分工
 

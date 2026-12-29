@@ -175,20 +175,26 @@ async function verifyReader(charts, metrics) {
   metrics.readerHeapMiB.closed = heapMiB()
   app = mount(id)
   await until('resume', () => button('上一章') && root.querySelector('.reading')?.scrollTop > 0)
-  for (const [title, count] of [['让计算机寻找长下影线', 2], ['同一种外形，两种定义', 1], ['给形态补上趋势', 3]]) {
+  const experiments = [
+    ['让计算机寻找长下影线', 2], ['同一种外形，两种定义', 1], ['给形态补上趋势', 3, 1],
+    ['吞没形态', 1], ['乌云盖顶与刺透形态', 1], ['十字线', 1],
+    ['早晨之星与黄昏之星', 1, 1], ['我的形态工具箱', 1]
+  ]
+  for (const [title, count, reveals = 0] of experiments) {
     button('下一章').click()
     await until(title, () => root.querySelector('article h1')?.textContent === title && charts.size === count)
     for (const details of root.querySelectorAll('article details')) details.open = true
+    await until('expanded ' + title, () => charts.size === count + reveals)
     await frames()
     const page = root.querySelector('.reading')
     if (!button('提取到个人指标') || !page.querySelector('table') || page.scrollWidth > page.clientWidth) {
       throw Error('chapter layout or example: ' + title)
     }
   }
-  await until('historical outcome', () => charts.size === 4)
+  if (button('下一章')) throw Error('unverified chapter')
   app.unmount()
   app = mount()
-  await until('saved', () => button('继续学习') && root.innerText.includes('1 / 5'))
+  await until('saved', () => button('继续学习') && root.innerText.includes('1 / ' + (experiments.length + 2)))
   button('重置进度').click()
   await nextTick()
   button('确认重置').click()

@@ -1,0 +1,6 @@
+{
+  "title": "同一根的两张标签",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/overlap.json"
+}
