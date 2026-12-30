@@ -1,0 +1,6 @@
+{
+  "title": "第一步 · 截至 12:00",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/neck-wick.json"
+}

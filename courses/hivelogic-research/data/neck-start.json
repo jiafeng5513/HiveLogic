@@ -1,0 +1,138 @@
+[
+  {
+    "time": 1704049200000,
+    "open": 82,
+    "high": 88,
+    "low": 81,
+    "close": 87,
+    "volume": 0
+  },
+  {
+    "time": 1704052800000,
+    "open": 87,
+    "high": 91,
+    "low": 86,
+    "close": 90,
+    "volume": 0
+  },
+  {
+    "time": 1704056400000,
+    "open": 90,
+    "high": 96,
+    "low": 89,
+    "close": 95,
+    "volume": 0
+  },
+  {
+    "time": 1704060000000,
+    "open": 95,
+    "high": 96,
+    "low": 93,
+    "close": 94,
+    "volume": 0
+  },
+  {
+    "time": 1704063600000,
+    "open": 94,
+    "high": 100,
+    "low": 93,
+    "close": 99,
+    "volume": 0
+  },
+  {
+    "time": 1704067200000,
+    "open": 99,
+    "high": 104,
+    "low": 98,
+    "close": 103,
+    "volume": 0
+  },
+  {
+    "time": 1704070800000,
+    "open": 103,
+    "high": 107,
+    "low": 102,
+    "close": 106,
+    "volume": 0
+  },
+  {
+    "time": 1704074400000,
+    "open": 106,
+    "high": 110,
+    "low": 105,
+    "close": 108,
+    "volume": 0
+  },
+  {
+    "time": 1704078000000,
+    "open": 108,
+    "high": 109,
+    "low": 103,
+    "close": 104,
+    "volume": 0
+  },
+  {
+    "time": 1704081600000,
+    "open": 104,
+    "high": 105,
+    "low": 100,
+    "close": 102,
+    "volume": 0
+  },
+  {
+    "time": 1704085200000,
+    "open": 102,
+    "high": 112,
+    "low": 101,
+    "close": 111,
+    "volume": 0
+  },
+  {
+    "time": 1704088800000,
+    "open": 111,
+    "high": 118,
+    "low": 110,
+    "close": 115,
+    "volume": 0
+  },
+  {
+    "time": 1704092400000,
+    "open": 115,
+    "high": 116,
+    "low": 106,
+    "close": 107,
+    "volume": 0
+  },
+  {
+    "time": 1704096000000,
+    "open": 107,
+    "high": 108,
+    "low": 102,
+    "close": 104,
+    "volume": 0
+  },
+  {
+    "time": 1704099600000,
+    "open": 104,
+    "high": 109,
+    "low": 103,
+    "close": 108,
+    "volume": 0
+  },
+  {
+    "time": 1704103200000,
+    "open": 108,
+    "high": 111,
+    "low": 107,
+    "close": 110,
+    "volume": 0
+  },
+  {
+    "time": 1704106800000,
+    "open": 110,
+    "high": 110,
+    "low": 105,
+    "close": 106,
+    "volume": 0
+  }
+]

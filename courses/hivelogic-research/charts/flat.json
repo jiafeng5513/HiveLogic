@@ -1,0 +1,6 @@
+{
+  "title": "样本 C · 两个端点之间",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/flat.json"
+}

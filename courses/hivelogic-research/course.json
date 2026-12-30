@@ -1,0 +1,108 @@
+{
+  "id": "hivelogic-research",
+  "title": "使用 HiveLogic 进行量化技术分析 · 第三册",
+  "description": "从手算一根 K 线到复查一项研究。配套可提取 Python 指标、样本外练习和模拟策略对账。",
+  "version": "0.1.0",
+  "chapters": [
+    {
+      "id": "start",
+      "title": "从教材到工作台",
+      "file": "chapters/start.md"
+    },
+    {
+      "id": "direction",
+      "title": "用 Python 表达一根线",
+      "file": "chapters/direction.md"
+    },
+    {
+      "id": "ratio",
+      "title": "参数、标记和已收盘序列",
+      "file": "chapters/ratio.md"
+    },
+    {
+      "id": "range",
+      "title": "两套 Pinbar 口径",
+      "file": "chapters/range.md"
+    },
+    {
+      "id": "context",
+      "title": "趋势窗口与时间",
+      "file": "chapters/context.md"
+    },
+    {
+      "id": "engulf",
+      "title": "双根函数 · 吞没、乌云盖顶与刺透",
+      "file": "chapters/engulf.md"
+    },
+    {
+      "id": "harami",
+      "title": "写一个孕线识别器",
+      "file": "chapters/harami.md"
+    },
+    {
+      "id": "stars",
+      "title": "十字、星位与三根滑窗",
+      "file": "chapters/stars.md"
+    },
+    {
+      "id": "toolbox",
+      "title": "把多个判断装进工具箱",
+      "file": "chapters/toolbox.md"
+    },
+    {
+      "id": "average",
+      "title": "滚动位置、均线与预热",
+      "file": "chapters/average.md"
+    },
+    {
+      "id": "filters",
+      "title": "量能和多条件筛选",
+      "file": "chapters/filters.md"
+    },
+    {
+      "id": "failure",
+      "title": "固定低点、假突破与斜颈线",
+      "file": "chapters/failure.md"
+    },
+    {
+      "id": "question",
+      "title": "在打开后续图以前写研究卡",
+      "file": "chapters/question.md"
+    },
+    {
+      "id": "events",
+      "title": "逐根统计与到期结算",
+      "file": "chapters/events.md"
+    },
+    {
+      "id": "sweep",
+      "title": "参数实验与选择偏差",
+      "file": "chapters/sweep.md"
+    },
+    {
+      "id": "split",
+      "title": "样本外复查与边界",
+      "file": "chapters/split.md"
+    },
+    {
+      "id": "provenance",
+      "title": "把课堂实验带到真实行情",
+      "file": "chapters/provenance.md"
+    },
+    {
+      "id": "signals",
+      "title": "选修 · 从标记到模拟策略",
+      "file": "chapters/signals.md"
+    },
+    {
+      "id": "report",
+      "title": "选修 · 从成交明细核对期末权益",
+      "file": "chapters/report.md"
+    },
+    {
+      "id": "audit",
+      "title": "独立研究与复现报告",
+      "file": "chapters/audit.md"
+    }
+  ]
+}

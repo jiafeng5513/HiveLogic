@@ -12,6 +12,12 @@ from hivelogic.study import study
 BOOK = Path(__file__).resolve().parents[2] / "courses" / "candlestick-basics"
 
 
+@pytest.fixture(autouse=True, params=["candlestick-basics", "hivelogic-research"])
+def edition(request, monkeypatch):
+    """Read the actual attachments, data and embedded strategy from each edition."""
+    monkeypatch.setattr(request.module, "BOOK", BOOK.parent / request.param)
+
+
 def sample(name):
     return json.loads((BOOK / "data" / f"{name}.json").read_text(encoding="utf8"))
 
@@ -21,7 +27,7 @@ def calculate(tmp_path):
     scripts = tmp_path / "indicators"
     scripts.mkdir()
 
-    def run(name, rows, *, daily=False, live=False, table=False, edits=(), **inputs):
+    def run(name, rows, *, daily=False, live=False, table=False, edits=(), expected_error=None, **inputs):
         path = scripts / f"{name}.py"
         copyfile(BOOK / "examples" / path.name, path)
         if edits:
@@ -36,6 +42,9 @@ def calculate(tmp_path):
             context=dict(exchange="okx", product="spot", symbol="BTC-USDT",
                          timeframe="1d" if daily else "1h",
                          asOfMs=rows[-1]["time"] + duration - int(live)))
+        if expected_error is not None:
+            assert result.diagnostics and expected_error in result.diagnostics.message
+            return
         assert not result.diagnostics, result.diagnostics
         if table:
             cells = result.drawings[0]["cells"]
@@ -334,3 +343,87 @@ def test_research_homework(calculate):
     assert sweep[-2] == ["4", "1", "0", "0/1 (0.0%)"]
     audit = calculate("audit", rows, table=True, edits=[("bars[j].low", "bars[j].close")])
     assert audit[-1] == ["全窗", "待定 1", "0/5 (0.0%)"]
+
+
+@pytest.mark.parametrize("edition", ["hivelogic-research"], indirect=True)
+class TestResearchCourse:
+    def test_direction(self, calculate):
+        layers = calculate("direction", sample("trace"))
+        assert [marked(layers[k]) for k in ("收高", "收低", "开收相等")] == [[0], [1], [2]]
+
+    @pytest.mark.parametrize("name,case", [
+        ("direction", "trace"), ("harami", "harami-a"),
+        ("toolbox_plus", "harami-a"), ("neckline", "neck-close"),
+    ])
+    def test_live_tip(self, name, case, calculate):
+        rows = sample(case)
+        complete = calculate(name, rows)
+        live = calculate(name, rows, live=True)
+        assert live == {k: v[:-1] + [None] for k, v in complete.items()}
+
+    @pytest.mark.parametrize("ohlc,ordinary,cross,inside", [
+        ((103, 114, 102, 106), True, False, False),
+        ((106, 108, 101, 103), True, False, True),
+        ((102, 108, 101, 107), True, False, True),
+        ((102, 108, 101, 108), False, False, True),
+        ((105, 108, 102, 105), False, True, True),
+        ((105, 105, 105, 105), False, True, True),
+        ((99, 108, 99, 106), False, False, True),
+        ((100, 108, 99, 103), False, False, True),
+    ])
+    def test_harami(self, calculate, ohlc, ordinary, cross, inside):
+        rows = sample("harami-a")
+        rows[-1].update(zip(("open", "high", "low", "close"), ohlc))
+        for opposite in (False, True):
+            plots = calculate("harami", rows, opposite=opposite)
+            match = ordinary and (not opposite or ohlc[-1] > ohlc[0])
+            expected = {"普通包孕": match, "十字孕线": cross, "全幅内包": inside,
+                        "看涨候选": match or cross, "看跌候选": False}
+            assert {k: v[-1] is not None for k, v in plots.items()} == expected
+            assert all(v[0] is None for v in plots.values())
+
+    def test_short_context(self, calculate):
+        rows = sample("harami-b")
+        assert calculate("harami", rows)["看跌候选"][-1] is not None
+        short = calculate("harami", rows[-2:])
+        assert short["普通包孕"][-1] is not None
+        assert short["看跌候选"][-1] is None
+
+    @pytest.mark.parametrize("case", ["harami-a", "harami-b", "overlap", "doji", "stars", "engulf", "midpoint"])
+    def test_extension(self, calculate, case):
+        rows = sample(case)
+        original = calculate("toolbox", rows)
+        new = calculate("toolbox_plus", rows)
+        standalone = calculate("harami", rows)
+        assert marked(new.pop("包孕外形")) == sorted(
+            marked(standalone["普通包孕"]) + marked(standalone["十字孕线"]))
+        assert new == original
+        off = calculate("toolbox_plus", rows, show_harami=False)
+        assert not marked(off.pop("包孕外形"))
+        assert off == original
+
+    def test_neckline(self, calculate):
+        start = sample("neck-start")
+        assert all(not marked(v) for v in calculate("neckline", start).values())
+        base = sample("neck-close")
+        outputs = calculate("neckline", base)
+        assert outputs["已知颈线"] == [None] * len(start) + [104, 104.5]
+        assert marked(outputs["首次收破"]) == [len(base) - 1]
+        for branch in ("neck-a", "neck-b", "neck-c"):
+            rows = sample(branch)
+            layers = calculate("neckline", rows)
+            assert {k: v[:-2] for k, v in layers.items()} == outputs
+            assert (layers["触及"][-2] is not None) == (branch != "neck-b")
+            assert marked(layers["首次收复"]) == ([len(base)] if branch == "neck-c" else [])
+        assert not marked(calculate("neckline", sample("neck-hold"))["首次收破"])
+        mirror = calculate("neckline", sample("neck-inverse"), inverse=True)
+        assert mirror["已知颈线"][-2:] == [106, 105.5]
+        assert marked(mirror["首次收破"]) == [len(base) - 1]
+        assert not marked(calculate("neckline", base[10:])["已知颈线"])
+        calculate("neckline", base[:-2] + base[-1:], expected_error="expected 1704110400000, got 1704114000000")
+
+    def test_holdout_and_fees(self, calculate, replay_lesson):
+        assert calculate("audit", sample("unseen"), table=True, ratio=3)[-1] == ["全窗", "待定 1", "2/4 (50.0%)"]
+        report = replay_lesson(sample("train"), feeRate=0)
+        assert len(report["fills"]) == 5
+        assert Decimal(report["equity"]) == Decimal("997")

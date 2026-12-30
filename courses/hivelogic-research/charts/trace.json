@@ -1,0 +1,6 @@
+{
+  "title": "三根线 · 按开收分类",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/trace.json"
+}

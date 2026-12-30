@@ -1,0 +1,6 @@
+{
+  "title": "三个独立试验 · 每两小时一组",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/midpoint.json"
+}

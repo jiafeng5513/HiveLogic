@@ -1,0 +1,6 @@
+{
+  "title": "B 段 · 12 至 23 时",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/holdout.json"
+}

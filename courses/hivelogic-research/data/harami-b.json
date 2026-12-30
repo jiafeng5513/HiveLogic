@@ -1,0 +1,58 @@
+[
+  {
+    "time": 1704067200000,
+    "open": 84,
+    "high": 89,
+    "low": 83,
+    "close": 88,
+    "volume": 0
+  },
+  {
+    "time": 1704070800000,
+    "open": 88,
+    "high": 92,
+    "low": 87,
+    "close": 91,
+    "volume": 0
+  },
+  {
+    "time": 1704074400000,
+    "open": 91,
+    "high": 92,
+    "low": 89,
+    "close": 90,
+    "volume": 0
+  },
+  {
+    "time": 1704078000000,
+    "open": 90,
+    "high": 96,
+    "low": 89,
+    "close": 95,
+    "volume": 0
+  },
+  {
+    "time": 1704081600000,
+    "open": 95,
+    "high": 101,
+    "low": 94,
+    "close": 100,
+    "volume": 0
+  },
+  {
+    "time": 1704085200000,
+    "open": 100,
+    "high": 112,
+    "low": 98,
+    "close": 110,
+    "volume": 0
+  },
+  {
+    "time": 1704088800000,
+    "open": 107,
+    "high": 108,
+    "low": 96,
+    "close": 104,
+    "volume": 0
+  }
+]

@@ -1,0 +1,12 @@
+{
+  "title": "观察根之后的三小时",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/breach.json",
+  "markers": [
+    {
+      "time": 1704092400000,
+      "label": "固定低点"
+    }
+  ]
+}

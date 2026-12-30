@@ -197,6 +197,34 @@ test('shoulder confirmation, neckline crossing and volume variants share the int
   }
 })
 
+test('research volume installs independently and extracts each standalone indicator', async t => {
+  const dir = await temp(t), local = join(dir, 'courses'), indicators = join(dir, 'indicators')
+  const research = 'hivelogic-research'
+  await mkdir(indicators)
+  await addCourse(templates, local, research)
+  await addCourse(templates, local, id)
+  const { course } = await readLesson(local, research)
+  assert.equal(course.chapters.length, 20)
+  const names = new Set()
+  for (const chapter of course.chapters) {
+    const { blocks } = await readLesson(local, research, chapter.id)
+    assert.ok(!blocks.some(b => b.kind === 'error'), chapter.id)
+    assert.ok(blocks.some(b => b.kind === 'answer'), chapter.id)
+    for (const example of blocks.filter(b => b.kind === 'example')) {
+      const name = example.file.split('/').at(-1)
+      const extract = () => extractExample(local, research, chapter.id, example.file, name, example.source)
+      if (names.has(name)) await assert.rejects(extract(), /已存在/)
+      else await extract()
+      names.add(name)
+      assert.equal(await readFile(join(indicators, name), 'utf8'), example.source)
+    }
+  }
+  assert.equal(names.size, 22)
+  assert.deepEqual([...names].sort(), (await readdir(join(templates, research, 'examples'))).sort())
+  await saveProgress(local, research, { chapter: 'audit', completed: ['signals'] })
+  assert.equal((await readLesson(local, id)).course.progress, undefined)
+})
+
 async function temp(t) {
   const dir = await mkdtemp(join(tmpdir(), 'hive-books-'))
   t.after(() => rm(dir, { recursive: true, force: true }))

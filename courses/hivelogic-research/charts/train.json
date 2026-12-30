@@ -1,0 +1,6 @@
+{
+  "title": "A 段 · 00 至 11 时",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/train.json"
+}

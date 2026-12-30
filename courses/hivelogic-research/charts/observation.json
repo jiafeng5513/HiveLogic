@@ -1,0 +1,6 @@
+{
+  "title": "先看 00 时的观察根",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/observation.json"
+}
