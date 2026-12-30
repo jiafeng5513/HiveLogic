@@ -1,4 +1,5 @@
 import { computed, reactive, readonly } from 'vue'
+import { flushExercises } from '../learning/exerciseSession'
 import { layoutStore } from './layout'
 import { requestWorkspaceUiPersist } from '../utils/workspaceUiPersist'
 import {
@@ -386,9 +387,11 @@ function moveTab(tabId: string, toIndex: number): void {
   persist()
 }
 
-function closeTab(tabId: string): void {
+async function closeTab(tabId: string) {
+  const tab = state.tabs.find(t => t.id === tabId)
+  if (tab?.kind === 'learning' && tab.courseId && !await flushExercises(tab.courseId)) return false
   const index = state.tabs.findIndex((tab) => tab.id === tabId)
-  if (index < 0) return
+  if (index < 0 || state.tabs[index] !== tab) return false
 
   const closing = state.tabs[index]
   state.tabs = state.tabs.filter((tab) => tab.id !== tabId)
@@ -405,6 +408,7 @@ function closeTab(tabId: string): void {
 
   persist()
   layoutStore.appendLog(`关闭 Tab ${closing.title}`)
+  return true
 }
 
 function updateChartSymbol(

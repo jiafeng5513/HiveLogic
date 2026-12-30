@@ -1,18 +1,103 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { workspaceStore } from '../stores/workspace'
 import { tabsStore } from '../stores/tabs'
 import { renderMarkdown } from '../utils/markdown'
 import type { Catalogue, CourseRequest, Lesson, LessonBlock } from '../../../shared/courses'
 import LessonChart from './LessonChart.vue'
+import { stageBlocks } from '../learning/stageBlocks'
+import LessonStage from './LessonStage.vue'
+import { flushExercises } from '../learning/exerciseSession'
+import type { Exercise } from '../../../shared/courses'
 
 const props = defineProps<{ root: string; courseId?: string; active: boolean }>()
 const books = shallowRef<Catalogue>({ installed: [], available: [], errors: [] })
 const lesson = shallowRef<Lesson>()
+const drawingTrial = import.meta.env.DEV
+function locationFor(ex?: Exercise) {
+  const book = lesson.value
+  if (!drawingTrial || !props.courseId || !ex || !book) return
+  return { root: props.root, key: { course: book.course.id, version: book.course.version, chapter: book.chapter.id,
+    exercise: ex.id, stage: ex.stage, exerciseRevision: ex.revision, dataDigest: ex.dataDigest } }
+}
 const error = ref('')
 const busy = ref(false)
 const page = ref<HTMLElement>()
 const folded = ref(false)
+const surface = ref<HTMLElement>()
+const contents = ref<HTMLElement>()
+const contentsButton = ref<HTMLButtonElement>()
+const focusButton = ref<HTMLButtonElement>()
+const focused = ref(false)
+const narrow = ref(false)
+const drawer = ref(false)
+const showContents = computed(() => narrow.value ? drawer.value : !folded.value)
+let sizeObserver: ResizeObserver | undefined
+
+// Keep the same passage near the top when the text reflows. Never write a
+// temporary reader size into the workbench's persisted split positions.
+async function reflow(change: () => void) {
+  const container = page.value
+  if (!container) return
+  const top = container.getBoundingClientRect().top
+  const anchor = Array.from(container.querySelectorAll<HTMLElement>(
+    'article > div > *, article > details, article > figure, article > footer'
+  )).find(el => el.getBoundingClientRect().bottom > top + 4)
+  const offset = anchor ? anchor.getBoundingClientRect().top - top : 0
+  const atStart = container.scrollTop < 2
+  change()
+  await nextTick()
+  if (atStart) container.scrollTop = 0
+  else if (anchor?.isConnected && props.active) {
+    container.scrollTop += anchor.getBoundingClientRect().top - container.getBoundingClientRect().top - offset
+  }
+}
+
+function toggleFocus() {
+  drawer.value = false
+  void reflow(() => { focused.value = !focused.value })
+  focusButton.value?.focus({ preventScroll: true })
+}
+
+function closeDrawer() {
+  if (!drawer.value) return
+  drawer.value = false
+  contentsButton.value?.focus({ preventScroll: true })
+}
+
+async function toggleContents() {
+  if (!narrow.value) return reflow(() => { folded.value = !folded.value })
+  if (drawer.value) return closeDrawer()
+  drawer.value = true
+  await nextTick()
+  contents.value?.querySelector<HTMLElement>('[aria-current]')?.focus()
+}
+
+function escape(event: KeyboardEvent) {
+  if (!props.active || event.key !== 'Escape' || event.defaultPrevented || event.isComposing ||
+      document.querySelector('dialog[open], :popover-open') ||
+      Array.from(document.querySelectorAll('[role="dialog"]')).some(el => el.getClientRects().length && el.checkVisibility())) return
+  if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable="true"]')) return
+  if (drawer.value) closeDrawer()
+  else if (focused.value) toggleFocus()
+  else return
+  event.preventDefault()
+}
+
+onMounted(() => {
+  sizeObserver = new ResizeObserver(([entry]) => {
+    if (!entry.contentRect.width) return
+    narrow.value = entry.contentRect.width <= 650
+    if (!narrow.value) closeDrawer()
+  })
+  sizeObserver.observe(surface.value!)
+  window.addEventListener('keydown', escape)
+})
+onBeforeUnmount(() => {
+  sizeObserver?.disconnect()
+  window.removeEventListener('keydown', escape)
+})
+
 const sections = ref<string[]>([])
 const completed = ref<string[]>([])
 const section = ref('')
@@ -47,7 +132,7 @@ function track() {
 }
 async function resetProgress(id: string) {
   const tab = tabsStore.state.tabs.find(t => t.kind === 'learning' && t.courseId === id)
-  if (tab) tabsStore.closeTab(tab.id)
+  if (tab && !await tabsStore.closeTab(tab.id)) return
   resetId.value = ''
   await request({ action: 'reset', id })
   if (!error.value && !closed) await request({ action: 'list' })
@@ -65,13 +150,16 @@ async function extract() {
   if (saved && props.active && workspaceStore.workspacePath.value === props.root) {
     example.value = undefined
     note.value = '已复制到 indicators/' + name + '。点文件名查看源码，点旁边的开关启用。'
+    if (focused.value) toggleFocus()
     workspaceStore.revealExtractedIndicator(name)
   }
 }
 function sectionHeadings() {
   return Array.from(page.value?.querySelectorAll<HTMLElement>('article h2, article h3') ?? [])
+    .filter(heading => !heading.closest('.stage-body'))
 }
 function jump(i: number) {
+  closeDrawer()
   const target = sectionHeadings()[i]
   const container = page.value
   if (container && target) {
@@ -96,10 +184,12 @@ async function request(op: CourseRequest) {
   busy.value = true
   error.value = ''
   try {
+    if ((op.action === 'read' || op.action === 'remove') && !await flushExercises(op.id)) return false
+    if (token !== generation) return false
     const result = await window.api.courses(props.root, op)
     if (token !== generation) return false
     if ('saved' in result) return result.saved
-    if ('blocks' in result) {
+    if ('course' in result && 'blocks' in result) {
       jumpedTo = undefined
       example.value = undefined
       note.value = ''
@@ -134,16 +224,19 @@ async function request(op: CourseRequest) {
 }
 
 function read(chapter?: string) {
+  closeDrawer()
   if (!props.courseId) void request({ action: 'previewChapter', chapter })
   else void request({ action: 'read', id: props.courseId, chapter })
 }
 watch(() => props.active, active => {
+  if (!active) drawer.value = false
   if (!active || busy.value) return
   if (!props.courseId && !lesson.value) void request({ action: 'list' })
   else if (!lesson.value) read()
 }, { immediate: true })
 
 function leavePreview() {
+  focused.value = drawer.value = false
   lesson.value = undefined
   void request({ action: 'list' })
 }
@@ -160,7 +253,7 @@ async function add() {
 </script>
 
 <template>
-  <section class="learning">
+  <section ref="surface" class="learning" :class="{ focused: focused && active }">
     <div v-if="!courseId && !lesson" class="library">
       <header>
         <h1>教学</h1>
@@ -178,7 +271,7 @@ async function add() {
         <button class="primary" @click="tabsStore.openLearning(undefined, book)">{{ book.progress ? '继续学习' : '打开教材' }}</button>
         <button v-if="book.progress" :disabled="busy" @click="resetId = book.id">重置进度</button>
         <div v-if="resetId === book.id" class="confirm">
-          清除本书的学习记录并关闭阅读页？教材文件会保留。
+          重置阅读位置和完成记录并关闭阅读页？教材文件和个人练习仍保留。
           <button @click="resetId = ''">取消</button>
           <button :disabled="busy" @click="resetProgress(book.id)">确认重置</button>
         </div>
@@ -196,8 +289,9 @@ async function add() {
     </div>
     <template v-else>
       <header class="tools">
-        <button :aria-expanded="!folded" @click="folded = !folded">目录</button>
-        <strong>{{ courseId ? '' : '只读预览 · ' }}{{ lesson?.chapter?.title }}</strong>
+        <button ref="contentsButton" :aria-expanded="showContents" @click="toggleContents">目录</button>
+        <strong><small v-if="focused">{{ lesson?.course.title }}</small>{{ courseId ? '' : '只读预览 · ' }}{{ lesson?.chapter?.title }}</strong>
+        <button v-if="lesson" ref="focusButton" class="focus-toggle" :aria-pressed="focused" @click="toggleFocus">{{ focused ? '退出专注' : '专注阅读' }}</button>
         <button v-if="courseId && lesson" :disabled="busy" @click="mark">{{ done ? '取消完成' : '标记本章完成' }}</button>
         <button :disabled="busy" @click="read(lesson?.chapter.id)">重载本章</button>
         <button v-if="courseId" @click="tabsStore.openLearning()">教材管理</button>
@@ -205,7 +299,8 @@ async function add() {
       </header>
       <p v-if="error" role="alert">{{ error }}</p>
       <div v-if="lesson" class="reader">
-        <nav v-show="!folded" aria-label="章节">
+        <button v-if="drawer" class="shade" aria-label="关闭目录" @click="closeDrawer" />
+        <nav v-show="showContents" ref="contents" :class="{ drawer }" aria-label="章节">
           <b>{{ lesson.course.title }}</b>
           <template v-for="(ch, i) in lesson.course.chapters" :key="ch.id">
             <button :aria-current="ch.id === lesson.chapter.id ? 'page' : undefined"
@@ -216,14 +311,17 @@ async function add() {
             </template>
           </template>
         </nav>
-        <div ref="page" class="reading" @scroll.passive="track">
+        <div ref="page" class="reading" :inert="drawer || busy" @scroll.passive="track">
           <article :key="revision">
-            <template v-for="(block, i) in lesson.blocks" :key="i">
-              <details v-if="block.kind === 'chart' && block.reveal" class="answer">
+            <template v-for="({ block, after }, i) in stageBlocks(lesson.blocks)" :key="i">
+              <LessonStage v-if="block.kind === 'entry' || (block.kind === 'chart' && (block.chart.exercise?.next || block.chart.exercise?.reference))"
+                :block="block" :after="after" :root="root" :course="lesson.course.id" :version="lesson.course.version" :chapter="lesson.chapter.id"
+                :preview="!courseId" :active="active" />
+              <details v-else-if="block.kind === 'chart' && block.reveal" class="answer">
                 <summary>展开后续图表 · {{ block.chart.title }}</summary>
-                <LessonChart :spec="block.chart" />
+                <LessonChart :spec="block.chart" :active="active" :practice="drawingTrial && !!block.chart.exercise" :location="locationFor(block.chart.exercise)" />
               </details>
-              <LessonChart v-else-if="block.kind === 'chart'" :spec="block.chart" />
+              <LessonChart v-else-if="block.kind === 'chart'" :spec="block.chart" :active="active" :practice="drawingTrial && !!block.chart.exercise" :location="locationFor(block.chart.exercise)" />
               <p v-else-if="block.kind === 'error'" role="alert">{{ block.message }}</p>
               <details v-else-if="block.kind === 'answer'" class="answer">
                 <summary>{{ block.title }}</summary>
@@ -276,7 +374,15 @@ button.primary { background:#126abe; color:white }
 button:hover:not(:disabled) { border-color:var(--accent) }
 button:disabled { opacity:.5; cursor:default }
 .tools { border-bottom:1px solid var(--border-soft); padding:10px 12px }
-.reader { flex:1; display:flex; min-height:0 }
+.reader { flex:1; display:flex; min-height:0; position:relative }
+.learning.focused { position:fixed; inset:var(--topbar-h, 36px) 0 0; height:auto; background:var(--bg-app); z-index:100 }
+.focused article { max-width:1040px; font-size:16px; line-height:1.9 }
+.focused .tools { background:var(--bg-panel) }
+.tools small { display:block; font-weight:400; color:var(--text-muted); margin-bottom:2px }
+.focus-toggle { color:var(--accent); white-space:nowrap }
+.shade { position:absolute; inset:0; background:#0007; border:0; border-radius:0; z-index:2 }
+nav.drawer { position:absolute; inset:0 auto 0 0; width:min(85%, 300px); box-sizing:border-box;
+  background:var(--bg-panel); box-shadow:6px 0 24px #0003; z-index:3 }
 nav { width:174px; padding:18px 12px; border-right:1px solid var(--border-soft); font-size:13px }
 nav button { display:block; margin-top:10px; width:100%; text-align:left; border:0; background:none }
 nav button.section-link { margin-top:2px; padding-left:20px; color:var(--text-muted); font-size:12px }
@@ -301,9 +407,9 @@ footer { justify-content:space-between; margin-top:28px }
 @container (max-width:650px) {
   article :deep(th), article :deep(td) { padding:6px 4px }
   article :deep(th) { text-wrap:balance }
-  .reader { flex-direction:column }
-  nav { width:auto; max-height:132px; padding:6px 12px; border-bottom:1px solid var(--border-soft) }
-  nav b, nav button.section-link { display:none }
-  nav button { display:inline-block; width:auto; margin:0 }
+  .tools { gap:6px; padding:6px }
+  .tools strong { min-width:90px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  .tools small { overflow:hidden; text-overflow:ellipsis }
+  .tools button { padding:5px 7px }
 }
 </style>

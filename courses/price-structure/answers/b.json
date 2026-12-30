@@ -1,0 +1,4 @@
+{
+  "schema": 1, "exercise": "neckline", "stage": "b", "targetTime": 1704117600000,
+  "drawings": [{"id":"ref-neck","kind":"ray","points":[{"time":1704081600000,"price":100},{"time":1704096000000,"price":102}]}]
+}

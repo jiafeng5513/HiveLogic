@@ -1,3 +1,5 @@
+import type { Drawing, Tool } from './lessonDrawings'
+
 export interface Chapter { id: string; title: string; file: string }
 export interface Progress {
   version: string
@@ -21,7 +23,37 @@ export interface LessonBar {
   close: number
   volume: number
 }
+export interface Exercise {
+  schema: 1
+  id: string
+  stage: string
+  parent?: string
+  revision: number
+  tools: Tool[]
+  dataDigest: string
+  reference?: boolean
+  next?: string[]
+}
+export interface ExerciseKey {
+  course: string; version: string; chapter: string; exercise: string; stage: string
+  exerciseRevision: number; dataDigest: string
+}
+export type ExerciseRequest =
+  | { action: 'resetExercise'; key: ExerciseKey; confirm?: string }
+  | { action: 'readExercise'; key: ExerciseKey }
+  | { action: 'revealExercise'; key: ExerciseKey; target: string; expected: number; allowBlank: boolean }
+  | { action: 'saveExercise' | 'saveExerciseDraft'; key: ExerciseKey; expected: number; drawings: Drawing[] }
+export type Attempt = { drawings: Drawing[]; at: string }
+export type Reference = { drawings: Drawing[]; targetTime?: number }
+export interface ExerciseResult {
+  revision: number; drawings: Drawing[]; draft?: string; firstAttempt?: Attempt
+  resetPlan?: { stages: string[]; token: string }
+  reference?: Reference; blocks?: LessonBlock[]; revealError?: string
+}
+export type RevealRequest = Extract<ExerciseRequest, { action: 'revealExercise' }>
 export interface LessonChart {
+  exercise?: Exercise
+  exerciseError?: string
   title: string
   timeframe: string
   bars: LessonBar[]
@@ -30,6 +62,7 @@ export interface LessonChart {
   markers?: { time: number; label: string }[]
 }
 export type LessonBlock =
+  | { kind: 'entry'; exercise: string; stage: string }
   | { kind: 'markdown'; text: string }
   | { kind: 'chart'; chart: LessonChart; reveal?: boolean }
   | { kind: 'image'; alt: string; src: string }
@@ -39,6 +72,9 @@ export type LessonBlock =
   | { kind: 'error'; message: string }
 export interface Catalogue { available: Course[]; installed: Course[]; errors: string[] }
 export type CourseRequest =
+  | ExerciseRequest
+  | { action: 'previewReveal'; key: ExerciseKey; target: string }
+  | { action: 'startExercise'; id: string; chapter: string; exercise: string; stage: string; preview: boolean }
   | { action: 'list' | 'preview' }
   | { action: 'previewChapter'; chapter?: string }
   | { action: 'add' | 'remove' | 'reset'; id: string }
@@ -46,4 +82,4 @@ export type CourseRequest =
   | { action: 'extract'; id: string; chapter: string; file: string; name: string; source: string }
   | { action: 'read'; id: string; chapter?: string }
 export interface Lesson { course: Course; chapter: Chapter; blocks: LessonBlock[] }
-export type CourseResponse = Catalogue | Lesson | { saved: boolean }
+export type CourseResponse = Catalogue | Lesson | { saved: boolean } | ExerciseResult

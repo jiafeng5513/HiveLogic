@@ -2,5 +2,10 @@
   "title": "第一步 · 截至 12:00",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/neck-wick.json"
+  "data": "../data/neck-wick.json",
+  "exercise": {
+    "schema": 1, "id": "neckline", "revision": 1, "stage": "wick", "parent": "question",
+    "reference": "../answers/wick.json",
+    "tools": ["segment", "ray", "horizontal", "channel", "rectangle", "arrow", "text", "measure"]
+  }
 }

@@ -5,6 +5,7 @@ import vue from '@vitejs/plugin-vue'
 
 await build({
   configFile: false, root: resolve('src/renderer'), base: './', logLevel: 'error',
+  define: { 'import.meta.env.DEV': 'true' },
   resolve: { alias: { '@renderer': resolve('src/renderer/src'), '@shared': resolve('src/shared') } },
   plugins: [vue(), {
     name: 'learning-workbench-probe',

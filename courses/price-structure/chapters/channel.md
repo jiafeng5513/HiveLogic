@@ -28,6 +28,7 @@
 
 若把允许误差定为 0.5，10 时最低落在哪里算接触？
 
+<!-- reveal support-projection question test -->
 ```hivelogic-reveal
 ../charts/line-test.json
 ```
@@ -52,6 +53,8 @@
 
 本题约定，第一次收在下边界以下就停止沿用原通道。追加两根后，你会停在哪一根？
 
+<!-- /reveal -->
+<!-- reveal support-projection test break -->
 ```hivelogic-reveal
 ../charts/line-break.json
 ```
@@ -66,3 +69,4 @@
 ![通道核对 · 黄线平行，蓝色竖线标出 12 时线，白点是收盘 106](../images/channel.png)
 
 把自己的两条线延长到蓝色竖线处。此时下沿 110、上沿 121，宽度仍为 11。
+<!-- /reveal -->

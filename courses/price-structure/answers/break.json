@@ -1,0 +1,7 @@
+{
+  "schema": 1, "exercise": "support-projection", "stage": "break", "targetTime": 1704110400000,
+  "drawings": [
+    {"id":"ref-support","kind":"ray","points":[{"time":1704074400000,"price":100},{"time":1704088800000,"price":104}]},
+    {"id":"ref-channel","kind":"channel","points":[{"time":1704074400000,"price":100},{"time":1704088800000,"price":104},{"time":1704081600000,"price":113}]}
+  ]
+}

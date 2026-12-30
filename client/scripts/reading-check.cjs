@@ -47,6 +47,50 @@ module.exports = async (win, book) => {
       .map(match => fs.readFileSync(join(book, 'examples', match[1]), 'utf8').replace(/\r\n/g, '\n').trim())
     total += count
     totalAnswers += answers
+    if (id === 'price-structure' && chapter.id === 'channel') {
+      await run(async () => {
+        const frames = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+        const reader = document.querySelector('.reading')
+        const focus = document.querySelector('.focus-toggle')
+        focus.click()
+        await frames()
+        const figure = reader.querySelector('figure')
+        figure.scrollIntoView({ block: 'center' })
+        await frames()
+        const top = reader.scrollTop
+        const canvas = figure.querySelector('canvas')
+        const expand = figure.querySelector('.expand')
+        expand.click()
+        await frames()
+        const dialog = reader.querySelector('dialog:modal')
+        if (!canvas || dialog?.querySelector('canvas') !== canvas || !dialog.innerText.includes('08:00') ||
+            !dialog.querySelector('.context')?.innerText.includes('10 时')) throw Error('B04 question lost')
+        if (reader.querySelector('details[open]')) throw Error('B04 revealed early')
+        expand.click()
+        await frames()
+        if (Math.abs(reader.scrollTop - top) > 2 || document.activeElement !== expand) throw Error('B04 return')
+        focus.click()
+        await frames()
+      })
+      console.log('B04 focus, question, chart identity, cutoff and return OK')
+    }
+    if (md.includes('<!-- reveal ')) {
+      await run(async () => {
+        const confirm = window.confirm
+        window.confirm = () => true
+        try {
+          const next = () => [...document.querySelectorAll('article .reveal-step:not(.reset-exercise)')]
+            .find(b => b.getAttribute('aria-expanded') === 'false')
+          for (let i = 0; i < 500 && next(); i++) {
+            if (!next().disabled) next().click()
+            await new Promise(done => setTimeout(done, 40))
+            const alert = document.querySelector('article [role=alert]')
+            if (alert) throw Error(alert.innerText)
+          }
+          if (next()) throw Error('Staged preview timeout')
+        } finally { window.confirm = confirm }
+      })
+    }
     const controls = await run(title => {
       if (document.querySelector('article h1')?.textContent !== title) throw Error('Wrong chapter ' + title)
       const items = [...document.querySelectorAll('article details.answer')]

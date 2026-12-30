@@ -2,5 +2,10 @@
   "title": "延长观察到 12 时",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/line-break.json"
+  "data": "../data/line-break.json",
+  "exercise": {
+    "schema": 1, "id": "support-projection", "revision": 1, "stage": "break", "parent": "test",
+    "reference": "../answers/break.json",
+    "tools": ["segment", "ray", "horizontal", "channel", "rectangle", "arrow", "text", "measure"]
+  }
 }

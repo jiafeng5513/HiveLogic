@@ -5,11 +5,13 @@ import LearningPage from '../src/renderer/src/components/LearningPage.vue'
 import LessonChart from '../src/renderer/src/components/LessonChart.vue'
 import bars from '../../courses/candlestick-basics/data/down.json'
 import other from '../../courses/candlestick-basics/data/up.json'
+import { engineProbe, drawingProbe } from './drawing-probe'
 
 const heapMiB = () => +(performance.memory.usedJSHeapSize / 1048576).toFixed(2)
 const frames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
 
 window.probe = async () => {
+  const native = await engineProbe()
   const charts = new Set()
   const { setData, destroy } = Chart.prototype
   Chart.prototype.setData = function (data) { charts.add(this); return setData.call(this, data) }
@@ -22,7 +24,7 @@ window.probe = async () => {
     ])
   ) })
   const app = makeArticle()
-  const metrics = { live: [], elapsedMs: [], heapMiB: [], readerHeapMiB: {} }
+  const metrics = { native, live: [], elapsedMs: [], heapMiB: [], readerHeapMiB: {} }
   async function measure(start) {
     await nextTick()
     await frames()
@@ -61,6 +63,7 @@ window.probe = async () => {
   metrics.longMountMs = Math.round(performance.now() - start)
   if (charts.size !== 12 || [...charts].some(c => !c.getVisibleTimeRange())) throw Error('long article')
   article.unmount()
+  metrics.practice = await drawingProbe(charts)
   try { metrics.reader = await verifyReader(charts, metrics) }
   catch (e) { throw new Error(e.stack + ' ' + [...document.querySelectorAll('button')].map(b => b.innerText).join('|')) }
   metrics.canvas = document.querySelectorAll('canvas').length
@@ -140,6 +143,19 @@ async function verifyReader(charts, metrics) {
   await until('resize', () => plot.clientWidth > rect.width)
   await frames()
   if (view() === original) throw Error('resize discarded zoom')
+  const manual = view(), stamp = time.textContent
+  const expand = reader.querySelector('figure .expand')
+  const canvas = plot.querySelector('canvas')
+  expand.click()
+  await until('expanded', () => !!reader.querySelector('dialog:modal .plot'))
+  await frames()
+  if (reader.querySelector('dialog:modal canvas') !== canvas || !charts.has(first)) throw Error('replaced chart')
+  expand.click()
+  await until('inline', () => !reader.querySelector('dialog:modal'))
+  await frames()
+  if (view() !== manual || time.textContent !== stamp || document.activeElement !== expand)
+    throw Error('chart restore ' + [manual, view(), stamp, time.textContent, document.activeElement.tagName])
+  metrics.enlargement = true
   root.style.width = '390px'
   await frames()
   reader.querySelector('figure button').click()
@@ -147,7 +163,7 @@ async function verifyReader(charts, metrics) {
   if (reader.scrollWidth > reader.clientWidth) throw Error('horizontal overflow')
   history.setVisibleRange(history.getData()[4].time, history.getData()[7].time)
   if (initial === JSON.stringify(history.getVisibleTimeRange())) throw Error('view unchanged')
-  root.querySelectorAll('article > figure button')[2].click()
+  root.querySelectorAll('article > figure button.reset')[2].click()
   if (initial !== JSON.stringify(history.getVisibleTimeRange())) throw Error('view reset failed ' + initial + ' => ' + JSON.stringify(history.getVisibleTimeRange()))
   const reveals = [...root.querySelectorAll('details')].filter(el => el.querySelector('figure'))
   reveals.at(-1).open = true

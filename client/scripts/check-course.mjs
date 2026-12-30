@@ -14,7 +14,7 @@ const local = await mkdtemp(join(tmpdir(), 'hive-course-check-'))
 try {
   const { course } = await readCourseDirectory(root, undefined, id)
   for (const chapter of course.chapters) {
-    const { blocks } = await readCourseDirectory(root, chapter.id)
+    const { blocks } = await readCourseDirectory(root, chapter.id, id, 'all')
     const errors = blocks.filter(b => b.kind === 'error')
     console.log(chapter.file, blocks.filter(b => b.kind === 'chart').length + ' 图')
     for (const error of errors) console.error(error.message)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { build } from 'esbuild'
@@ -11,8 +11,56 @@ async function load(entry) {
 }
 const { saveProgress, extractExample, addCourse, catalogue, readLesson, readCourseDirectory, removeCourse } = await load('src/main/courses.ts')
 const { renderMarkdown } = await load('src/renderer/src/utils/markdown.ts')
+const { exerciseRequest, startExercise, previewReveal } = await load('src/main/exercises.ts')
+const { createWriter } = await load('src/renderer/src/learning/exerciseSession.ts')
 const templates = resolve('../courses')
 const id = 'candlestick-basics'
+const { snapAnchor, translate, safeText, measurement, validShape, drawingHistory } =
+  await load('src/renderer/src/learning/drawings.ts')
+
+test('lesson snapping clamps to actual bars, compares screen distances and keeps the raw field', () => {
+  const scale = { xToIndex: Math.round, priceToY: n => n ** 2, yToPrice: Math.sqrt }
+  const flat = { time: 0, open: 5, high: 5, low: 5, close: 5 }
+  const bar = { time: 1234567890000, open: 5, high: 9.0123456789, low: 1, close: 6 }
+  const point = { x: 33, y: 10 }
+  assert.equal(snapAnchor([], scale, point, 'nearest'), undefined)
+  assert.deepEqual(snapAnchor([flat], scale, point, 'nearest'), { time: 0, price: 5, snap: 'open' })
+  assert.equal(snapAnchor([flat, bar], scale, point, 'nearest').snap, 'low')
+  for (const snap of ['open','high','low','close']) {
+    assert.deepEqual(snapAnchor([flat, bar], scale, point, snap), { time: bar.time, price: bar[snap], snap })
+  }
+  assert.deepEqual(snapAnchor([flat, bar], scale, { x: -4, y: 10 }, 'free'), { time: 0, price: Math.sqrt(10) })
+})
+
+test('measurement and translation use bar indices across gaps, moving all points without distortion', () => {
+  const bars = [0, 10, 300, 400].map(time => ({ time }))
+  const index = new Map(bars.map((b,i) => [b.time, i]))
+  const points = [{ time: 0, price: 0 }, { time: 300, price: 4 }]
+  assert.equal(measurement(points, index), '2 根 · 价差 4')
+  const moved = translate(points, bars, index, 99, 2)
+  assert.deepEqual(moved, [{ time: 10, price: 2 }, { time: 400, price: 6 }])
+  assert.deepEqual(translate(moved, bars, index, -99, -2), points)
+  assert.equal(validShape('rectangle', points.slice().reverse()), true)
+  for (const kind of ['rectangle', 'segment', 'ray']) {
+    assert.equal(validShape(kind, [points[0], { time: 0, price: 2 }]), false)
+  }
+  assert.equal(validShape('rectangle', [{ time: 10, price: 4 }, points[1]]), false)
+  assert.equal(validShape('horizontal', [{ time: 10, price: NaN }]), false)
+})
+
+test('personal drawings have independent histories, undoable clear and no redo after branching', () => {
+  const a = drawingHistory(), b = drawingHistory()
+  a.commit([{ id: 'one' }]); a.commit([]); a.undo()
+  assert.equal(a.items[0].id, 'one')
+  assert.equal(a.canRedo, true)
+  a.commit([{ id: 'two' }]); a.redo()
+  assert.equal(a.items[0].id, 'two')
+  assert.equal(a.canRedo, false)
+  assert.equal(b.canUndo, false)
+  assert.equal(b.items.length, 0)
+  assert.equal(safeText('10 时，回踩？'), true)
+  for (const s of [' ', '<script>', 'https://example.org', 'data:text/plain,hi', 'a'.repeat(201)]) assert.equal(safeText(s), false)
+})
 
 test('candles-reading installs beside the original and keeps independent reading progress', async t => {
   const local = join(await temp(t), 'courses')
@@ -74,7 +122,7 @@ test('harami and neckline exercises match the prices in the reading charts', asy
 
 const structure = 'price-structure'
 async function structureCharts(key) {
-  const lesson = await readLesson(templates, structure, key)
+  const lesson = await readLesson(templates, structure, key, 'all')
   return lesson.blocks.filter(b => b.kind === 'chart').map(b => b.chart.bars)
 }
 
@@ -85,7 +133,7 @@ test('price-structure has independent progress and each chapter has a chart and 
   assert.equal(course.chapters.length, 18)
   const referenceCounts = { channel: 1, double: 1, triple: 1, shoulders: 1, neckline: 1, consolidation: 2, evidence: 1 }
   for (const chapter of course.chapters) {
-    const { blocks } = await readLesson(local, structure, chapter.id)
+    const { blocks } = await readLesson(local, structure, chapter.id, 'all')
     assert.equal(blocks.filter(b => b.kind === 'image').length, referenceCounts[chapter.id] ?? 0, chapter.id)
     assert.ok(blocks.some(b => b.kind === 'chart' && !b.reveal), chapter.id)
     assert.ok(blocks.some(b => b.kind === 'answer'), chapter.id)
@@ -117,7 +165,7 @@ test('short and long swing highs follow the strict neighbour rule in both chapte
 
 test('offline reference images load and B16 readings use only the seven visible bars', async () => {
   for (const key of ['neckline', 'evidence']) {
-    const { blocks } = await readLesson(templates, structure, key)
+    const { blocks } = await readLesson(templates, structure, key, 'all')
     const image = blocks.findIndex(b => b.kind === 'image')
     assert.ok(image > 0)
     assert.match(blocks[image].src, /^data:image\/png;base64,iVBOR/)
@@ -226,7 +274,7 @@ test('research volume installs independently and extracts each standalone indica
 })
 
 test('introductory exercises use the same prices and denominators as the reader', async () => {
-  const bars = async (id, chapter) => (await readLesson(templates, id, chapter)).blocks
+  const bars = async (id, chapter) => (await readLesson(templates, id, chapter, 'all')).blocks
     .filter(b => b.chart).map(b => b.chart.bars)
   const [first] = await bars('candles-reading', 'candle')
   assert.deepEqual(first.slice(-2).map(b => [b.open, b.high, b.low, b.close, b.volume]),
@@ -266,6 +314,167 @@ async function temp(t) {
   t.after(() => rm(dir, { recursive: true, force: true }))
   return dir
 }
+
+async function practice(t) {
+  const root = await temp(t), local = join(root, 'courses'), book = join(local, 'book')
+  await mkdir(book, { recursive: true })
+  const put = (file, value) => writeFile(join(book, file), typeof value === 'string' ? value : JSON.stringify(value))
+  const manifest = { id: 'book', version: '测试版 A', title: '练习', chapters: ['one','two'].map(id => ({ id, title: id, file: 'lesson.md' })) }
+  const spec = { title: '图', timeframe: '1h', source: 'simulated', data: 'bars.json',
+    exercise: { schema: 1, id: 'line', revision: 1, stage: 'question', tools: ['ray', 'text'] } }
+  const bars = [{ time: 1, low: 3, high: 6, open: 4, close: 5 }, { time: 2, low: 4, high: 7, open: 6, close: 5 }]
+  const markup = '```hivelogic-chart\nchart.json\n```\n'
+  await put('course.json', manifest); await put('lesson.md', markup); await put('chart.json', spec); await put('bars.json', bars)
+  async function identity(chapter = 'one') {
+    const lesson = await readLesson(local, 'book', chapter)
+    const ex = lesson.blocks[0].chart.exercise
+    return { course: 'book', version: lesson.course.version, chapter, exercise: ex.id,
+      stage: ex.stage, exerciseRevision: ex.revision, dataDigest: ex.dataDigest }
+  }
+  const key = await identity()
+  const drawings = [{ id: 'd1', kind: 'ray', points: [{ time: 1, price: 3, snap: 'low' }, { time: 2, price: 4 }] }]
+  const dir = join(root, '.hivelogic', 'learning', 'exercises')
+  const file = join(dir, 'book', 'v-' + Buffer.from(key.version).toString('hex'), 'one', 'line', 'question.json')
+  const read = { action: 'readExercise', key }
+  const save = { action: 'saveExercise', key, expected: 0, drawings }
+  return { root, local, book, put, manifest, spec, bars, markup, identity, key, drawings, dir, file, read, save,
+    invoke: (op, active) => exerciseRequest(local, op, active) }
+}
+
+test('exercise stage declarations reject duplicate, missing or forward parents and unknown tools without losing the plot', async t => {
+  const { put, markup, spec, local } = await practice(t)
+  await put('lesson.md', markup + markup.replace('chart.json', 'test.json'))
+  for (const [attrs, invalid] of [[{}, true], [{ stage: 'test', parent: 'later' }, true],
+    [{ id: 'other', stage: 'test', parent: 'question' }, true], [{ stage: 'test', tools: ['other'] }, true],
+    [{ stage: 'test', parent: 'question' }, false]]) {
+    await put('test.json', { ...spec, exercise: { ...spec.exercise, ...attrs } })
+    const chart = (await readLesson(local, 'book', 'one')).blocks[1].chart
+    assert.equal(!!chart.exerciseError, invalid)
+    assert.equal(chart.bars.length, 2)
+  }
+})
+
+test('concurrent exercise writes reject stale revisions, draft and progress reset leave the first record intact', async t => {
+  const { invoke, local, save, read, file, drawings, identity, book, root } = await practice(t)
+  const results = await Promise.allSettled([invoke(save), invoke({ ...save, drawings: [] })])
+  assert.equal(results[0].value.revision, 1)
+  assert.match(results[1].reason.message, /其他窗口/)
+  const draft = await invoke({ ...save, action: 'saveExerciseDraft', drawings: [] })
+  assert.deepEqual(JSON.parse(await readFile(draft.draft)).drawings, [])
+  await saveProgress(local, 'book')
+  assert.deepEqual(JSON.parse(await readFile(file)).drawings, drawings)
+  assert.equal((await invoke({ ...read, key: await identity('two') })).revision, 0)
+  assert.equal((await (await practice(t)).invoke(read)).revision, 0)
+  const source = join(root, 'templates')
+  await mkdir(source)
+  await removeCourse(source, local, 'book', async path => {
+    assert.equal(path, book)
+    await rename(path, join(source, 'book'))
+  })
+  await addCourse(source, local, 'book')
+  assert.equal((await invoke(read)).drawings[0].points[0].price, 3)
+  await invoke({ ...save, expected: 1, drawings: [] })
+  assert.deepEqual(await invoke(read), { drawings: [], revision: 2 })
+})
+
+test('exercise records refuse stale or incompatible data and preserve damaged or newer files', async t => {
+  const { invoke, save, read, file, put, manifest, identity, spec, bars } = await practice(t)
+  await invoke(save)
+  const raw = await readFile(file, 'utf8')
+  await put('chart.json', { ...spec, title: '只改标题' })
+  assert.equal((await invoke(read)).revision, 1)
+  await put('course.json', { ...manifest, version: '测试版 a' })
+  assert.equal((await invoke({ ...read, key: await identity() })).revision, 0)
+  await assert.rejects(invoke(read), /重载/)
+  await put('course.json', manifest)
+  await put('bars.json', [{ ...bars[0], high: 8 }, bars[1]])
+  await assert.rejects(invoke({ ...read, key: await identity() }), /行情已变化/)
+  await assert.rejects(invoke({ ...save, expected: 1 }), /重载/)
+  assert.equal(await readFile(file, 'utf8'), raw)
+  await put('bars.json', bars)
+  for (const bad of ['{', '{"schema":2}', raw.replace('"revision":1', '"revision":0'), 'x'.repeat(1048577)]) {
+    await writeFile(file, bad)
+    await assert.rejects(invoke(read))
+    await assert.rejects(invoke(save))
+    assert.equal(await readFile(file, 'utf8'), bad)
+  }
+})
+
+test('the three 0.1.2 sample plots keep their own exercises without editing the installed copy', async t => {
+  const local = join(await temp(t), 'courses'), id = 'price-structure'
+  await addCourse(templates, local, id)
+  const root = join(local, id)
+  const manifest = JSON.parse(await readFile(join(root, 'course.json')))
+  await writeFile(join(root, 'course.json'), JSON.stringify({ ...manifest, version: '0.1.2' }))
+  // Recreate the pre-staging chapter layout and declarations of 0.1.2.
+  for (const chapter of ['channel', 'neckline']) {
+    const path = join(root, 'chapters', chapter + '.md')
+    await writeFile(path, (await readFile(path, 'utf8')).replace(/^<!-- \/?reveal.*-->$/gm, ''))
+  }
+  for (const name of (await readdir(join(root, 'charts'))).filter(n => /^(line-|neck-)/.test(n))) {
+    const path = join(root, 'charts', name)
+    const data = JSON.parse(await readFile(path))
+    delete data.exercise
+    await writeFile(path, JSON.stringify(data))
+  }
+  const questions = async chapter => (await readLesson(local, id, chapter)).blocks.flatMap(b => b.chart?.exercise?.id ?? [])
+  assert.deepEqual(await questions('channel'), ['support-projection'])
+  assert.deepEqual(await questions('neckline'), ['neckline', 'inverse-neckline'])
+  assert.equal(JSON.parse(await readFile(join(root, 'charts', 'line-two.json'))).exercise, undefined)
+  const file = join(root, 'data', 'line-two.json')
+  const bars = JSON.parse(await readFile(file))
+  bars[0].high++
+  await writeFile(file, JSON.stringify(bars))
+  assert.deepEqual(await questions('channel'), [])
+})
+
+test('exercise storage checks IDs, allowed tools, available anchors, linked directories and late workspace changes', async t => {
+  const { invoke, save, key, drawings, dir, root, file } = await practice(t)
+  for (const override of [{ exercise: 'CON' }, { chapter: '..' }, { stage: 'A' }, { version: '../bad' }]) {
+    await assert.rejects(invoke({ ...save, key: { ...key, ...override } }))
+  }
+  for (const override of [{ id: 'reference' }, { kind: 'segment' }, { kind: 'text', text: '<b>', points: [drawings[0].points[0]] },
+    { style: { color: 'bad' } }, { points: [drawings[0].points[0], { time: 3, price: 5 }] },
+    { points: [drawings[0].points[0], { time: 2, price: 7, snap: 'low' }] }]) {
+    await assert.rejects(invoke({ ...save, drawings: [{ ...drawings[0], ...override }] }))
+  }
+  let checks = 0
+  await assert.rejects(invoke(save, () => ++checks === 1), /工作区/)
+  await assert.rejects(readFile(file), { code: 'ENOENT' })
+  await rm(dir, { recursive: true })
+  const outside = join(root, 'elsewhere')
+  await mkdir(outside)
+  await symlink(outside, dir, 'junction')
+  await assert.rejects(invoke(save), /链接/)
+  assert.deepEqual(await readdir(outside), [])
+})
+
+test('writer merges edits during a pending save, retains failed changes and ignores a late read after disposal', async () => {
+  const requests = [], statuses = []
+  let finish, fail = false
+  const writer = createWriter({}, async op => {
+    requests.push(op)
+    if (op.action === 'readExercise') return { revision: 2, drawings: [] }
+    if (fail) throw Error('ENOSPC')
+    if (op.expected === 2) await new Promise(done => { finish = done })
+    return { revision: op.expected + 1 }
+  }, status => statuses.push(status), () => {})
+  await writer.load()
+  writer.change([1]); const first = writer.flush()
+  writer.change([2]); writer.change([3]); finish()
+  assert.equal(await first, true)
+  assert.deepEqual(requests.slice(1).map(op => [op.expected, op.drawings]), [[2, [1]], [3, [3]]])
+  assert.equal(statuses.filter(s => s.label === '已保存').length, 2)
+  fail = true; writer.change([])
+  assert.equal(await writer.flush(), false)
+  assert.equal(writer.dirty(), true)
+  assert.match(statuses.at(-1).error, /ENOSPC/)
+  fail = false; assert.equal(await writer.flush(), true)
+  assert.equal(writer.dirty(), false)
+  const late = writer.load()
+  writer.dispose()
+  assert.equal(await late, false)
+})
 
 test('two independent books, separate question and answer, local reload and removal', async t => {
   const dir = await temp(t)
@@ -426,4 +635,118 @@ test('one data file supports independent question and reference charts after rel
   assert.equal(answer.reveal, true)
   assert.deepEqual(answer.chart.markers, ref.markers)
   assert.deepEqual(question.chart.markers, [])
+})
+
+async function staged(t, chapter) {
+  const local = join(await temp(t), 'courses')
+  await addCourse(templates, local, structure)
+  const root = join(local, structure)
+  const lesson = await readLesson(local, structure, chapter)
+  const chart = result => result.blocks.find(b => b.chart).chart
+  const key = result => {
+    const ex = chart(result).exercise
+    return { course: structure, chapter, version: lesson.course.version, exercise: ex.id,
+      stage: ex.stage, exerciseRevision: ex.revision, dataDigest: ex.dataDigest }
+  }
+  const read = result => exerciseRequest(local, { action: 'readExercise', key: key(result) })
+  const save = (result, expected, drawings) => exerciseRequest(local, { action: 'saveExercise', key: key(result), expected, drawings })
+  const reveal = (result, target, expected = 0, allowBlank = false) =>
+    exerciseRequest(local, { action: 'revealExercise', key: key(result), target, expected, allowBlank })
+  const ray = [{ id: 'd1', kind: 'ray', points: [2, 6].map(i => {
+    const bar = chart(lesson).bars[i]
+    return { time: bar.time, price: bar.low, snap: 'low' }
+  }) }]
+  return { root, lesson, local, chart, key, read, save, reveal, ray }
+}
+
+test('B04 lazy reveal protects future bars, requires blank consent and retries a missing resource without refreezing', async t => {
+  const { root, lesson, chart, key, read, save, reveal, ray } = await staged(t, 'channel')
+  assert.equal(chart(lesson).bars.length, 9)
+  assert.deepEqual(lesson.blocks.map(b => b.kind), ['markdown', 'chart', 'markdown'])
+  assert.doesNotMatch(JSON.stringify(lesson), /ref-support|白点是收盘|targetTime|base64|line-test/)
+  await assert.rejects(reveal(lesson, 'break', 0, true), /未声明/)
+  await assert.rejects(reveal(lesson, 'test'), /空白/)
+  const file = join(root, 'charts', 'line-test.json')
+  await rename(file, file + '.off')
+  const failed = await reveal(lesson, 'test', 0, true)
+  assert.ok(failed.revealError)
+  assert.deepEqual(failed.firstAttempt.drawings, [])
+  await rename(file + '.off', file)
+  await save(lesson, 1, ray)
+  const child = await reveal(lesson, 'test', 2)
+  assert.equal(chart(child).bars.length, 11)
+  assert.equal(child.blocks.some(b => b.kind === 'image'), false)
+  assert.deepEqual((await read(child)).drawings, [])
+  const ref = await reveal(lesson, 'reference', 2)
+  assert.equal(ref.reference.drawings[0].id, 'ref-support')
+  assert.deepEqual(ref.firstAttempt, failed.firstAttempt)
+  assert.equal(ref.revision, 2)
+  assert.equal(chart(await previewReveal(root, key(lesson), 'test')).bars.length, 11)
+  assert.equal((await read(lesson)).revision, 2)
+  const { compareLine } = await load('src/renderer/src/learning/drawings.ts')
+  assert.deepEqual(compareLine(ray[0], chart(lesson).bars, ref.reference.targetTime), { slope: 1, value: 108 })
+})
+
+test('B11 inherits only frozen drawings, isolates sibling paths and independent questions, resets atomically', async t => {
+  const { local, root, lesson, chart, key, read, save, reveal, ray } = await staged(t, 'neckline')
+  assert.deepEqual(lesson.blocks.filter(b => b.kind === 'entry').map(b => b.exercise), ['inverse-neckline', 'alternate'])
+  assert.doesNotMatch(JSON.stringify(lesson), /白点为最后|反算与当时|同一处收破|ref-neck/)
+  await save(lesson, 0, ray)
+  const double = await Promise.allSettled([reveal(lesson, 'wick', 1), reveal(lesson, 'wick', 1)])
+  assert.deepEqual(double.map(x => x.status).sort(), ['fulfilled', 'rejected'])
+  const wick = double.find(x => x.status === 'fulfilled').value
+  await save(lesson, 2, [])
+  const close = await reveal(wick, 'close')
+  const a = await reveal(close, 'a')
+  await save(a, 0, [])
+  const b = await reveal(close, 'b', 1), c = await reveal(close, 'c', 1)
+  assert.deepEqual([lesson, wick, close, a, b, c].map(x => chart(x).bars.length), [17, 18, 19, 21, 21, 21])
+  for (const result of [wick, close, b, c]) assert.deepEqual((await read(result)).drawings[0].points, ray[0].points)
+  assert.deepEqual((await read(await reveal(close, 'a', 1))).drawings, [])
+  await assert.rejects(startExercise(root, structure, 'neckline', 'neckline', 'close'), /独立练习/)
+  const inverse = await startExercise(root, structure, 'neckline', 'inverse-neckline', 'question')
+  assert.deepEqual((await read(inverse)).drawings, [])
+  await reveal(inverse, 'solution', 0, true)
+  const reset = confirm => exerciseRequest(local, { action: 'resetExercise', key: key(lesson), confirm })
+  const { resetPlan } = await reset()
+  assert.deepEqual(resetPlan.stages, ['a', 'close', 'question', 'wick'])
+  await save(b, 0, [])
+  await assert.rejects(reset(resetPlan.token), /已变化/)
+  await reset((await reset()).resetPlan.token)
+  assert.deepEqual(await read(lesson), { revision: 0, drawings: [] })
+  assert.ok((await read(inverse)).firstAttempt)
+})
+
+test('author validation rejects leaked answers, invalid reference geometry and divergent volume', async t => {
+  const { root } = await staged(t, 'channel')
+  for (const [file, change, message] of [
+    ['chapters/channel.md', s => s + '\n![提前](../images/channel.png)', /揭晓区域/],
+    ['answers/support.json', s => s.replace('1704074400000', '1'), /锚点/],
+    ['data/line-test.json', s => { const bars = JSON.parse(s); bars[0].volume = 99999; return JSON.stringify(bars) }, /前缀/]
+  ]) {
+    const path = join(root, file), source = await readFile(path, 'utf8')
+    await writeFile(path, change(source))
+    const lesson = await readCourseDirectory(root, 'channel', structure, 'all')
+    assert.match(lesson.blocks.filter(b => b.kind === 'error').map(b => b.message).join(' '), message)
+    await writeFile(path, source)
+  }
+})
+
+test('a late reveal cannot publish blocks after leaving the chapter', async () => {
+  const { promise, resolve } = Promise.withResolvers()
+  const sent = Promise.withResolvers()
+  const states = []
+  const writer = createWriter({}, async op => {
+    if (op.action === 'readExercise') return { revision: 0, drawings: [] }
+    sent.resolve(op)
+    return promise
+  }, status => states.push(status), () => {})
+  await writer.load()
+  const result = writer.reveal('test', true)
+  assert.equal((await sent.promise).action, 'revealExercise')
+  writer.dispose()
+  const before = states.length
+  resolve({ revision: 1, blocks: [{ kind: 'markdown', text: 'hidden' }] })
+  assert.equal(await result, undefined)
+  assert.equal(states.length, before)
 })

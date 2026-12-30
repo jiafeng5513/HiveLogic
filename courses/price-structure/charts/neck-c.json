@@ -2,5 +2,10 @@
   "title": "分支丙 · 后两根",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/neck-c.json"
+  "data": "../data/neck-c.json",
+  "exercise": {
+    "schema": 1, "id": "neckline", "revision": 1, "stage": "c", "parent": "close",
+    "reference": "../answers/c.json",
+    "tools": ["segment", "ray", "horizontal", "channel", "rectangle", "arrow", "text", "measure"]
+  }
 }

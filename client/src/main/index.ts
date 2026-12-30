@@ -1,5 +1,6 @@
-import { addCourse, catalogue, extractExample, saveProgress, readCourseDirectory, readLesson, removeCourse } from './courses'
+import { addCourse, catalogue, extractExample, saveProgress, readCourseDirectory, readLesson, removeCourse, idOf } from './courses'
 import type { CourseRequest } from '../shared/courses'
+import { exerciseRequest, previewReveal, startExercise } from './exercises'
 import { createLanguageSession } from './language'
 import { applyFileAction, listPyFilesInDir } from './workspaceFiles'
 import { createScript } from './createScript'
@@ -292,11 +293,39 @@ function createWindow(): void {
 
   mainWindow.webContents.setBackgroundThrottling(false)
   const owner = mainWindow.webContents
+  // Electron cannot await beforeunload. Ask this window to drain its own
+  // exercise queue before retrying the native close (including Cmd+Q).
+  let ready = false, pending = false, approved = false, quitting = false
+  const onQuit = () => { quitting = true }
+  app.on('before-quit', onQuit)
+  mainWindow.once('closed', () => app.off('before-quit', onQuit))
+  owner.ipc.on(IPC.uiReady, () => { ready = true })
+  mainWindow.on('close', event => {
+    if (approved || !ready || owner.isDestroyed() || owner.isCrashed()) return
+    event.preventDefault()
+    if (pending) return
+    pending = true
+    owner.send(IPC.flushExercises)
+  })
+  owner.ipc.on(IPC.exercisesFlushed, (_, ok: boolean) => {
+    if (!pending) return
+    pending = false
+    const quit = quitting
+    quitting = false
+    if (!ok) return
+    approved = true
+    if (quit) app.quit()
+    else mainWindow.close()
+    approved = false
+  })
   const releaseLanguage = () => { if (language?.sender === owner) disposeLanguage() }
   owner.once('destroyed', releaseLanguage)
   owner.on('render-process-gone', releaseLanguage)
   owner.on('did-start-navigation', (_, _url, inPlace, mainFrame) => {
-    if (mainFrame && !inPlace) releaseLanguage()
+    if (mainFrame && !inPlace) {
+      ready = pending = false
+      releaseLanguage()
+    }
   })
 
   let revealed = false
@@ -379,11 +408,13 @@ function disposeLanguage() {
 }
 let indicatorWatcher: FSWatcher | null = null
 let watchedIndicatorsDir: string | null = null
+let workspaceEpoch = 0
 let previewDirectory: string | undefined
 /** Paths we wrote ourselves — ignore fs.watch echo briefly. */
 const selfWriteIgnoreUntil = new Map<string, number>()
 
 function stopWatchingIndicators(): void {
+  workspaceEpoch++
   disposeLanguage()
   indicatorWatcher?.close()
   indicatorWatcher = null
@@ -546,10 +577,22 @@ function registerIpc(): void {
   // Keep chapter changes, completion toggles and resets in arrival order.
   let progressQueue: Promise<void> = Promise.resolve()
   ipcMain.handle(IPC.courses, async (event, root: string, request: CourseRequest) => {
-    const active = () => watchedIndicatorsDir === resolve(root, 'indicators')
+    const epoch = workspaceEpoch
+    const active = () => epoch === workspaceEpoch && watchedIndicatorsDir === resolve(root, 'indicators')
     if (!active()) throw new Error('工作区已切换，请重新打开教材')
     const templates = app.isPackaged ? join(process.resourcesPath, 'courses') : resolve(app.getAppPath(), '../courses')
     const local = resolve(root, 'courses')
+    if (request.action === 'startExercise' || request.action === 'previewReveal') {
+      if (request.action === 'previewReveal' || request.preview) {
+        if (!previewDirectory) throw Error('请重新打开预览')
+        if (request.action === 'previewReveal') return previewReveal(previewDirectory, request.key, request.target)
+        return startExercise(previewDirectory, request.id, request.chapter, request.exercise, request.stage)
+      }
+      return startExercise(join(local, idOf(request.id)), request.id, request.chapter, request.exercise, request.stage)
+    }
+    if (request.action === 'resetExercise' || request.action === 'readExercise' || request.action === 'saveExercise' || request.action === 'saveExerciseDraft' || request.action === 'revealExercise') {
+      return exerciseRequest(local, request, active)
+    }
     if (request.action === 'save' || request.action === 'reset') {
       const task = progressQueue.then(async () => {
         if (!active()) throw new Error('工作区已切换')
@@ -592,7 +635,7 @@ function registerIpc(): void {
         const answer = await dialog.showMessageBox(owner, {
           type: 'warning', buttons: ['取消', '移到回收站'], cancelId: 0, defaultId: 0,
           message: '移除这份教材及其中的个人修改？',
-          detail: path + '\n只移除这个目录。学习进度、其他教材、内置模板和已提取的指标不受影响。'
+          detail: path + '\n只移除这个目录。学习进度、个人练习、其他教材、内置模板和已提取的指标不受影响。'
         })
         if (answer.response === 1 && !owner.isDestroyed() && active()) await shell.trashItem(path)
       })

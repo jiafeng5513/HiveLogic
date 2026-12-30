@@ -1,0 +1,4 @@
+{
+  "schema": 1, "exercise": "support-projection", "stage": "test", "targetTime": 1704103200000,
+  "drawings": [{"id":"ref-support","kind":"ray","points":[{"time":1704074400000,"price":100},{"time":1704088800000,"price":104}]}]
+}

@@ -1,4 +1,5 @@
 import { computed, reactive, readonly } from 'vue'
+import { flushExercises } from '../learning/exerciseSession'
 import type {
   IndicatorFile,
   PythonRuntimeStatus,
@@ -343,6 +344,7 @@ async function openWorkspace(ws: WorkspaceResult): Promise<void> {
   }
   if (token !== openGeneration) return
   if (state.current) await flushWorkspaceUiPersist()
+  if (state.current && !await flushExercises()) return
   if (token !== openGeneration) return
   if (state.current && !canCloseDocuments()) return
   clearWorkspaceUiPersist()
@@ -387,7 +389,9 @@ async function pickCreate(): Promise<boolean> {
   return state.current?.path === ws.path
 }
 
-function closeWorkspace(): void {
+async function closeWorkspace(): Promise<void> {
+  const generation = openGeneration
+  if (!await flushExercises() || generation !== openGeneration) return
   if (!canCloseDocuments()) return
   learningRoot.path = ''
   openGeneration++

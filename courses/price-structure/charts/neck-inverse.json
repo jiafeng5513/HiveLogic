@@ -2,5 +2,10 @@
   "title": "头肩底 · 反弹的边界",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/neck-inverse.json"
+  "data": "../data/neck-inverse.json",
+  "exercise": {
+    "reference": "../answers/inverse.json",
+    "schema": 1, "id": "inverse-neckline", "revision": 1, "stage": "question",
+    "tools": ["segment", "ray", "horizontal", "channel", "rectangle", "arrow", "text", "measure"]
+  }
 }

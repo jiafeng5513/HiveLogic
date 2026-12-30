@@ -20,6 +20,7 @@ if (!process.versions.electron) {
 const { app, BrowserWindow, ipcMain } = require('electron')
 const root = process.argv[2]
 app.setPath('userData', root)
+if (process.env.HIVE_COURSE_DPR) app.commandLine.appendSwitch('force-device-scale-factor', process.env.HIVE_COURSE_DPR)
 app.on('window-all-closed', () => {})
 app.commandLine.appendSwitch('enable-precise-memory-info')
 app.commandLine.appendSwitch('disable-renderer-backgrounding')
@@ -60,7 +61,7 @@ app.whenReady().then(async () => {
   })
   const preload = join(root, 'preload.cjs')
   writeFileSync(preload, `const {contextBridge,ipcRenderer}=require('electron')
-    contextBridge.exposeInMainWorld('api',{snapshot:()=>ipcRenderer.invoke('snapshot'),mouse:event=>ipcRenderer.invoke('mouse',event),courses:(_,op)=>ipcRenderer.invoke('books',op)})`)
+    contextBridge.exposeInMainWorld('api',{snapshot:()=>ipcRenderer.invoke('snapshot'),mouse:event=>ipcRenderer.invoke('mouse',event),key:event=>ipcRenderer.invoke('key',event),courses:(_,op)=>ipcRenderer.invoke('books',op)})`)
   const win = new BrowserWindow({ width: 840, height: 720, show: false,
     webPreferences: { preload, offscreen: true, backgroundThrottling: false, partition: 'lesson-probe' } })
   const requests = []
@@ -85,6 +86,9 @@ app.whenReady().then(async () => {
     })
     ipcMain.handle('mouse', async (_, event) => {
       await debug.sendCommand('Input.dispatchMouseEvent', event)
+    })
+    ipcMain.handle('key', async (_, event) => {
+      for (const type of ['keyDown', 'keyUp']) await debug.sendCommand('Input.dispatchKeyEvent', { ...event, type })
     })
     await debug.sendCommand('Performance.enable')
     const listeners = async () => (await debug.sendCommand('Performance.getMetrics')).metrics

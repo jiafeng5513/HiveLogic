@@ -2,5 +2,10 @@
   "title": "分支甲 · 后两根",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/neck-a.json"
+  "data": "../data/neck-a.json",
+  "exercise": {
+    "schema": 1, "id": "neckline", "revision": 1, "stage": "a", "parent": "close",
+    "reference": "../answers/a.json",
+    "tools": ["segment", "ray", "horizontal", "channel", "rectangle", "arrow", "text", "measure"]
+  }
 }

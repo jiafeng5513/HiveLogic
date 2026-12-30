@@ -8,7 +8,7 @@ import { modified } from '../src/renderer/src/stores/editorDocuments'
 import trainingBars from '../../courses/candlestick-basics/data/train.json'
 import { activeConfig, requestStudy } from '../src/renderer/src/stores/study'
 import { dockLayout } from '../src/renderer/src/stores/dockLayout'
-import { pluginKey } from '@tradecanvas/chart'
+import { Chart, overlayScale, pluginKey } from '@tradecanvas/chart'
 import { editor, Uri } from 'monaco-editor'
 
 async function wait(label, check) {
@@ -21,6 +21,20 @@ async function wait(label, check) {
 }
 const button = name => [...document.querySelectorAll('button')].find(el =>
   el.getClientRects().length && !el.disabled && el.innerText.trim() === name)
+
+window.trackLessonBars = () => {
+  const original = Chart.prototype.setData
+  window.lessonLengths = []
+  Chart.prototype.setData = function (bars, ...args) {
+    window.lessonLengths.push(bars.length)
+    return original.call(this, bars, ...args)
+  }
+}
+window.openExerciseBook = async () => {
+  await wait('workspace ready', () => ws.state.current && tabs.state.workspacePath)
+  tabs.openLearning(undefined, { id: 'price-structure', title: '第二册' })
+}
+window.closeExerciseBook = () => tabs.closeTab(tabs.state.activeTabId)
 
 window.checkWorkbench = async () => {
   await wait('workspace', () => ws.state.indicators.length && ws.state.strategies.length)
@@ -62,9 +76,28 @@ window.checkWorkbench = async () => {
   const next = await wait('open', () => document.querySelector('.reading footer button'))
   next.click()
   await wait('second', () => document.querySelectorAll('.reading canvas').length >= 4)
-  document.querySelector('.reading figure button').click()
+  const surface = document.querySelector('.learning')
+  const canvas = surface.querySelector('canvas')
+  const focusToggle = surface.querySelector('.focus-toggle')
+  for (let i = 0; i < 20; i++) {
+    focusToggle.click()
+    await Promise.resolve()
+    focusToggle.click()
+    await Promise.resolve()
+  }
+  focusToggle.click()
+  await wait('focused', () => surface.classList.contains('focused'))
+  if (canvas !== surface.querySelector('canvas')) throw Error('focus remounted the plot')
+  surface.querySelector('figure .expand').click()
+  await wait('zoom', () => surface.querySelector('dialog:modal'))
   tabs.setActive(tab)
   await wait('return', () => button('取消固定') && markers.size === 2)
+  if (document.querySelector('dialog:modal,.learning.focused')) throw Error('reader leaked to chart')
+  tabs.setActive(book)
+  await wait('back to focused book', () => surface.classList.contains('focused'))
+  focusToggle.click()
+  await wait('normal layout', () => !surface.classList.contains('focused'))
+  tabs.setActive(tab)
   tabs.closeTab(book)
   await wait('release', () => !document.querySelector('.reading canvas'))
   if (market() !== chart || JSON.stringify(chart.getData()) !== data) throw Error('market changed')
@@ -201,6 +234,31 @@ let marketTab
 window.checkOnboarding = async (step, name) => {
   const show = selector => [...document.querySelectorAll(selector)].filter(el => el.getClientRects().length)
   const click = async label => (await wait(label, () => button(label))).click()
+  if (step === 'drawing') {
+    tabs.openLearning(undefined, { id: 'price-structure', title: '第二册' })
+    await click('专注阅读')
+    const original = Chart.prototype.setData
+    try {
+      Chart.prototype.setData = function (bars) {
+        if (bars.length === 9 && bars[2].low === 100 && bars[6].low === 104) {
+          this.plugins.register({ kind: 'overlay', plugin: { descriptor: { id: 'b04-test', name: 'B04' },
+            render(_, ctx) {
+              const scale = overlayScale(ctx)
+              window.b04 = [2, 4, 6].map(i => ({ x: scale.indexToX(i), y: scale.priceToY(98 + i) }))
+            }
+          } })
+        }
+        return original.call(this, bars)
+      }
+      await click('4 · 趋势线和通道')
+      await click('作图 · 0')
+      show('.drawing-rail [aria-label="线条工具"]')[0].click()
+      await click('射线')
+      await click('放大')
+      await wait('B04 projected coordinates', () => window.b04)
+    } finally { Chart.prototype.setData = original }
+    return
+  }
   if (step === 'start') {
     await wait('files', () => ws.state.indicators.some(f => f.name === 'vegas.py'))
     leftDockStore.hydrateFromDisk({
@@ -229,6 +287,7 @@ window.checkOnboarding = async (step, name) => {
   if (step === 'extract') {
     tabs.openLearning(undefined, { id: 'hivelogic-research', title: '第三册' })
     const source = await wait('example', () => show('article details pre')[0]?.closest('details'))
+    if (!button('退出专注')) await click('专注阅读')
     source.open = true
     await wait('chart labels', () => show('.plot').some(p => p.textContent.includes('方向键')))
     const plot = show('.plot')[0]
@@ -247,6 +306,7 @@ window.checkOnboarding = async (step, name) => {
     const toggle = await wait('highlight ' + name, () => show('.indicator-row.extracted input')
       .find(el => el.getAttribute('aria-label').endsWith(' ' + name)))
     if (toggle.checked) throw Error('auto-enabled')
+    if (button('退出专注')) throw Error('extracted indicator still covered')
     const rect = toggle.getBoundingClientRect()
     const x = Math.round(rect.x + rect.width / 2), y = Math.round(rect.y + rect.height / 2)
     if (document.elementFromPoint(x, y) !== toggle) throw Error('switch covered at ' + [x,y])

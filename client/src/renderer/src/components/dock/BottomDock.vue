@@ -355,6 +355,8 @@ function adjust(event: KeyboardEvent) {
 .center-content, .bottom { display: flex; flex-direction: column; min-height: 0 }
 .center-content { position: relative; flex: 1; overflow: hidden }
 .document { display: flex; flex-direction: column; flex: 1; min-height: 0; isolation: isolate }
+/* Let the fixed reader span adjacent panes without changing the split layout. */
+.document:has(.learning.focused) { isolation: auto }
 .document[inert] { visibility: hidden }
 .reserve { flex: none; max-height: 100% }
 .bottom { height: 100%; position: relative; background: var(--bg-panel); color: var(--text-muted) }

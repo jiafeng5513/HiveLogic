@@ -14,15 +14,16 @@ if (!process.versions.electron) {
       return
     }
     const onboarding = process.argv.includes('--onboarding')
+    const exercises = process.argv.includes('--exercises')
     const lab = onboarding || process.argv.includes('--research-workbench')
     const workbench = lab || process.argv.includes('--workbench')
-    if (workbench) {
+    if (workbench || exercises) {
       const build = require('node:child_process').spawnSync(process.execPath,
         ['scripts/build-learning-probe.mjs', root], { stdio: 'inherit' })
       assert.equal(build.status, 0, 'build test renderer')
     }
     const reading = process.argv.includes('--research') ? 'research' : process.argv.includes('--structure') ? 'structure' : process.argv.includes('--reading') ? 'reading' : null
-    for (const phase of reading ? [reading] : onboarding ? ['onboarding'] : lab ? ['lab'] : workbench ? ['workbench'] : ['read', 'resume']) {
+    for (const phase of exercises ? ['practice', 'reopen'] : reading ? [reading] : onboarding ? ['onboarding'] : lab ? ['lab'] : workbench ? ['workbench'] : ['read', 'resume']) {
       const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, phase],
         { stdio: 'inherit', timeout: reading || lab ? 240000 : 45000 })
       assert.equal(child.status, 0, phase)
@@ -37,9 +38,10 @@ const [, , root, phase] = process.argv
 const workspace = join(root, 'workspace')
 const otherWorkspace = join(root, 'other-workspace')
 const visual = ['reading', 'structure', 'research'].includes(phase)
+const exercises = ['practice', 'reopen'].includes(phase)
 const onboarding = phase === 'onboarding'
 const lab = onboarding || phase === 'lab'
-const id = lab || phase === 'research' ? 'hivelogic-research' : phase === 'structure' ? 'price-structure' : phase === 'reading' ? 'candles-reading' : 'candlestick-basics'
+const id = lab || phase === 'research' ? 'hivelogic-research' : exercises || phase === 'structure' ? 'price-structure' : phase === 'reading' ? 'candles-reading' : 'candlestick-basics'
 const experiments = [
   ['long_shadow.py', '让计算机寻找长下影线'], ['shadow_range.py', '同一种外形，两种定义'],
   ['shadow_context.py', '给形态补上趋势'], ['engulf.py', '吞没形态'], ['midpoint.py', '乌云盖顶与刺透形态'],
@@ -53,12 +55,13 @@ const book = join(root, 'courses', id)
 const copy = join(workspace, 'courses', id)
 const profile = join(root, 'profile')
 for (const path of [workspace, otherWorkspace, profile, join(root, 'client')]) fs.mkdirSync(path, { recursive: true })
-if (phase !== 'resume') {
+if (phase !== 'resume' && phase !== 'reopen') {
   for (const dir of [workspace, otherWorkspace]) {
     fs.mkdirSync(join(dir, '.hivelogic'))
     for (const name of ['local.json', 'workspace.json']) fs.writeFileSync(join(dir, '.hivelogic', name), '{}')
   }
   fs.cpSync(resolve('../courses', id), book, { recursive: true })
+  if (exercises) fs.cpSync(book, copy, { recursive: true })
   const extra = join(root, 'courses', 'second')
   fs.mkdirSync(extra)
   fs.writeFileSync(join(extra, 'course.json'), JSON.stringify({
@@ -135,8 +138,8 @@ shell.trashItem = async path => {
   fs.renameSync(path, join(root, 'recycled'))
 }
 app.on('browser-window-created', (_, win) => {
-  if (!visual && !lab) win.show = win.focus = () => {}
-  if (lab || phase === 'workbench') {
+  if (!visual && !lab && !exercises) win.show = win.focus = () => {}
+  if (lab || phase === 'workbench' || exercises) {
     const load = win.loadFile.bind(win)
     win.loadFile = () => load(join(root, 'renderer', 'index.html'))
     win.webContents.on('console-message', ({ level, message }) => {
@@ -146,6 +149,20 @@ app.on('browser-window-created', (_, win) => {
   win.webContents.once('did-finish-load', async () => {
     if (!win.webContents.getURL().startsWith('file:')) return
     try {
+      if (exercises) {
+        const area = require('electron').screen.getPrimaryDisplay().workArea
+        win.unmaximize()
+        win.setBounds({ ...area, width: Math.min(area.width, 1380), height: Math.min(area.height, 990) })
+        win.show()
+        await require('./exercise-check.cjs')(win, phase, workspace)
+        win.once('closed', () => {
+          fs.writeFileSync(join(root, phase + '.passed'), '')
+          app.quit()
+        })
+        if (phase === 'practice') win.close()
+        else app.quit()
+        return
+      }
       if (visual) {
         await require('./reading-check.cjs')(win, book)
         fs.writeFileSync(join(root, phase + '.passed'), '')
@@ -239,9 +256,11 @@ async function exercise(phase, experiments) {
     await wait('added', () => visible('.library input:disabled').length === 2 && button('移除副本'))
     await click('移除副本')
     await click('打开教材')
+    await click('专注阅读')
     await click('标记本章完成')
     await click('下一章')
     await wait('charts', () => visible('article figure canvas').length >= 4)
+    await click('退出专注')
     for (const [file, title] of experiments) {
       await click('下一章')
       await wait(title, () => document.querySelector('article h1')?.textContent === title)
@@ -251,6 +270,7 @@ async function exercise(phase, experiments) {
       await click('确认复制')
       await wait('copied ' + file, () => document.querySelector('article [role=status]')?.textContent.includes(file))
     }
+    if (!visible('.learning nav').length) await click('目录')
     await click('锤子线与上吊线')
     await wait('back to chapter two', () => visible('article figure canvas').length >= 4)
     await click('教材管理')
@@ -259,6 +279,7 @@ async function exercise(phase, experiments) {
     await wait('second content', () => visible('article h1').some(h => h.innerText.includes('另一章')))
     tab('教学').querySelector('.close').click()
     tab('日本蜡烛图技术基础').click()
+    await click('专注阅读')
   } else if (tab('日本蜡烛图技术基础')) tab('日本蜡烛图技术基础').click()
   else {
     visible('button[title="新标签页"]')[0].click()
@@ -268,6 +289,7 @@ async function exercise(phase, experiments) {
   const restored = () => button('上一章') && visible('article figure canvas').length >= 4
   await wait('restored', restored)
   if (phase === 'resume') {
+    if (button('退出专注')) throw Error('reader focus persisted across restart')
     const switchTo = async name => {
       visible('[aria-label="全局菜单"]')[0].click()
       await click('打开工作区…')

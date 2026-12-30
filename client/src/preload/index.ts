@@ -29,6 +29,14 @@ import {
 } from '../shared/ipc'
 
 const api = {
+  onExerciseFlush: (flush: () => Promise<boolean>) => {
+    const listener = async () => {
+      let ok = false
+      try { ok = await flush() } finally { ipcRenderer.send(IPC.exercisesFlushed, ok) }
+    }
+    ipcRenderer.on(IPC.flushExercises, listener)
+    return () => ipcRenderer.removeListener(IPC.flushExercises, listener)
+  },
   language: (root: string, op: LanguageOperation): Promise<LanguageResult> =>
     ipcRenderer.invoke(IPC.language, root, op),
   onDiagnostics: (callback: (data: import('../shared/language').Diagnostics) => void) => {

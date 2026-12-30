@@ -1,10 +1,13 @@
 import { realpath, lstat, readdir, readFile, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { tools } from '../shared/lessonDrawings'
+import { checkedReference } from './exerciseGeometry'
+import { lessonSteps, type Section } from './lessonSteps'
 import { dirname, join, relative, resolve, sep, isAbsolute } from 'node:path'
 import type { Catalogue, Course, Progress, Lesson, LessonBlock, LessonChart, LessonBar } from '../shared/courses'
 
 const validId = /^[a-z0-9][a-z0-9_-]{0,63}$/
-function idOf(value: unknown): string {
+export function idOf(value: unknown): string {
   if (typeof value !== 'string' || !validId.test(value) || /^(con|prn|aux|nul|com\d|lpt\d)$/.test(value))
     throw new Error('无效教材或章节 ID')
   return value
@@ -106,7 +109,28 @@ function barsOf(data: unknown): LessonBar[] {
   })
 }
 
-async function loadChart(root: string, chapter: string, ref: string): Promise<LessonChart> {
+export function versionFolder(version: string) {
+  if (typeof version !== 'string' || !version.trim() || /[\\/:\x00-\x1f]|[. ]$|^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(version) ||
+      Buffer.byteLength(version) > 100 || Buffer.from(version).toString() !== version) throw new Error('无效的练习教材版本')
+  return 'v-' + Buffer.from(version).toString('hex')
+}
+
+// The three published 0.1.2 question samples predate exercise IDs. Match only
+// exact data within the original chapter; never infer relationships from filenames.
+const legacyQuestions = new Map([
+  ['channel:4c0ac9d07e1f10211b9cce1703df122c2842d9b2de0b453a784d49f1eca525f8', 'support-projection'],
+  ['neckline:d4004589b4d9955dc184ddef268b649e5e3d7fe802f0aa1ef88209744f2d119b', 'neckline'],
+  ['neckline:a8ec0fc29272df32a5efce26c177f23108d58c216103fb4368e68839ba90ccb8', 'inverse-neckline']
+])
+
+const referenceFiles = new WeakMap<LessonChart, { root: string; file: string; ref: string }>()
+export async function readReference(chart: LessonChart) {
+  const path = referenceFiles.get(chart)
+  if (!path) throw Error('本题未提供参考图')
+  return checkedReference(chart, JSON.parse((await resource(path.root, path.file, path.ref, '.json')).content))
+}
+
+async function loadChart(root: string, chapter: string, ref: string, course: Course, legacyChapter: string | undefined, stages: Set<string>): Promise<LessonChart> {
   const { file, content } = await resource(root, chapter, ref, '.json')
   const spec = JSON.parse(content)
   if (!['simulated', 'historical'].includes(spec.source)) throw new Error('必须注明模拟或历史行情')
@@ -130,6 +154,35 @@ async function loadChart(root: string, chapter: string, ref: string): Promise<Le
     if (!times.has(m.time)) throw new Error('标记时间没有对应 K 线')
     return { time: m.time, label: text(m.label) }
   })
+  const legacy = course.id === 'price-structure' && course.version === '0.1.2' && legacyChapter
+  if (spec.exercise !== undefined || legacy) {
+    try {
+      versionFolder(course.version)
+      const h = chart.history
+      const dataDigest = createHash('sha256').update(JSON.stringify([
+        spec.source, h?.provider, h?.market, h?.symbol, chart.timeframe, bars
+      ])).digest('hex')
+      let ex = spec.exercise
+      if (ex === undefined) {
+        const id = legacyQuestions.get(`${legacy}:${dataDigest}`)
+        if (!id) return chart
+        ex = { schema: 1, id, stage: 'question', revision: 1, tools: Object.keys(tools) }
+      }
+      const id = idOf(ex?.id), stage = idOf(ex.stage)
+      const parent = ex.parent === undefined ? undefined : idOf(ex.parent)
+      if (ex.schema !== 1 || !Number.isSafeInteger(ex.revision) || ex.revision < 1) throw new Error('练习格式或题目修订号无效')
+      if (stages.has(`${id}/${stage}`)) throw new Error('重复练习阶段 ' + stage)
+      if (parent && !stages.has(`${id}/${parent}`)) throw new Error('缺少同题的前序阶段 ' + parent)
+      if (!Array.isArray(ex.tools) || !ex.tools.length || new Set(ex.tools).size !== ex.tools.length ||
+          ex.tools.some((name: unknown) => typeof name !== 'string' || !Object.hasOwn(tools, name))) throw new Error('练习工具无效')
+      chart.exercise = { schema: 1, id, stage, parent, revision: ex.revision, tools: ex.tools, dataDigest }
+      if (ex.reference !== undefined) {
+        referenceFiles.set(chart, { root, file, ref: text(ex.reference) })
+        chart.exercise.reference = true
+      }
+      stages.add(`${id}/${stage}`)
+    } catch (e) { chart.exerciseError = `${ref} · ${String(e)}` }
+  }
   return chart
 }
 
@@ -192,16 +245,16 @@ export async function extractExample(local: string, id: string, chapter: string,
   }
 }
 
-export async function readLesson(base: string, id: string, chapterId?: string): Promise<Lesson> {
+export async function readLesson(base: string, id: string, chapterId?: string, section: Section = 'initial'): Promise<Lesson> {
   const root = await courseRoot(base, id)
   const course = await manifest(root, id)
   const progress = await loadProgress(base, course)
-  const lesson = await readCourseDirectory(root, chapterId ?? progress?.chapter, id)
+  const lesson = await readCourseDirectory(root, chapterId ?? progress?.chapter, id, section)
   lesson.course.progress = progress
   return lesson
 }
 
-export async function readCourseDirectory(root: string, chapterId?: string, expected?: string): Promise<Lesson> {
+export async function readCourseDirectory(root: string, chapterId?: string, expected?: string, section: Section = 'initial'): Promise<Lesson> {
   await directory(root)
   const course = await manifest(root, expected)
   const chapter = chapterId === undefined ? course.chapters[0] : course.chapters.find(c => c.id === chapterId)
@@ -209,7 +262,8 @@ export async function readCourseDirectory(root: string, chapterId?: string, expe
   const blocks: LessonBlock[] = []
   try {
     const { file, content } = await resource(root, join(root, 'course.json'), chapter.file, '.md')
-    const lines = content.replace(/\r\n?/g, '\n').split('\n')
+    const steps = lessonSteps(content, section)
+    const { lines, stages } = steps
     let start = 0
     let code = false
     const markdown = (end: number) => {
@@ -261,10 +315,17 @@ export async function readCourseDirectory(root: string, chapterId?: string, expe
         start = i + 3
         i += 2
         if (!['hivelogic-chart', 'hivelogic-reveal'].includes(fence[1]) || ++count > 16) throw new Error('未知图表块或超过单章 16 图限制')
-        blocks.push({ kind: 'chart', chart: await loadChart(root, file, ref), reveal: fence[1] === 'hivelogic-reveal' })
+        const reveal = fence[1] === 'hivelogic-reveal'
+        const chart = await loadChart(root, file, ref, course, reveal ? undefined : chapter.id, stages)
+        if (section === 'all') {
+          steps.validateChart(i - 2, chart)
+          if (chart.exercise?.reference) await readReference(chart)
+        }
+        blocks.push({ kind: 'chart', chart, reveal })
       } catch (e) { blocks.push({ kind: 'error', message: chapter.file + ' · ' + ref + ' · ' + String(e) }) }
     }
     markdown(lines.length)
+    steps.finish(blocks)
   } catch (e) { blocks.push({ kind: 'error', message: chapter.file + ' · ' + String(e) }) }
   return { course, chapter, blocks }
 }
@@ -298,8 +359,10 @@ export async function addCourse(templates: string, local: string, id: string) {
     await copy(source, draft, 0)
     const book = await manifest(draft, id)
     for (const chapter of book.chapters) {
-      const error = (await readCourseDirectory(draft, chapter.id, id)).blocks.find(b => b.kind === 'error')
-      if (error) throw new Error(error.message)
+      for (const block of (await readCourseDirectory(draft, chapter.id, id, 'all')).blocks) {
+        if (block.kind === 'error') throw new Error(block.message)
+        if (block.kind === 'chart' && block.chart.exerciseError) throw new Error(chapter.file + ' · ' + block.chart.exerciseError)
+      }
     }
     const exists = await lstat(target).catch(e => {
       if (e.code !== 'ENOENT') throw e

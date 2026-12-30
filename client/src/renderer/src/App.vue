@@ -10,6 +10,7 @@ import { workspaceStore } from './stores/workspace'
 import { layoutStore } from './stores/layout'
 import { loadWindowChrome } from './composables/useWindowChrome'
 import { installShortcutDispatch } from './composables/shortcutDispatch'
+import { flushExercises } from './learning/exerciseSession'
 
 const hasWorkspace = computed(() => !!workspaceStore.state.current)
 
@@ -26,6 +27,7 @@ function beforeUnload(event: BeforeUnloadEvent) {
 }
 const releaseSettings = installSaveSettings()
 const releaseShortcuts = installShortcutDispatch()
+const releaseExercises = window.api.onExerciseFlush(() => flushExercises())
 onMounted(() => {
   window.addEventListener('mousedown', mouseHistory, true)
   window.addEventListener('mouseup', mouseHistory, true)
@@ -60,6 +62,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  releaseExercises()
   releaseSettings()
   releaseShortcuts()
   window.removeEventListener('mousedown', mouseHistory, true)
