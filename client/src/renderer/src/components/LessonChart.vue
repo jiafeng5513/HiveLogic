@@ -28,6 +28,9 @@ async function enlarge() {
   const block = el.closest('details.answer, .stage-chart') ?? el
   const previous = (block === el ? modal.value : block).previousElementSibling
   prompt.value = previous?.matches('div') ? previous.lastElementChild?.textContent?.trim() ?? '' : ''
+  // Capture the interval actually visible after any previous inline resize.
+  // The chart's resize observer can run before our next layout callback.
+  if (!following && chart) manualRange = chart.getVisibleTimeRange()
   placeholderHeight.value = el.getBoundingClientRect().height
   holdReadout = true
   expanded.value = true
@@ -81,10 +84,14 @@ function applyRange() {
   else chart?.fitContent()
 }
 function afterLayout() {
-  if (!following) return
+  if (!following && !manualRange) return
   cancelAnimationFrame(frame)
   frame = requestAnimationFrame(() => {
-    if (following && chart && host.value?.clientWidth) applyRange()
+    if (!chart || !host.value?.clientWidth) return
+    if (following) applyRange()
+    else if (manualRange && manualRange.to > manualRange.from) {
+      chart.setVisibleRange(manualRange.from, manualRange.to)
+    }
   })
 }
 

@@ -4,6 +4,7 @@ import { workspaceStore } from '../stores/workspace'
 import { tabsStore } from '../stores/tabs'
 import { renderMarkdown } from '../utils/markdown'
 import type { Catalogue, CourseRequest, Lesson, LessonBlock } from '../../../shared/courses'
+import LearningCenter from './LearningCenter.vue'
 import LessonChart from './LessonChart.vue'
 import { stageBlocks } from '../learning/stageBlocks'
 import LessonStage from './LessonStage.vue'
@@ -100,6 +101,28 @@ onBeforeUnmount(() => {
 
 const sections = ref<string[]>([])
 const completed = ref<string[]>([])
+const review = ref<string[]>([])
+const reviewing = computed(() => !!lesson.value && review.value.includes(lesson.value.chapter.id))
+const notice = ref('')
+const management = ref<HTMLElement>()
+const requested = ref<{ id: string; chapter: string; title: string }>()
+async function choose(id: string, chapter?: string) {
+  const target = books.value.available.find(b => b.id === id)?.chapters.find(ch => ch.id === chapter)
+  requested.value = target && { id, chapter: target.id, title: target.title }
+  if (!selected.value.includes(id)) selected.value.push(id)
+  await nextTick()
+  const box = management.value?.querySelector<HTMLInputElement>('input[value="' + id + '"]')
+  box?.scrollIntoView({ block: 'center' })
+  box?.focus({ preventScroll: true })
+}
+async function toggleReview() {
+  if (!props.courseId || !lesson.value || busy.value) return
+  const chapter = lesson.value.chapter.id
+  const value = !reviewing.value
+  if (await request({ action: 'setReview', id: props.courseId, chapter, value })) {
+    review.value = value ? [...review.value, chapter] : review.value.filter(id => id !== chapter)
+  }
+}
 const section = ref('')
 const note = ref('')
 const example = shallowRef<Extract<LessonBlock, { kind: 'example' }>>()
@@ -107,10 +130,10 @@ const fileName = ref('')
 const resetId = ref('')
 const done = computed(() => !!lesson.value && completed.value.includes(lesson.value.chapter.id))
 let jumpedTo: number | undefined
-function save() {
-  if (!props.courseId || !lesson.value || closed) return
+function save(complete?: boolean) {
+  if (!props.active || !props.courseId || !lesson.value || closed) return
   const { course, chapter } = lesson.value
-  void window.api.courses(props.root, { action: 'save', id: props.courseId, progress: {
+  void window.api.courses(props.root, { action: 'save', id: props.courseId, reading: true, complete, progress: {
     chapter: chapter.id, version: course.version, completed: [...completed.value], section: section.value
   } }).catch(e => { error.value = '进度保存失败 · ' + String(e) })
 }
@@ -118,7 +141,7 @@ function mark() {
   if (!lesson.value) return
   const current = lesson.value.chapter.id
   completed.value = done.value ? completed.value.filter(id => id !== current) : [...completed.value, current]
-  save()
+  save(done.value)
 }
 function track() {
   const el = page.value
@@ -195,6 +218,8 @@ async function request(op: CourseRequest) {
       note.value = ''
       const progress = result.course.progress
       completed.value = progress?.completed ?? []
+      review.value = progress?.review ?? []
+      notice.value = ''
       section.value = progress?.chapter === result.chapter.id ? progress.section : ''
       lesson.value = result
       revision.value++
@@ -204,10 +229,20 @@ async function request(op: CourseRequest) {
       if (page.value) page.value.scrollTop = 0
       const offset = sections.value.indexOf(section.value)
       if (offset >= 0) jump(offset)
-      else section.value = ''
+      else {
+        if (section.value) notice.value = '原来的小节已变更，已返回章首。'
+        section.value = ''
+      }
       if (op.action === 'read') save()
     } else if ('installed' in result) {
       books.value = result
+      for (const book of result.installed) {
+        void window.api.courses(props.root, { action: 'exerciseSummary', id: book.id }).then(response => {
+          if (token !== generation || !('summaries' in response)) return
+          book.exercises = response.summaries
+          books.value = { ...result }
+        }).catch(e => { if (token === generation) error.value = '读取练习摘要失败 · ' + String(e) })
+      }
       selected.value = selected.value.filter(id => result.available.some(b => b.id === id) &&
         !result.installed.some(b => b.id === id))
       if (op.action === 'remove' && !installed.value.has(op.id)) {
@@ -230,9 +265,16 @@ function read(chapter?: string) {
 }
 watch(() => props.active, active => {
   if (!active) drawer.value = false
-  if (!active || busy.value) return
-  if (!props.courseId && !lesson.value) void request({ action: 'list' })
-  else if (!lesson.value) read()
+  if (!active) return
+  const target = tabsStore.takeLearningTarget(props.courseId ?? '')
+  if (!props.courseId && target && lesson.value) {
+    if (window.confirm('退出本地预览并返回学习中心？预览中的临时标注将清空。')) leavePreview()
+    return
+  }
+  if (target && props.courseId && target !== lesson.value?.chapter.id) read(target)
+  else if (!busy.value && !props.courseId && !lesson.value) void request({ action: 'list' })
+  else if (!busy.value && !lesson.value) read()
+  else if (!busy.value) save()
 }, { immediate: true })
 
 function leavePreview() {
@@ -242,6 +284,7 @@ function leavePreview() {
 }
 
 async function add() {
+  const target = requested.value
   const failures: string[] = []
   for (const id of [...selected.value]) {
     await request({ action: 'add', id })
@@ -249,6 +292,11 @@ async function add() {
     if (closed || tabsStore.state.workspacePath !== props.root) return
   }
   error.value = failures.join('\n')
+  if (target && !failures.length && props.active) {
+    const book = installed.value.get(target.id)
+    if (book) tabsStore.openLearning(undefined, book, target.chapter)
+  }
+  requested.value = undefined
 }
 </script>
 
@@ -256,14 +304,15 @@ async function add() {
   <section ref="surface" class="learning" :class="{ focused: focused && active }">
     <div v-if="!courseId && !lesson" class="library">
       <header>
-        <h1>教学</h1>
+        <h1>学习中心</h1>
         <button :disabled="busy" @click="request({ action: 'preview' })">预览本地教材</button>
         <button :disabled="busy" @click="request({ action: 'list' })">刷新</button>
       </header>
       <p class="muted">教材在本地打开，无需行情连接或 Python 环境。</p>
       <p v-if="error" role="alert">{{ error }}</p>
       <p v-for="issue in books.errors" :key="issue" role="alert">{{ issue }}</p>
-      <h2>当前工作区</h2>
+      <LearningCenter v-if="!busy || books.available.length || books.installed.length" :books="books" :busy="busy" @choose="choose" />
+      <h2>教材管理 · 当前工作区</h2>
       <p v-if="!books.installed.length" class="muted">{{ busy ? '正在读取教材…' : '还没有教材。选择下方的内置教材，添加后即可阅读。' }}</p>
       <div v-for="book in books.installed" :key="book.id" class="book">
         <div><strong>{{ book.title }}<span v-if="book.id === 'candlestick-basics'" class="legacy">旧版综合教程</span></strong><p>已完成 {{ book.progress?.completed.length ?? 0 }} / {{ book.chapters.length }} 章 · v{{ book.version }}</p>
@@ -271,21 +320,24 @@ async function add() {
         <button class="primary" @click="tabsStore.openLearning(undefined, book)">{{ book.progress ? '继续学习' : '打开教材' }}</button>
         <button v-if="book.progress" :disabled="busy" @click="resetId = book.id">重置进度</button>
         <div v-if="resetId === book.id" class="confirm">
-          重置阅读位置和完成记录并关闭阅读页？教材文件和个人练习仍保留。
+          重置阅读位置、访问、完成和复习记录并关闭阅读页？教材文件和个人练习仍保留。
           <button @click="resetId = ''">取消</button>
           <button :disabled="busy" @click="resetProgress(book.id)">确认重置</button>
         </div>
         <button :disabled="busy" @click="request({ action: 'remove', id: book.id })">移除副本</button>
       </div>
       <h2>内置教材</h2>
-      <label v-for="book in books.available" :key="book.id" class="book">
-        <input v-model="selected" type="checkbox" :value="book.id" :disabled="busy || installed.has(book.id)" />
-        <div><strong>{{ book.title }}<span v-if="book.id === 'candlestick-basics'" class="legacy">旧版综合教程</span></strong><p>{{ book.description }}</p></div>
-        <span v-if="installed.has(book.id)" class="muted">
-          {{ installed.get(book.id)?.version === book.version ? '已添加' : '已有不同版本，保留原副本' }}
-        </span>
-      </label>
+      <div ref="management">
+        <label v-for="book in books.available" :key="book.id" class="book">
+          <input v-model="selected" @change="requested = undefined" type="checkbox" :value="book.id" :disabled="busy || installed.has(book.id)" />
+          <div><strong>{{ book.title }}<span v-if="book.id === 'candlestick-basics'" class="legacy">旧版综合教程</span></strong><p>v{{ book.version }} · {{ book.description }}</p></div>
+          <span v-if="installed.has(book.id)" class="muted">
+            {{ installed.get(book.id)?.version === book.version ? '已添加' : '已有不同版本，保留原副本' }}
+          </span>
+        </label>
+      </div>
       <button class="primary" :disabled="busy || !selected.length" @click="add">添加到工作区</button>
+      <p v-if="requested && selected.includes(requested.id)" class="muted">添加后打开「{{ requested.title }}」</p>
     </div>
     <template v-else>
       <header class="tools">
@@ -293,18 +345,20 @@ async function add() {
         <strong><small v-if="focused">{{ lesson?.course.title }}</small>{{ courseId ? '' : '只读预览 · ' }}{{ lesson?.chapter?.title }}</strong>
         <button v-if="lesson" ref="focusButton" class="focus-toggle" :aria-pressed="focused" @click="toggleFocus">{{ focused ? '退出专注' : '专注阅读' }}</button>
         <button v-if="courseId && lesson" :disabled="busy" @click="mark">{{ done ? '取消完成' : '标记本章完成' }}</button>
+        <button v-if="courseId && lesson" :disabled="busy" :aria-pressed="reviewing" @click="toggleReview">{{ reviewing ? '取消复习' : '加入复习' }}</button>
         <button :disabled="busy" @click="read(lesson?.chapter.id)">重载本章</button>
-        <button v-if="courseId" @click="tabsStore.openLearning()">教材管理</button>
+        <button v-if="courseId" @click="tabsStore.openLearning()">学习中心</button>
         <button v-else @click="leavePreview">退出预览</button>
       </header>
       <p v-if="error" role="alert">{{ error }}</p>
+      <p v-if="notice" role="status">{{ notice }}</p>
       <div v-if="lesson" class="reader">
         <button v-if="drawer" class="shade" aria-label="关闭目录" @click="closeDrawer" />
         <nav v-show="showContents" ref="contents" :class="{ drawer }" aria-label="章节">
           <b>{{ lesson.course.title }}</b>
           <template v-for="(ch, i) in lesson.course.chapters" :key="ch.id">
             <button :aria-current="ch.id === lesson.chapter.id ? 'page' : undefined"
-              @click="read(ch.id)">{{ completed.includes(ch.id) ? '✓' : i + 1 }} · {{ ch.title }}</button>
+              @click="read(ch.id)">{{ completed.includes(ch.id) ? '✓' : i + 1 }} · {{ ch.title }}{{ review.includes(ch.id) ? ' · 待复习' : '' }}</button>
             <template v-if="ch.id === lesson.chapter.id">
               <button v-for="(title, n) in sections" :key="n" class="section-link"
                 @click="jump(n)">{{ title }}</button>

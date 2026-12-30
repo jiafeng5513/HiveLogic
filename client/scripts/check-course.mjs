@@ -6,13 +6,14 @@ import { build } from 'esbuild'
 const root = resolve(process.argv[2] || '../courses/candlestick-basics')
 const id = basename(root)
 const code = await build({
-  entryPoints: ['src/main/courses.ts'], platform: 'node', format: 'esm', bundle: true, write: false
+  stdin: { contents: "export * from './src/main/courses.ts'; export * from './src/shared/learningCenter.ts'", resolveDir: process.cwd() }, platform: 'node', format: 'esm', bundle: true, write: false
 })
-const { addCourse, readCourseDirectory } = await import('data:text/javascript;base64,' +
+const { addCourse, readCourseDirectory, checkRoutes } = await import('data:text/javascript;base64,' +
   Buffer.from(code.outputFiles[0].contents).toString('base64'))
 const local = await mkdtemp(join(tmpdir(), 'hive-course-check-'))
 try {
   const { course } = await readCourseDirectory(root, undefined, id)
+  checkRoutes(course)
   for (const chapter of course.chapters) {
     const { blocks } = await readCourseDirectory(root, chapter.id, id, 'all')
     const errors = blocks.filter(b => b.kind === 'error')

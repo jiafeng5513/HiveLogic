@@ -88,5 +88,10 @@ module.exports = async (win, run, wait, record, workspace) => {
   await wait(() => window.lessonLengths.filter(n => n === 21).length === 3)
   assert.deepEqual(await run(() => window.lessonLengths.slice(-6)), [17, 18, 19, 21, 21, 21])
   assert.equal(await run(() => document.querySelectorAll('.focused article [role=alert]').length), 0)
+  await run(() => [...document.querySelectorAll('.focused header button')].find(b => b.innerText === '学习中心').click())
+  await wait(() => [...document.querySelectorAll('.library [data-chapter="price-structure/neckline"]')]
+    .some(b => b.textContent.includes('有练习')))
+  assert.equal(await run(() => document.querySelector('.library [data-chapter="price-structure/channel"]').textContent.includes('有练习')), false)
+  console.log('Center lists B11 practice and excludes the B04 reset backup')
   console.log('B04 AX, 9/11, comparison, frozen copy, undo and reset OK. B11 blank confirmation, 17/18/19 and three 21-bar branches OK')
 }

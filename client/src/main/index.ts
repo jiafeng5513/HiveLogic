@@ -1,6 +1,6 @@
 import { addCourse, catalogue, extractExample, saveProgress, readCourseDirectory, readLesson, removeCourse, idOf } from './courses'
 import type { CourseRequest } from '../shared/courses'
-import { exerciseRequest, previewReveal, startExercise } from './exercises'
+import { exerciseSummary, exerciseRequest, previewReveal, startExercise } from './exercises'
 import { createLanguageSession } from './language'
 import { applyFileAction, listPyFilesInDir } from './workspaceFiles'
 import { createScript } from './createScript'
@@ -593,11 +593,15 @@ function registerIpc(): void {
     if (request.action === 'resetExercise' || request.action === 'readExercise' || request.action === 'saveExercise' || request.action === 'saveExerciseDraft' || request.action === 'revealExercise') {
       return exerciseRequest(local, request, active)
     }
-    if (request.action === 'save' || request.action === 'reset') {
+    if (request.action === 'save' || request.action === 'reset' || request.action === 'setReview') {
       const task = progressQueue.then(async () => {
         if (!active()) throw new Error('工作区已切换')
         if (request.action === 'save' && !request.progress) throw new Error('缺少学习记录')
-        await saveProgress(local, request.id, request.action === 'save' ? request.progress : undefined)
+        if (request.action === 'setReview') {
+          await saveProgress(local, request.id, undefined, { chapter: request.chapter, review: request.value })
+        } else if (request.action === 'save') {
+          await saveProgress(local, request.id, request.progress, { reading: request.reading, complete: request.complete })
+        } else await saveProgress(local, request.id)
       })
       progressQueue = task.catch(() => {})
       await task
@@ -605,6 +609,7 @@ function registerIpc(): void {
     }
     await progressQueue
     if (!active()) throw new Error('工作区已切换')
+    if (request.action === 'exerciseSummary') return { summaries: await exerciseSummary(local, request.id) }
     if (request.action === 'extract') {
       await extractExample(local, request.id, request.chapter, request.file, request.name, request.source)
       return { saved: true }

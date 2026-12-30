@@ -149,10 +149,19 @@ function openNewTab(options: { focus?: boolean; persistNow?: boolean } = {}): st
   return tab.id
 }
 
-function openLearning(replaceTabId?: string, book?: { id: string; title: string }) {
+// A route jump is consumed once, never serialized as part of a restored tab.
+const learningTargets = new Map<string, string>()
+function takeLearningTarget(id: string) {
+  const chapter = learningTargets.get(id)
+  learningTargets.delete(id)
+  return chapter
+}
+function openLearning(replaceTabId?: string, book?: { id: string; title: string }, chapter?: string) {
+  if (book && chapter) learningTargets.set(book.id, chapter)
   const existing = state.tabs.find(t => t.kind === 'learning' && t.courseId === book?.id)
   const index = state.tabs.findIndex(t => t.kind === 'newtab' && t.id === replaceTabId)
   if (existing) {
+    if (!book) learningTargets.set('', 'center')
     if (index >= 0) state.tabs.splice(index, 1)
     setActive(existing.id)
     return
@@ -570,7 +579,7 @@ export const tabsStore = {
   chartTabs,
   activeChartSymbol,
   setActive,
-  openLearning,
+  openLearning, takeLearningTarget,
   openNewTab,
   openChartTab,
   launchChartFromNewTab,

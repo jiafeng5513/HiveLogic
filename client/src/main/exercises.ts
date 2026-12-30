@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { idOf, readReference, readCourseDirectory, readLesson, versionFolder } from './courses'
+import { courseRoot, manifest, idOf, readReference, readCourseDirectory, readLesson, versionFolder } from './courses'
 import { checkPrefix } from './lessonSteps'
-import type { Attempt, ExerciseKey, ExerciseRequest, ExerciseResult, Lesson, LessonChart } from '../shared/courses'
+import type { ExerciseSummary, Attempt, ExerciseKey, ExerciseRequest, ExerciseResult, Lesson, LessonChart } from '../shared/courses'
 import { checkedDrawings } from './exerciseGeometry'
 
 const limit = 1024 * 1024
@@ -70,7 +70,7 @@ async function previous(file: string, key: ExerciseKey, chart: LessonChart) {
     if (!Number.isFinite(Date.parse(raw.firstAttempt.at))) throw Error('首次作答记录损坏')
     firstAttempt = { drawings: checkedDrawings(raw.firstAttempt.drawings, chart), at: raw.firstAttempt.at }
   }
-  return { revision: raw.revision as number, drawings: checkedDrawings(raw.drawings, chart), firstAttempt }
+  return { updatedAt: raw.updatedAt as string, revision: raw.revision as number, drawings: checkedDrawings(raw.drawings, chart), firstAttempt }
 }
 
 async function run(local: string, parts: string[], file: string, op: ExerciseRequest, active: () => boolean): Promise<ExerciseResult> {
@@ -160,4 +160,49 @@ export async function exerciseRequest(local: string, op: ExerciseRequest, active
   const tail = task.then(() => {}, () => {})
   queue.set(group, tail)
   try { return await task } finally { if (queue.get(group) === tail) queue.delete(group) }
+}
+
+export async function exerciseSummary(local: string, id: string): Promise<ExerciseSummary[]> {
+  const root = await courseRoot(local, id)
+  const book = await manifest(root, id)
+  const base = dirname(local)
+  const parts = ['.hivelogic', 'learning', 'exercises', book.id]
+  try { await checkFolders(base, parts, false) } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw e
+  }
+  const summaries = new Map<string, ExerciseSummary>()
+  const directory = join(base, ...parts)
+  // Exclude reset backups and drafts. Resolve only stages with a saved record.
+  for (const version of await readdir(directory, { withFileTypes: true })) {
+    if (!version.isDirectory() || !/^v-[a-f0-9]+$/.test(version.name)) continue
+    const folder = join(directory, version.name)
+    for (const chapter of await readdir(folder, { withFileTypes: true })) {
+      if (!chapter.isDirectory() || !book.chapters.some(ch => ch.id === chapter.name)) continue
+      const path = join(folder, chapter.name)
+      for (const exercise of await readdir(path, { withFileTypes: true })) {
+        if (!exercise.isDirectory() || exercise.name.includes('.')) continue
+        const dir = join(path, exercise.name)
+        for (const name of await readdir(dir)) {
+          if (!/^[a-z0-9_-]+\.json$/.test(name)) continue
+          const stage = name.slice(0, -5)
+          const summary = summaries.get(chapter.name) ?? { chapter: chapter.name, compatible: false }
+          summaries.set(chapter.name, summary)
+          try {
+            if (version.name !== versionFolder(book.version)) continue
+            const lesson = await readCourseDirectory(root, chapter.name, id, { id: exercise.name, stage })
+            const block = lesson.blocks.find(b => b.kind === 'chart' && b.chart.exercise?.id === exercise.name &&
+              b.chart.exercise.stage === stage)
+            if (block?.kind !== 'chart' || !block.chart.exercise) continue
+            const ex = block.chart.exercise
+            const saved = await previous(join(dir, name), { course: id, version: book.version, chapter: chapter.name,
+              exercise: ex.id, stage, exerciseRevision: ex.revision, dataDigest: ex.dataDigest }, block.chart)
+            summary.compatible = true
+            if (!summary.updatedAt || Date.parse(saved.updatedAt) > Date.parse(summary.updatedAt)) summary.updatedAt = saved.updatedAt
+          } catch { /* A corrupt record must not hide the rest of the library. */ }
+        }
+      }
+    }
+  }
+  return [...summaries.values()]
 }

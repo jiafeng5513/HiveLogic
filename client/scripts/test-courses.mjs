@@ -11,7 +11,7 @@ async function load(entry) {
 }
 const { saveProgress, extractExample, addCourse, catalogue, readLesson, readCourseDirectory, removeCourse } = await load('src/main/courses.ts')
 const { renderMarkdown } = await load('src/renderer/src/utils/markdown.ts')
-const { exerciseRequest, startExercise, previewReveal } = await load('src/main/exercises.ts')
+const { exerciseSummary, exerciseRequest, startExercise, previewReveal } = await load('src/main/exercises.ts')
 const { createWriter } = await load('src/renderer/src/learning/exerciseSession.ts')
 const templates = resolve('../courses')
 const id = 'candlestick-basics'
@@ -566,11 +566,11 @@ test('progress follows IDs across revisions and stays local after removal or res
   book.version = '2'
   await writeFile(file, JSON.stringify(book))
   assert.deepEqual((await readLesson(a, id)).course.progress,
-    { chapter: 'hammer', completed: ['candle'], section: '参考资料', version: '2' })
+    { chapter: 'hammer', completed: ['candle'], visited: ['hammer', 'candle'], review: [], section: '参考资料', version: '2' })
   book.chapters.shift()
   await writeFile(file, JSON.stringify(book))
   assert.deepEqual((await catalogue(templates, a)).installed[0].progress,
-    { chapter: 'candle', completed: ['candle'], section: '', version: '2' })
+    { chapter: 'candle', completed: ['candle'], visited: ['candle'], review: [], section: '', version: '2' })
   await removeCourse(templates, a, id, path => rm(path, { recursive: true }))
   await addCourse(templates, a, id)
   assert.equal((await readLesson(a, id)).chapter.id, 'hammer')
@@ -749,4 +749,113 @@ test('a late reveal cannot publish blocks after leaving the chapter', async () =
   resolve({ revision: 1, blocks: [{ kind: 'markdown', text: 'hidden' }] })
   assert.equal(await result, undefined)
   assert.equal(states.length, before)
+})
+
+const { learningCenter, routeChapters, chapterState, checkRoutes } = await load('src/shared/learningCenter.ts')
+
+test('trilogy progress is independent of duplicate titles, old editions, review and route choice', async t => {
+  const local = join(await temp(t), 'courses')
+  const center = async () => learningCenter(await catalogue(templates, local))
+  const reading = 'candles-reading'
+  assert.equal((await center()).total, 62)
+  assert.equal((await center()).next.id, reading)
+  assert.equal((await center()).recent, undefined)
+  for (const [key, n] of [[id, 20], [reading, 24], [structure, 7]]) {
+    await addCourse(templates, local, key)
+    const { course } = await readLesson(local, key)
+    await saveProgress(local, key, { chapter: course.chapters[n - 1].id, section: 'test',
+      completed: course.chapters.slice(0, n).map(ch => ch.id) })
+    if (key === id) assert.equal((await center()).completed, 0)
+  }
+  const custom = join(local, 'custom')
+  await mkdir(custom)
+  const original = JSON.parse(await readFile(join(local, reading, 'course.json')))
+  await writeFile(join(custom, 'course.json'), JSON.stringify({ ...original, id: 'custom' }))
+  await saveProgress(local, 'custom', { chapter: 'candle', completed: ['candle'] })
+  const initial = await center()
+  assert.equal(initial.other.length, 1)
+  assert.equal(initial.recent, undefined)
+  assert.deepEqual([initial.completed, initial.total, initial.partial], [31, 62, false])
+  const book = initial.main[1].book
+  assert.equal(initial.main[2].installed, undefined)
+  assert.deepEqual(initial.main.flatMap(({ book }) => routeChapters(book, '头肩专题').map(ch => ch.id)),
+    ['double', 'triple', 'shoulders', 'neckline', 'failure'])
+  assert.deepEqual(routeChapters(initial.main[2].book, '编程入门').slice(0, 3).map(ch => ch.id), ['start', 'direction', 'ratio'])
+  assert.throws(() => checkRoutes({ ...book, chapters: book.chapters.slice(0, 8) }), /缺少章节/)
+  await saveProgress(local, structure, book.progress, { reading: true })
+  const old = (await center()).recent.progress
+  assert.ok(old.lastReadAt)
+  await saveProgress(local, structure, undefined, { chapter: 'swings', review: true })
+  const review = await center()
+  assert.deepEqual(review.recent.progress, { ...old, review: ['swings'] })
+  assert.equal(review.completed, 31)
+  assert.equal(review.reviews.length, 1)
+  await saveProgress(local, structure, { ...old, chapter: 'swings' }, { reading: true, complete: false })
+  const reduced = await center()
+  assert.equal(reduced.completed, 30)
+  assert.equal(reduced.reviews.length, 1)
+  assert.equal(chapterState(reduced.recent, book.chapters[0]), '学习中')
+  await saveProgress(local, structure, undefined, { chapter: 'swings', review: false })
+  assert.equal((await center()).reviews.length, 0)
+  await writeFile(join(local, structure, 'course.json'), 'broken')
+  const incomplete = await center()
+  assert.deepEqual([incomplete.partial, incomplete.completed, incomplete.total, incomplete.finished], [true, 24, 44, false])
+  assert.equal(incomplete.main[1].book, undefined)
+})
+
+test('legacy progress infers visits only, deduplicates IDs and survives changed chapter titles', async t => {
+  const base = await temp(t), local = join(base, 'courses')
+  await addCourse(templates, local, id)
+  const dir = join(base, '.hivelogic', 'learning')
+  await mkdir(dir, { recursive: true })
+  const path = join(dir, id + '.json')
+  await writeFile(path, JSON.stringify({ chapter: 'hammer', section: 'missing',
+    completed: ['gone', 'candle', 'candle'], review: ['gone', 'hammer', 'hammer'] }))
+  const manifest = join(local, id, 'course.json')
+  const book = JSON.parse(await readFile(manifest))
+  book.chapters[1].title = 'renamed'
+  await writeFile(manifest, JSON.stringify(book))
+  const lesson = await readLesson(local, id)
+  assert.equal(lesson.chapter.title, 'renamed')
+  assert.deepEqual(lesson.course.progress.visited, ['hammer', 'candle'])
+  assert.deepEqual(lesson.course.progress.review, ['hammer'])
+  assert.equal(lesson.course.progress.lastReadAt, undefined)
+  await saveProgress(local, id)
+  assert.equal((await readLesson(local, id)).course.progress, undefined)
+})
+
+test('exercise summaries disclose no drawings, answer or snapshot, and survive reading reset', async t => {
+  const { local, root, lesson, save, reveal, ray } = await staged(t, 'channel')
+  assert.deepEqual(await exerciseSummary(local, structure), [])
+  await save(lesson, 0, ray)
+  await reveal(lesson, 'reference', 1)
+  await saveProgress(local, structure)
+  const [summary] = await exerciseSummary(local, structure)
+  assert.deepEqual(Object.keys(summary).sort(), ['chapter', 'compatible', 'updatedAt'])
+  assert.equal(summary.chapter, 'channel')
+  assert.equal(summary.compatible, true)
+  const data = join(root, 'data', 'line-two.json')
+  const bars = JSON.parse(await readFile(data))
+  bars[0].high++
+  await writeFile(data, JSON.stringify(bars))
+  assert.equal((await exerciseSummary(local, structure))[0].compatible, false)
+  const manifest = join(root, 'course.json')
+  await writeFile(manifest, JSON.stringify({ ...JSON.parse(await readFile(manifest)), version: 'new' }))
+  assert.equal((await exerciseSummary(local, structure))[0].compatible, false)
+})
+
+test('installed editions define the denominator, all-complete review and most recent chapter', async t => {
+  const books = await catalogue(templates, await temp(t))
+  const installed = books.available.filter(book => ['candles-reading', 'price-structure', 'hivelogic-research'].includes(book.id))
+    .map((book, i) => {
+      const chapters = book.chapters.slice(0, i + 2)
+      return { ...book, chapters, progress: {
+        chapter: chapters[0].id, completed: [...chapters.map(c => c.id), chapters[0].id],
+        lastReadAt: new Date(Date.UTC(2026, 0, i + 1)).toISOString()
+      } }
+    })
+  const result = learningCenter({ ...books, installed })
+  assert.deepEqual([result.completed, result.total, result.finished], [9, 9, true])
+  assert.equal(result.next, undefined)
+  assert.equal(result.recent.id, 'hivelogic-research')
 })

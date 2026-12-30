@@ -1,5 +1,6 @@
 import { realpath, lstat, readdir, readFile, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
+import { trilogy, legacyId } from '../shared/learningCenter'
 import { tools } from '../shared/lessonDrawings'
 import { checkedReference } from './exerciseGeometry'
 import { lessonSteps, type Section } from './lessonSteps'
@@ -24,7 +25,7 @@ async function directory(path: string) {
   return path
 }
 
-async function courseRoot(base: string, id: string) {
+export async function courseRoot(base: string, id: string) {
   await directory(base)
   return directory(join(base, idOf(id)))
 }
@@ -49,7 +50,7 @@ async function resource(root: string, parent: string, ref: string, suffix: strin
   return { file, content: await readFile(file, 'utf8') }
 }
 
-async function manifest(root: string, expected?: string): Promise<Course> {
+export async function manifest(root: string, expected?: string): Promise<Course> {
   const file = join(root, 'course.json')
   const raw = JSON.parse((await resource(root, file, 'course.json', '.json')).content)
   const id = idOf(raw.id)
@@ -78,13 +79,16 @@ export async function catalogue(templates: string, local: string): Promise<Catal
           list.push(book)
           if (base === local) book.progress = await loadProgress(local, book)
         }
-        catch (e) { result.errors.push(item.name + '/course.json · ' + String(e)) }
+        catch (e) {
+          if (base === local) (result.invalidInstalled ??= []).push(item.name)
+          result.errors.push((base === local ? '工作区 ' : '内置 ') + item.name + '/course.json · ' + String(e))
+        }
       }
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT' || base === templates) result.errors.push(String(e))
     }
   }
-  const sequence = ['candles-reading', 'price-structure', 'hivelogic-research', 'candlestick-basics']
+  const sequence: string[] = [...trilogy, legacyId]
   const rank = (id: string) => {
     const index = sequence.indexOf(id)
     return index < 0 ? sequence.length : index
@@ -189,9 +193,14 @@ async function loadChart(root: string, chapter: string, ref: string, course: Cou
 function cleanProgress(book: Course, raw: Progress): Progress {
   const ids = new Set(book.chapters.map(ch => ch.id))
   const current = ids.has(raw.chapter)
+  const valid = (values?: string[]) => Array.isArray(values) ? [...new Set(values.filter(id => ids.has(id)))] : []
+  const completed = valid(raw.completed)
+  const visited = valid(raw.visited ?? [raw.chapter, ...completed])
   return {
     chapter: current ? raw.chapter : book.chapters[0].id,
-    completed: [...new Set(raw.completed.filter(id => ids.has(id)))],
+    completed, visited, review: valid(raw.review),
+    ...(current && typeof raw.lastReadAt === 'string' && Number.isFinite(Date.parse(raw.lastReadAt))
+      ? { lastReadAt: raw.lastReadAt } : {}),
     section: current && typeof raw.section === 'string' ? raw.section.slice(0, 256) : '',
     version: book.version
   }
@@ -218,11 +227,31 @@ async function loadProgress(local: string, book: Course): Promise<Progress | und
   }
 }
 
-export async function saveProgress(local: string, id: string, progress?: Progress) {
+export async function saveProgress(local: string, id: string, progress?: Progress,
+  change?: { reading?: boolean; complete?: boolean } | { review: boolean; chapter: string }) {
   const book = await manifest(await courseRoot(local, id), id)
   const dir = await progressDir(local, true)
   const target = join(dir, id + '.json')
-  if (!progress) return rm(target, { force: true })
+  if (!progress && !change) return rm(target, { force: true })
+  const old = await loadProgress(local, book)
+  const update = (ids: string[], chapter: string, on: boolean) =>
+    on ? [...ids, chapter] : ids.filter(key => key !== chapter)
+  if (change && 'review' in change) {
+    if (!old || !book.chapters.some(ch => ch.id === change.chapter)) throw Error('请先打开有效章节')
+    progress = { ...old, review: update(old.review ?? [], change.chapter, change.review) }
+  } else if (progress) {
+    const chapter = progress.chapter
+    const reading = change?.reading
+    progress = {
+      ...progress,
+      completed: reading ? (change.complete === undefined ? old?.completed ?? [] :
+        update(old?.completed ?? [], chapter, change.complete)) : progress.completed,
+      visited: [...old?.visited ?? [], ...progress.visited ?? [], chapter, ...progress.completed],
+      review: old?.review ?? progress.review,
+      lastReadAt: reading ? new Date().toISOString() : progress.lastReadAt ?? old?.lastReadAt
+    }
+  }
+  if (!progress) throw Error('缺少学习记录')
   const temp = join(dir, randomUUID() + '.tmp')
   try {
     await writeFile(temp, JSON.stringify(cleanProgress(book, progress)), { flag: 'wx' })

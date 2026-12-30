@@ -6,8 +6,13 @@ export interface Progress {
   chapter: string
   section: string
   completed: string[]
+  visited?: string[]
+  review?: string[]
+  lastReadAt?: string
 }
+export interface ExerciseSummary { chapter: string; compatible: boolean; updatedAt?: string }
 export interface Course {
+  exercises?: ExerciseSummary[]
   progress?: Progress
   id: string
   title: string
@@ -70,7 +75,7 @@ export type LessonBlock =
   | { kind: 'answer'; title: string; text: string }
   | { kind: 'anchor'; title: string; anchor: string }
   | { kind: 'error'; message: string }
-export interface Catalogue { available: Course[]; installed: Course[]; errors: string[] }
+export interface Catalogue { invalidInstalled?: string[]; available: Course[]; installed: Course[]; errors: string[] }
 export type CourseRequest =
   | ExerciseRequest
   | { action: 'previewReveal'; key: ExerciseKey; target: string }
@@ -78,8 +83,10 @@ export type CourseRequest =
   | { action: 'list' | 'preview' }
   | { action: 'previewChapter'; chapter?: string }
   | { action: 'add' | 'remove' | 'reset'; id: string }
-  | { action: 'save'; id: string; progress: Progress }
+  | { action: 'save'; id: string; progress: Progress; reading?: boolean; complete?: boolean }
+  | { action: 'setReview'; id: string; chapter: string; value: boolean }
+  | { action: 'exerciseSummary'; id: string }
   | { action: 'extract'; id: string; chapter: string; file: string; name: string; source: string }
   | { action: 'read'; id: string; chapter?: string }
 export interface Lesson { course: Course; chapter: Chapter; blocks: LessonBlock[] }
-export type CourseResponse = Catalogue | Lesson | { saved: boolean } | ExerciseResult
+export type CourseResponse = Catalogue | Lesson | { summaries: ExerciseSummary[] } | { saved: boolean } | ExerciseResult

@@ -23,7 +23,7 @@ if (!process.versions.electron) {
       assert.equal(build.status, 0, 'build test renderer')
     }
     const reading = process.argv.includes('--research') ? 'research' : process.argv.includes('--structure') ? 'structure' : process.argv.includes('--reading') ? 'reading' : null
-    for (const phase of exercises ? ['practice', 'reopen'] : reading ? [reading] : onboarding ? ['onboarding'] : lab ? ['lab'] : workbench ? ['workbench'] : ['read', 'resume']) {
+    for (const phase of process.argv.includes('--center') ? ['center'] : exercises ? ['practice', 'reopen'] : reading ? [reading] : onboarding ? ['onboarding'] : lab ? ['lab'] : workbench ? ['workbench'] : ['read', 'resume']) {
       const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, phase],
         { stdio: 'inherit', timeout: reading || lab ? 240000 : 45000 })
       assert.equal(child.status, 0, phase)
@@ -37,7 +37,7 @@ const { app, session, dialog, shell } = require('electron')
 const [, , root, phase] = process.argv
 const workspace = join(root, 'workspace')
 const otherWorkspace = join(root, 'other-workspace')
-const visual = ['reading', 'structure', 'research'].includes(phase)
+const visual = ['center', 'reading', 'structure', 'research'].includes(phase)
 const exercises = ['practice', 'reopen'].includes(phase)
 const onboarding = phase === 'onboarding'
 const lab = onboarding || phase === 'lab'
@@ -68,6 +68,26 @@ if (phase !== 'resume' && phase !== 'reopen') {
     id: 'second', title: '另一本教材', version: '1', chapters: [{ id: 'start', title: '开篇', file: 'start.md' }]
   }))
   fs.writeFileSync(join(extra, 'start.md'), '# 另一章')
+}
+if (phase === 'center') {
+  const progress = join(workspace, '.hivelogic', 'learning')
+  fs.mkdirSync(progress, { recursive: true })
+  for (const [name, n] of [['candles-reading', 24], ['price-structure', 7], ['candlestick-basics', 20], ['hivelogic-research', 0]]) {
+    const dir = join(root, 'courses', name)
+    if (name !== id) fs.cpSync(resolve('../courses', name), dir, { recursive: true })
+    if (!n) continue
+    const target = join(workspace, 'courses', name)
+    fs.cpSync(dir, target, { recursive: true })
+    const manifest = JSON.parse(fs.readFileSync(join(target, 'course.json')))
+    const completed = manifest.chapters.slice(0, n).map(ch => ch.id)
+    const current = name === 'price-structure'
+    if (current) fs.writeFileSync(join(target, 'course.json'), JSON.stringify({ ...manifest, version: 'local' }))
+    fs.writeFileSync(join(progress, name + '.json'), JSON.stringify({
+      completed, chapter: completed[n - 1], section: current ? '已改名的小节' : '',
+      lastReadAt: current ? '2025-01-01T00:00:00Z' : undefined
+    }))
+  }
+  fs.cpSync(join(root, 'courses', 'second'), join(workspace, 'courses', 'second'), { recursive: true })
 }
 app.setPath('userData', profile)
 app.setAppPath(join(root, 'client'))
@@ -164,7 +184,8 @@ app.on('browser-window-created', (_, win) => {
         return
       }
       if (visual) {
-        await require('./reading-check.cjs')(win, book)
+        if (phase === 'center') await require('./center-check.cjs')(win, workspace)
+        else await require('./reading-check.cjs')(win, book)
         fs.writeFileSync(join(root, phase + '.passed'), '')
         win.destroy()
         app.quit()
@@ -273,7 +294,7 @@ async function exercise(phase, experiments) {
     if (!visible('.learning nav').length) await click('目录')
     await click('锤子线与上吊线')
     await wait('back to chapter two', () => visible('article figure canvas').length >= 4)
-    await click('教材管理')
+    await click('学习中心')
     const other = await wait('second', () => visible('.book').find(b => b.innerText.includes('另一本教材') && b.querySelector('button')))
     other.querySelector('button').click()
     await wait('second content', () => visible('article h1').some(h => h.innerText.includes('另一章')))
@@ -304,7 +325,7 @@ async function exercise(phase, experiments) {
     await wait('return', () => tab('日本蜡烛图技术基础'))
     tab('日本蜡烛图技术基础').click()
     await wait('return to second chapter', restored)
-    await click('教材管理')
+    await click('学习中心')
     const row = await wait('remove book', () => visible('.book').find(el =>
       el.innerText.includes('日本蜡烛图技术基础') && el.querySelector('button')))
     const remove = [...row.querySelectorAll('button')].find(el => el.innerText === '移除副本')
