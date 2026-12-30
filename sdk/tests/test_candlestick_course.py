@@ -427,3 +427,15 @@ class TestResearchCourse:
         report = replay_lesson(sample("train"), feeRate=0)
         assert len(report["fills"]) == 5
         assert Decimal(report["equity"]) == Decimal("997")
+        slipped = replay_lesson(sample("train"), slippage=0.001)
+        assert Decimal(slipped["equity"]) == Decimal("995.967894")
+        assert sum(Decimal(f["fee"]) for f in slipped["fills"]) == Decimal("0.516106")
+
+    def test_hourly_gaps(self, capsys):
+        chapter = (BOOK / "chapters/provenance.md").read_text(encoding="utf8")
+        blocks = [part.split("```")[0] for part in chapter.split("```python\n")[1:]]
+        assert len(blocks) == 2
+        scope = {}
+        exec("\n".join(blocks), scope)
+        assert capsys.readouterr().out.strip() == "[(6, 7200000), (8, 0)]"
+        assert scope["bad_steps"]([3_600_000, 7_200_000]) == []

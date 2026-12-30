@@ -10,17 +10,18 @@ import { dockLayout } from '../src/renderer/src/stores/dockLayout'
 import { pluginKey } from '@tradecanvas/chart'
 import { editor, Uri } from 'monaco-editor'
 
-window.checkWorkbench = async () => {
-  async function wait(label, check) {
-    for (let i = 0; i < 160; i++) {
-      const value = await check()
-      if (value) return value
-      await new Promise(resolve => setTimeout(resolve, 50))
-    }
-    throw Error(label + ' · ' + document.body.innerText.slice(-620))
+async function wait(label, check) {
+  for (let i = 0; i < 160; i++) {
+    const value = await check()
+    if (value) return value
+    await new Promise(resolve => setTimeout(resolve, 50))
   }
-  const button = name => [...document.querySelectorAll('button')].find(el =>
-    el.getClientRects().length && !el.disabled && el.innerText.trim() === name)
+  throw Error(label + ' · ' + document.body.innerText.slice(-620))
+}
+const button = name => [...document.querySelectorAll('button')].find(el =>
+  el.getClientRects().length && !el.disabled && el.innerText.trim() === name)
+
+window.checkWorkbench = async () => {
   await wait('workspace', () => ws.state.indicators.length && ws.state.strategies.length)
   const path = ws.state.indicators.find(i => i.name === 'demo.py').path
   const tab = tabs.openChartTab('BTCUSDT', { paneMode: 'single', focus: true })
@@ -103,4 +104,93 @@ window.checkWorkbench = async () => {
   }
   await window.api.pythonStop()
   return 'Workbench OK: 80 bars, pinned report, fill plugins, unsaved model, Dock, ratio hits 6/3/6, chapter 19: 5 fills / 2 closed / 1 open'
+}
+
+window.checkResearch = async cases => {
+  await wait('workspace', () => ws.state.indicators.length && ws.state.strategies.length)
+  await wait('sdk', async () => (await window.api.pythonGetStatus()).env.gateOpen)
+  const open = async timeframe => {
+    const tab = tabs.openChartTab('BTCUSDT', { paneMode: 'single', focus: true, timeframe, forceNew: true })
+    return wait('chart', () => chartHosts.get(tab)?.getActiveChart?.() ?? chartHosts.get(tab)?.getActiveWidget?.()?.getChart())
+  }
+  let chart = await open('1h')
+  chart.setData(cases.find(c => c.name === 'signals').rows)
+  for (const [feePercent, slipPercent, equity] of [[0.1, 0, '996.48'], [0, 0, '997.00'], [0.1, 0.1, '995.97']]) {
+    requestStudy('shadow_hold.py', true)
+    const lesson = await wait('strategy', () => {
+      const config = activeConfig.value
+      return config?.strategy === 'shadow_hold.py' && config.schema && !config.busy && config
+    })
+    Object.assign(lesson.draft, { initialCash: 1000, feePercent, slipPercent, local: false })
+    lesson.run()
+    const decision = await wait('decisions', () => button('决策记录 12'))
+    decision.click()
+    await wait('decision rows', () => document.querySelectorAll('table.decisions tbody tr').length === 12)
+    button('成交明细 5').click()
+    await wait('fill prices', () => [...document.querySelectorAll('.scroll table')].some(table => {
+      if (!table.innerText.includes('成交时间') || table.rows.length !== 6) return false
+      return [104, 103, 102, 102, 105].every((open, i) => {
+        const row = table.rows[i + 1].cells
+        const price = open * (1 + (i % 2 ? -1 : 1) * slipPercent / 100)
+        return Number(row[3].innerText) === open && Number(row[5].innerText) === 1 &&
+          Math.abs(Number(row[4].innerText) - price) < 1e-7
+      })
+    }))
+    ;(await wait('overview', () => button('绩效概览'))).click()
+    await wait('equity ' + equity, () => [...document.querySelectorAll('strong')].some(el => el.innerText === equity && el.parentElement.innerText.includes('期末权益')))
+    ;(await wait('trades', () => button('交易记录 2'))).click()
+    await wait('position', () => document.body.innerText.includes('另有 1 笔未平仓'))
+    console.log('[research] equity ' + equity)
+  }
+  let daily = false
+  let count = 0
+  const cells = drawings => drawings.map(d => d.cells?.map(c => c.text))
+  for (const c of cases) {
+    console.log('[research] ' + c.name + ' ' + c.sample)
+    if (daily !== c.daily) {
+      daily = c.daily
+      chart = await open(daily ? '1d' : '1h')
+    }
+    chart.setData(c.rows)
+    chart.fitContent()
+    const toggle = () => {
+      leftDockStore.openBuiltin('indicators')
+      return wait('toggle ' + c.name, () => document.querySelector('.indicator-row input[aria-label$=" ' + c.name + '.py"]'))
+    }
+    const plugin = () => [...(getLivePythonPlugins(chart)?.values() ?? [])].find(p => p.descriptor.name === c.title)
+    const input = await toggle()
+    input.closest('.indicator-row').click()
+    if (!input.checked) input.click()
+    leftDockStore.openBuiltin('params')
+    for (const step of c.steps) {
+      for (const [key, value] of Object.entries(step.change)) {
+        const field = await wait(key, () => [...document.querySelectorAll('label.param')]
+          .find(el => el.textContent.includes(c.labels[key]))?.querySelector('input'))
+        if (typeof value === 'boolean') {
+          if (field.checked !== value) field.click()
+        } else {
+          field.value = String(value)
+          for (const type of ['input', 'change']) field.dispatchEvent(new Event(type, { bubbles: true }))
+        }
+      }
+      await wait(c.name + JSON.stringify(step.change), () => {
+        const p = plugin()
+        return p && Object.entries(step.series).every(([key, arr]) =>
+          p.series[key]?.length === arr.length && arr.every((v, i) => {
+            const actual = p.series[key][i]
+            return v === actual || (v != null && actual != null && Math.abs(actual - v) < 1e-8)
+          })) && JSON.stringify(cells(p.rawDrawings)) === JSON.stringify(cells(step.drawings))
+      }).catch(err => {
+        console.error('actual ' + JSON.stringify(plugin()?.series)?.slice(0, 220))
+        console.error('expected ' + JSON.stringify(step.series).slice(0, 220))
+        throw err
+      })
+      count++
+    }
+    const off = await toggle()
+    off.click()
+    await wait('disable ' + c.name, () => !off.checked)
+  }
+  await window.api.pythonStop()
+  return 'Research OK ' + cases.length + ' cases / ' + count + ' steps / 3 backtests'
 }

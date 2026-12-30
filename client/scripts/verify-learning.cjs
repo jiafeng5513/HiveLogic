@@ -13,16 +13,17 @@ if (!process.versions.electron) {
       assert.equal(child.status, 0, 'desktop')
       return
     }
-    const workbench = process.argv.includes('--workbench')
+    const lab = process.argv.includes('--research-workbench')
+    const workbench = lab || process.argv.includes('--workbench')
     if (workbench) {
       const build = require('node:child_process').spawnSync(process.execPath,
         ['scripts/build-learning-probe.mjs', root], { stdio: 'inherit' })
       assert.equal(build.status, 0, 'build test renderer')
     }
-    const reading = process.argv.includes('--structure') ? 'structure' : process.argv.includes('--reading') ? 'reading' : null
-    for (const phase of reading ? [reading] : workbench ? ['workbench'] : ['read', 'resume']) {
+    const reading = process.argv.includes('--research') ? 'research' : process.argv.includes('--structure') ? 'structure' : process.argv.includes('--reading') ? 'reading' : null
+    for (const phase of reading ? [reading] : lab ? ['lab'] : workbench ? ['workbench'] : ['read', 'resume']) {
       const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, phase],
-        { stdio: 'inherit', timeout: reading ? 240000 : 45000 })
+        { stdio: 'inherit', timeout: reading || lab ? 240000 : 45000 })
       assert.equal(child.status, 0, phase)
       assert.ok(fs.existsSync(join(root, phase + '.passed')), phase + ' did not finish')
     }
@@ -34,8 +35,9 @@ const { app, session, dialog, shell } = require('electron')
 const [, , root, phase] = process.argv
 const workspace = join(root, 'workspace')
 const otherWorkspace = join(root, 'other-workspace')
-const visual = phase === 'reading' || phase === 'structure'
-const id = phase === 'structure' ? 'price-structure' : phase === 'reading' ? 'candles-reading' : 'candlestick-basics'
+const visual = ['reading', 'structure', 'research'].includes(phase)
+const lab = phase === 'lab'
+const id = lab || phase === 'research' ? 'hivelogic-research' : phase === 'structure' ? 'price-structure' : phase === 'reading' ? 'candles-reading' : 'candlestick-basics'
 const experiments = [
   ['long_shadow.py', '让计算机寻找长下影线'], ['shadow_range.py', '同一种外形，两种定义'],
   ['shadow_context.py', '给形态补上趋势'], ['engulf.py', '吞没形态'], ['midpoint.py', '乌云盖顶与刺透形态'],
@@ -69,14 +71,18 @@ process.env.HIVELOGIC_SDK_ROOT = root
 fs.writeFileSync(join(root, 'pyproject.toml'), '')
 delete process.env.HIVELOGIC_PYTHON
 delete process.env.ELECTRON_RENDERER_URL
-if (phase === 'workbench') {
+if (lab || phase === 'workbench') {
   process.env.HIVELOGIC_SDK_ROOT = resolve('../sdk')
   process.env.HIVELOGIC_PYTHON_PORT = String(40000 + process.pid % 20000)
   for (const file of ['strategies/breakout.py', 'library/__init__.py', 'library/patterns.py']) {
     fs.cpSync(resolve('../workspace', file), join(workspace, file))
   }
   fs.cpSync(book, copy, { recursive: true })
-  fs.cpSync(join(book, 'examples', 'long_shadow.py'), join(workspace, 'indicators', 'long_shadow.py'))
+  if (lab) {
+    fs.cpSync(join(book, 'examples'), join(workspace, 'indicators'), { recursive: true })
+    const python = resolve('../sdk/.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
+    require('node:child_process').execFileSync(python, [resolve('scripts/research-cases.py'), book, join(root, 'cases.json')])
+  } else fs.cpSync(join(book, 'examples', 'long_shadow.py'), join(workspace, 'indicators', 'long_shadow.py'))
   // Exercise the exact chapter 19 listing in this disposable test workspace only.
   const chapter = fs.readFileSync(join(book, 'chapters', 'signals.md'), 'utf8')
   const strategy = chapter.match(/^```python\r?\n([\s\S]*?)^```\r?$/m)
@@ -84,7 +90,7 @@ if (phase === 'workbench') {
   fs.writeFileSync(join(workspace, 'strategies', 'shadow_hold.py'), strategy[1])
 }
 app.whenReady().then(() => {
-  if (phase !== 'workbench') session.defaultSession.enableNetworkEmulation({ offline: true })
+  if (!lab && phase !== 'workbench') session.defaultSession.enableNetworkEmulation({ offline: true })
   session.defaultSession.webRequest.onBeforeRequest((details, done) =>
     done({ cancel: /^(https?|wss?):/.test(details.url) }))
 })
@@ -114,12 +120,12 @@ shell.trashItem = async path => {
   fs.renameSync(path, join(root, 'recycled'))
 }
 app.on('browser-window-created', (_, win) => {
-  if (!visual) win.show = win.focus = () => {}
-  if (phase === 'workbench') {
+  if (!visual && !lab) win.show = win.focus = () => {}
+  if (lab || phase === 'workbench') {
     const load = win.loadFile.bind(win)
     win.loadFile = () => load(join(root, 'renderer', 'index.html'))
     win.webContents.on('console-message', ({ level, message }) => {
-      if (level >= 3) console.error(message.slice(0, 300))
+      if (level >= 3 || message.startsWith('[research]')) console.error(message.slice(0, 300))
     })
   }
   win.webContents.once('did-finish-load', async () => {
@@ -132,9 +138,16 @@ app.on('browser-window-created', (_, win) => {
         app.quit()
         return
       }
-      if (phase === 'workbench') {
-        console.log(await win.webContents.executeJavaScript('window.checkWorkbench()'))
-        assert.ok(!fs.readFileSync(join(workspace, 'indicators', 'demo.py'), 'utf8').includes('unsaved-probe'))
+      if (lab || phase === 'workbench') {
+        if (lab) {
+          const area = require('electron').screen.getPrimaryDisplay().workArea
+          win.unmaximize()
+          win.setBounds({ ...area, width: Math.min(area.width, 1380), height: Math.min(area.height, 990) })
+          win.show()
+          const cases = fs.readFileSync(join(root, 'cases.json'), 'utf8')
+          console.log(await win.webContents.executeJavaScript('window.checkResearch(' + cases + ')'))
+        } else console.log(await win.webContents.executeJavaScript('window.checkWorkbench()'))
+        if (!lab) assert.ok(!fs.readFileSync(join(workspace, 'indicators', 'demo.py'), 'utf8').includes('unsaved-probe'))
         fs.writeFileSync(join(root, phase + '.passed'), '')
         win.destroy()
         app.quit()
@@ -167,7 +180,7 @@ app.on('browser-window-created', (_, win) => {
       app.quit()
     } catch (e) {
       console.error(e.message)
-      if (phase === 'workbench') await win.webContents.executeJavaScript('window.api?.pythonStop()').catch(() => {})
+      if (lab || phase === 'workbench') await win.webContents.executeJavaScript('window.api?.pythonStop()').catch(() => {})
       app.exit(1)
     }
   })
@@ -175,7 +188,7 @@ app.on('browser-window-created', (_, win) => {
 setTimeout(() => {
   console.error('Learning test timeout', phase)
   app.quit()
-}, visual ? 225000 : 38000).unref()
+}, visual || lab ? 225000 : 38000).unref()
 require('../out/main/index.js')
 
 async function exercise(phase, experiments) {

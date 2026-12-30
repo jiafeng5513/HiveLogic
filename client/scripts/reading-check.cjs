@@ -13,7 +13,7 @@ module.exports = async (win, book) => {
   const dest = fs.mkdtempSync(resolve('release/reading-'))
   console.log('Reading screenshots', dest)
   const { id, chapters } = JSON.parse(fs.readFileSync(join(book, 'course.json')))
-  assert.equal(chapters.length, id === 'price-structure' ? 18 : 24)
+  assert.equal(chapters.length, { 'price-structure': 18, 'candles-reading': 24, 'hivelogic-research': 20 }[id])
   const run = (fn, ...args) => win.webContents.executeJavaScript('(' + fn + ')(...' + JSON.stringify(args) + ')')
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
   await run(async () => {
@@ -43,6 +43,8 @@ module.exports = async (win, book) => {
     const md = fs.readFileSync(join(book, chapter.file), 'utf8')
     const count = md.match(/hivelogic-(chart|reveal)/g).length
     const answers = md.match(/hivelogic-answer/g).length
+    const examples = [...md.matchAll(/\(\.\.\/examples\/([\w-]+\.py)\)/g)]
+      .map(match => fs.readFileSync(join(book, 'examples', match[1]), 'utf8').replace(/\r\n/g, '\n').trim())
     total += count
     totalAnswers += answers
     const controls = await run(title => {
@@ -52,9 +54,10 @@ module.exports = async (win, book) => {
       for (const item of items) item.querySelector('summary').click()
       const titles = [...document.querySelectorAll('article figcaption strong')].map(el => el.textContent)
       if (new Set(titles).size !== titles.length) throw Error('Duplicate chart title in ' + title)
-      return items.filter(d => d.open && !d.querySelector('figure')).length
+      return [items.filter(d => d.open && !d.querySelector('figure, pre')).length,
+        items.filter(d => d.open && d.querySelector('pre')).map(d => d.querySelector('pre').textContent.trim())]
     }, chapter.title)
-    assert.equal(controls, answers, key)
+    assert.deepEqual(controls, [answers, examples], key)
     for (const narrow of [false, true]) {
       await run(n => {
         const container = document.querySelector('.learning')
@@ -67,6 +70,14 @@ module.exports = async (win, book) => {
         await Promise.all([...article.querySelectorAll('img')].map(img => img.decode()))
         const page = article.parentElement
         const plots = [...article.querySelectorAll('.plot')]
+        for (const pre of article.querySelectorAll('pre')) {
+          if (pre.scrollWidth <= pre.clientWidth + 1) continue
+          pre.scrollLeft = pre.scrollWidth
+          // Scroll offsets are fractional on scaled displays. The right padding is 12 CSS pixels.
+          if (!['auto', 'scroll'].includes(getComputedStyle(pre).overflowX) ||
+            pre.scrollLeft + pre.clientWidth < pre.scrollWidth - 2) throw Error('Clipped code')
+          pre.scrollLeft = 0
+        }
         const rect = page.getBoundingClientRect()
         return {
           images: [...article.querySelectorAll('img')].filter(img => img.clientWidth && img.naturalWidth).length,
