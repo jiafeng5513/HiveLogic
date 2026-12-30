@@ -96,10 +96,58 @@ export function normalizeWatchlistItem(raw: unknown): WatchlistItem | null {
   return item
 }
 
-export function binanceAdapterEndpoints(product: ProductKind): {
+type BinanceEndpoints = {
   restBase: string
   wsBase: string
-} {
+}
+
+const SPOT_PRIMARY: BinanceEndpoints = {
+  restBase: 'https://api.binance.com/api/v3',
+  wsBase: 'wss://stream.binance.com:9443/ws'
+}
+const SPOT_MARKET_DATA: BinanceEndpoints = {
+  restBase: 'https://data-api.binance.vision/api/v3',
+  wsBase: 'wss://data-stream.binance.vision/ws'
+}
+
+let spotEndpoints: BinanceEndpoints = SPOT_PRIMARY
+let spotProbe: Promise<BinanceEndpoints> | null = null
+let spotReady = false
+
+async function reachable(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(4000) })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+async function spotHostWorks(endpoints: BinanceEndpoints): Promise<boolean> {
+  return reachable(`${endpoints.restBase}/klines?symbol=BTCUSDT&interval=1h&limit=1`)
+}
+
+/** Prefer the primary spot host; fall back to the public market-data host when it is blocked. */
+export function ensureBinanceSpotEndpoints(): Promise<BinanceEndpoints> {
+  if (spotReady) return Promise.resolve(spotEndpoints)
+  if (!spotProbe) {
+    spotProbe = (async () => {
+      if (await spotHostWorks(SPOT_PRIMARY)) {
+        spotEndpoints = SPOT_PRIMARY
+        spotReady = true
+      } else if (await spotHostWorks(SPOT_MARKET_DATA)) {
+        spotEndpoints = SPOT_MARKET_DATA
+        spotReady = true
+      } else {
+        spotProbe = null
+      }
+      return spotEndpoints
+    })()
+  }
+  return spotProbe
+}
+
+export function binanceAdapterEndpoints(product: ProductKind): BinanceEndpoints {
   if (product === 'usdm') {
     return {
       restBase: 'https://fapi.binance.com/fapi/v1',
@@ -112,10 +160,7 @@ export function binanceAdapterEndpoints(product: ProductKind): {
       wsBase: 'wss://dstream.binance.com/ws'
     }
   }
-  return {
-    restBase: 'https://api.binance.com/api/v3',
-    wsBase: 'wss://stream.binance.com:9443/ws'
-  }
+  return spotEndpoints
 }
 
 export { OKX_REST } from '../../../shared/okxCandles'

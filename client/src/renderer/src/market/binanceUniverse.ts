@@ -1,6 +1,6 @@
 /** Binance public REST: spot + USDT-M + COIN-M universe with 24h tickers. */
 
-import { binanceAdapterEndpoints, type ProductKind } from './types'
+import { binanceAdapterEndpoints, ensureBinanceSpotEndpoints, type ProductKind } from './types'
 import type { MarketSymbolRow } from './universeTypes'
 
 type ExchangeInfoSymbol = {
@@ -38,6 +38,7 @@ async function fetchJson<T>(url: string): Promise<T> {
 }
 
 async function fetchBinanceSlice(product: ProductKind): Promise<MarketSymbolRow[]> {
+  if (product === 'spot') await ensureBinanceSpotEndpoints()
   const { restBase } = binanceAdapterEndpoints(product)
   const [info, tickers] = await Promise.all([
     fetchJson<{ symbols: ExchangeInfoSymbol[] }>(`${restBase}/exchangeInfo`),

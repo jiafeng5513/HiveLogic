@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref, shallowRef, triggerRef, watch } from '
 import { type TimeFrame } from '@tradecanvas/chart'
 import { createChartAdapter } from '../market/createChartAdapter'
 import { applyHivelogicTcwChrome, HIVELOGIC_DARK_THEME } from '../market/chartTheme'
-import type { ExchangeId, ProductKind } from '../market/types'
+import { ensureBinanceSpotEndpoints, type ExchangeId, type ProductKind } from '../market/types'
 import {
   ChartWidgetGrid,
   GRID_SHAPES,
@@ -1062,12 +1062,14 @@ function createGrid(): void {
 onMounted(() => {
   // Wait a frame so the absolute stage-layer has a non-zero size.
   requestAnimationFrame(() => {
-    try {
-      createGrid()
-    } catch (error) {
-      layoutStore.appendLog(`创建多图网格失败: ${String(error)}`)
-      console.error('[grid] createGrid failed', error)
-    }
+    void ensureBinanceSpotEndpoints().finally(() => {
+      try {
+        createGrid()
+      } catch (error) {
+        layoutStore.appendLog(`创建多图网格失败: ${String(error)}`)
+        console.error('[grid] createGrid failed', error)
+      }
+    })
   })
   freshnessTimer = window.setInterval(() => {
     if (props.active && chartStore.state.feedStatus === 'live') {

@@ -683,7 +683,7 @@ function scheduleSoftRetry(reason: string, generation: number, delayMs = 1000): 
   if (softRetries > 20) return
   window.setTimeout(() => {
     if (generation !== runGeneration) return
-    void recalculateActivePythonIndicator(`retry:${reason}`)
+    void recalculateActivePythonIndicator(reason.startsWith('retry:') ? reason : `retry:${reason}`)
   }, delayMs)
 }
 
@@ -767,7 +767,9 @@ async function recalculateOnePythonIndicator(
     if (emptyBarsRetries <= 15) {
       window.setTimeout(() => {
         if (generation !== runGeneration) return
-        void recalculateActivePythonIndicator(`retry-empty-bars:${reason}`)
+        void recalculateActivePythonIndicator(
+          reason.startsWith('retry-empty-bars:') ? reason : `retry-empty-bars:${reason}`
+        )
       }, 1000)
     }
     return
@@ -1034,7 +1036,7 @@ export async function recalculateActivePythonIndicator(reason: string): Promise<
       layoutStore.appendLog(
         `[python] 跳过重算（无活动图表 tab=${tabId ?? 'null'} host=${host ? 'yes' : 'no'}）· ${reason}`
       )
-      scheduleSoftRetry(reason, generation, 1200)
+      if (host) scheduleSoftRetry(reason, generation, 1200)
       return
     }
 

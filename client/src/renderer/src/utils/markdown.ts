@@ -9,7 +9,11 @@ function escapeHtml(text: string): string {
 
 function inlineFormat(text: string, links: boolean): string {
   let s = escapeHtml(text)
-  s = s.replace(/`([^`]+)`/g, '<code>$1</code>')
+  const codes: string[] = []
+  s = s.replace(/`([^`]+)`/g, (_match, code: string) => {
+    codes.push(code)
+    return `\u0000${codes.length - 1}\u0000`
+  })
   s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
   s = s.replace(/__([^_]+)__/g, '<strong>$1</strong>')
   s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>')
@@ -18,7 +22,7 @@ function inlineFormat(text: string, links: boolean): string {
     /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
     '<a href="$2" target="_blank" rel="noreferrer">$1</a>'
   )
-  return s
+  return s.replace(/\u0000(\d+)\u0000/g, (_match, index: string) => `<code>${codes[Number(index)]}</code>`)
 }
 
 export function renderMarkdown(src: string, options: { links?: boolean } = {}): string {

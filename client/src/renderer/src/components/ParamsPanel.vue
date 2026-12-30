@@ -276,7 +276,7 @@ function onChoiceChange(row: ParamRow, event: Event): void {
     <div v-if="!embedded" class="panel-header">指标参数</div>
     <div ref="body" class="body">
       <div v-if="!groups.length" class="muted empty">
-        尚未挂上 Python 指标（选中左侧脚本并等待上图）
+        启用指标并打开已加载 K 线的行情图后，这里会出现参数。若图上显示连接失败，先检查行情连接。
       </div>
       <div v-for="group in groups" :key="group.instanceId" :data-instance="group.instanceId" class="card">
         <div class="card-title">

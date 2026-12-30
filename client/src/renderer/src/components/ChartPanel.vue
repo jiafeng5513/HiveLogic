@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { BinanceAdapter, type TimeFrame } from '@tradecanvas/chart'
-import { binanceAdapterEndpoints } from '../market/types'
+import { binanceAdapterEndpoints, ensureBinanceSpotEndpoints } from '../market/types'
 import { ChartWidget } from '@tradecanvas/chart/widget'
 import { applyHivelogicTcwChrome, HIVELOGIC_DARK_THEME } from '../market/chartTheme'
 import { registerWidgetLocales } from '@tradecanvas/chart/widget/locales'
@@ -167,7 +167,7 @@ function createWidget(): void {
 }
 
 onMounted(() => {
-  createWidget()
+  void ensureBinanceSpotEndpoints().finally(() => createWidget())
   freshnessTimer = window.setInterval(() => {
     if (props.active && chartStore.state.feedStatus === 'live') {
       chartStore.setLastBarTime(Date.now())

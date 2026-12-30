@@ -34,7 +34,7 @@ module.exports = async (win, workspace) => {
     await click('教学')
     await center(31)
     const text = visible('.center')[0].innerText
-    for (const name of ['最近阅读', 'vlocal', '内置 v0.1.5', '历史教材', '我的其他教材']) {
+    for (const name of ['最近阅读', 'vlocal', '内置 v0.1.6', '历史教材', '我的其他教材']) {
       if (!text.includes(name)) throw Error('center missing ' + name + ' · ' + text)
     }
   })

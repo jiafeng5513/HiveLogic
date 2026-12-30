@@ -553,6 +553,14 @@ test('lesson markdown escapes raw HTML and disables external links', () => {
   assert.match(renderMarkdown('[go](https://example.org)'), /<a href=/)
 })
 
+test('lesson markdown keeps underscores inside inline code', () => {
+  const html = renderMarkdown('文件名先用 `long_shadow.py`，例如 `research_shadow.py`。也可写 _斜体_。')
+  assert.match(html, /<code>long_shadow\.py<\/code>/)
+  assert.match(html, /<code>research_shadow\.py<\/code>/)
+  assert.match(html, /<em>斜体<\/em>/)
+  assert.doesNotMatch(html, /<em>shadow/)
+})
+
 test('progress follows IDs across revisions and stays local after removal or reset', async t => {
   const dir = await temp(t)
   const a = join(dir, 'A', 'courses'), b = join(dir, 'B', 'courses')
