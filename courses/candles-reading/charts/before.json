@@ -1,0 +1,6 @@
+{
+  "title": "观察到 06:00 为止",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/before.json"
+}

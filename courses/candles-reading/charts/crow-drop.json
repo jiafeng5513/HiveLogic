@@ -1,0 +1,6 @@
+{
+  "title": "分支甲",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/crow-drop.json"
+}

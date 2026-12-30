@@ -1,0 +1,6 @@
+{
+  "title": "追加 07:00",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/later.json"
+}

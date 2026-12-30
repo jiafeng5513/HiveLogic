@@ -14,6 +14,64 @@ const { renderMarkdown } = await load('src/renderer/src/utils/markdown.ts')
 const templates = resolve('../courses')
 const id = 'candlestick-basics'
 
+test('candles-reading installs beside the original and keeps independent reading progress', async t => {
+  const local = await temp(t)
+  const reading = 'candles-reading'
+  for (const key of [id, reading]) await addCourse(templates, local, key)
+  await saveProgress(local, reading, { chapter: 'harami', completed: ['candle'] })
+  assert.equal((await readLesson(local, id)).course.progress, undefined)
+  const { course } = await readLesson(local, reading)
+  assert.equal(course.progress.chapter, 'harami')
+  assert.equal(course.chapters.length, 24)
+  for (const chapter of course.chapters) {
+    const { blocks } = await readLesson(local, reading, chapter.id)
+    assert.ok(blocks.some(b => b.kind === 'chart' && !b.reveal), chapter.id)
+    assert.ok(blocks.some(b => b.kind === 'answer'), chapter.id)
+    assert.ok(!blocks.some(b => b.kind === 'example'), chapter.id)
+  }
+  await assert.rejects(addCourse(templates, local, reading), /未覆盖/)
+})
+
+test('candles-reading reveals preserve only the known bars at each cutoff', async () => {
+  const charts = async key => (await readLesson(templates, 'candles-reading', key)).blocks.filter(b => b.chart)
+  function extendsBy(question, answer, count) {
+    assert.equal(answer.reveal, true)
+    assert.deepEqual(answer.chart.bars.slice(0, -count), question.chart.bars)
+  }
+  const [one, two, three] = await charts('review')
+  assert.equal(one.chart.bars.length, 7)
+  extendsBy(one, two, 4)
+  extendsBy(two, three, 3)
+  for (const [key, count] of [['methods', 1], ['crows', 2]]) {
+    const [question, a, b] = await charts(key)
+    extendsBy(question, a, count)
+    extendsBy(question, b, count)
+    assert.notDeepEqual(a.chart.bars.at(-1), b.chart.bars.at(-1))
+  }
+  const [fall, , day1, day2, day3] = (await charts('hammer')).filter(b => b.chart.history)
+  extendsBy(fall, day1, 1)
+  extendsBy(day1, day2, 1)
+  extendsBy(day2, day3, 1)
+})
+
+test('harami and neckline exercises match the prices in the reading charts', async () => {
+  const bars = async key => (await readLesson(templates, 'candles-reading', key))
+    .blocks.filter(b => b.chart).map(b => b.chart.bars)
+  const [bull, bear] = await bars('harami')
+  for (const sample of [bull, bear]) {
+    const [a, b] = sample.slice(-2)
+    assert.ok(Math.min(b.open, b.close) > Math.min(a.open, a.close))
+    assert.ok(Math.max(b.open, b.close) < Math.max(a.open, a.close))
+    assert.ok(b.high > a.high || b.low < a.low)
+  }
+  const [, top, , bottom] = await bars('peaks')
+  for (const [sample, field, expected] of [[top, 'low', 103.5], [bottom, 'high', 106.5]]) {
+    const first = sample[6][field], second = sample[10][field]
+    assert.equal(sample.length, 14)
+    assert.equal(second + (second - first) * 3 / 4, expected)
+  }
+})
+
 async function temp(t) {
   const dir = await mkdtemp(join(tmpdir(), 'hive-books-'))
   t.after(() => rm(dir, { recursive: true, force: true }))

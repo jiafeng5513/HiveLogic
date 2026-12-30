@@ -1,0 +1,6 @@
+{
+  "title": "三根独立样本 · 只辨外形",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/belt.json"
+}

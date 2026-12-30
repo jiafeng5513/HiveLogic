@@ -1,0 +1,22 @@
+{
+  "title": "练习一 · 第1天",
+  "source": "historical",
+  "timeframe": "1d",
+  "data": "../data/day1.json",
+  "market": "加密资产综合行情",
+  "symbol": "BTC/USD",
+  "provider": "CoinMarketCap · taniaj / Kaggle",
+  "license": "CC0 1.0",
+  "url": "https://www.kaggle.com/datasets/taniaj/cryptocurrency-market-history-coinmarketcap",
+  "timezone": "UTC",
+  "view": {
+    "start": 1516665600000,
+    "end": 1517616000000
+  },
+  "markers": [
+    {
+      "time": 1517529600000,
+      "label": "观察日"
+    }
+  ]
+}

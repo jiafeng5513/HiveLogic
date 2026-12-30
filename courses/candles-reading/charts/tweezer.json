@@ -1,0 +1,6 @@
+{
+  "title": "隔开一次反弹",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/tweezer.json"
+}

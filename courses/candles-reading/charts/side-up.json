@@ -1,0 +1,6 @@
+{
+  "title": "丙 · 比开盘",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/side-up.json"
+}

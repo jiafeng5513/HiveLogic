@@ -1,0 +1,128 @@
+{
+  "id": "candles-reading",
+  "title": "日本蜡烛图技术基础 · 第一册",
+  "description": "先读价格，再辨形态。用双向对照图、近似反例和逐步揭晓的练习学习独立读图。无需编程。",
+  "version": "0.1.0",
+  "chapters": [
+    {
+      "id": "candle",
+      "title": "一根线记录什么",
+      "file": "chapters/candle.md"
+    },
+    {
+      "id": "body",
+      "title": "长短要和谁比",
+      "file": "chapters/body.md"
+    },
+    {
+      "id": "doji",
+      "title": "十字线和极小实体",
+      "file": "chapters/doji.md"
+    },
+    {
+      "id": "shadows",
+      "title": "十字线家族与高浪线",
+      "file": "chapters/shadows.md"
+    },
+    {
+      "id": "context",
+      "title": "先看左边的走势",
+      "file": "chapters/context.md"
+    },
+    {
+      "id": "hammer",
+      "title": "锤子线与上吊线",
+      "file": "chapters/hammer.md"
+    },
+    {
+      "id": "inverted",
+      "title": "倒锤子、流星与捉腰带线",
+      "file": "chapters/inverted.md"
+    },
+    {
+      "id": "engulf",
+      "title": "看涨吞没与看跌吞没",
+      "file": "chapters/engulf.md"
+    },
+    {
+      "id": "harami",
+      "title": "看涨孕线与看跌孕线",
+      "file": "chapters/harami.md"
+    },
+    {
+      "id": "cross",
+      "title": "十字孕线与平头顶底",
+      "file": "chapters/cross.md"
+    },
+    {
+      "id": "midpoint",
+      "title": "乌云盖顶与刺透",
+      "file": "chapters/midpoint.md"
+    },
+    {
+      "id": "meeting",
+      "title": "反击线与分手线",
+      "file": "chapters/meeting.md"
+    },
+    {
+      "id": "stars",
+      "title": "星位、早晨之星与黄昏之星",
+      "file": "chapters/stars.md"
+    },
+    {
+      "id": "island",
+      "title": "十字星、弃婴与三星",
+      "file": "chapters/island.md"
+    },
+    {
+      "id": "soldiers",
+      "title": "红三兵、三只乌鸦与推进衰减",
+      "file": "chapters/soldiers.md"
+    },
+    {
+      "id": "crows",
+      "title": "向上跳空两只乌鸦与铺垫形态",
+      "file": "chapters/crows.md"
+    },
+    {
+      "id": "blend",
+      "title": "合成蜡烛与 Pinbar",
+      "file": "chapters/blend.md"
+    },
+    {
+      "id": "window",
+      "title": "上升窗口、下降窗口与回补",
+      "file": "chapters/window.md"
+    },
+    {
+      "id": "methods",
+      "title": "上升三法与下降三法",
+      "file": "chapters/methods.md"
+    },
+    {
+      "id": "tasuki",
+      "title": "跳空后的并列线与整理突破",
+      "file": "chapters/tasuki.md"
+    },
+    {
+      "id": "round",
+      "title": "圆顶、平底锅与塔形顶底",
+      "file": "chapters/round.md"
+    },
+    {
+      "id": "peaks",
+      "title": "三山、三川、三尊与倒三尊",
+      "file": "chapters/peaks.md"
+    },
+    {
+      "id": "overlap",
+      "title": "一处多名与证据冲突",
+      "file": "chapters/overlap.md"
+    },
+    {
+      "id": "review",
+      "title": "读图结业 · 三次独立判断",
+      "file": "chapters/review.md"
+    }
+  ]
+}

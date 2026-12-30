@@ -1,0 +1,10 @@
+{
+  "title": "样本 A · 再看三个小时",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/after.json",
+  "marker": {
+    "time": 1704110400000,
+    "label": "观察点"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "title": "历史练习二 · 再看背景",
+  "source": "historical",
+  "timeframe": "1d",
+  "data": "../data/rise.json",
+  "market": "加密资产综合行情",
+  "symbol": "BTC/USD",
+  "provider": "CoinMarketCap · taniaj / Kaggle",
+  "license": "CC0 1.0",
+  "url": "https://www.kaggle.com/datasets/taniaj/cryptocurrency-market-history-coinmarketcap",
+  "timezone": "UTC",
+  "view": {
+    "start": 1482192000000,
+    "end": 1483056000000
+  }
+}

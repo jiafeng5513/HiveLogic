@@ -1,0 +1,6 @@
+{
+  "title": "甲 · 有隔夜休市的模拟日线",
+  "source": "simulated",
+  "timeframe": "1d",
+  "data": "../data/gap-day.json"
+}

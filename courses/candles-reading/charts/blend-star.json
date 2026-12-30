@@ -1,0 +1,6 @@
+{
+  "title": "最后三个小时",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/blend-star.json"
+}

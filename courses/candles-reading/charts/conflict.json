@@ -1,0 +1,6 @@
+{
+  "title": "同一时刻的两个观察",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/conflict.json"
+}

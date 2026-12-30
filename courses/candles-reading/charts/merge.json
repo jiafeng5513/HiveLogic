@@ -1,0 +1,6 @@
+{
+  "title": "从哪一根开始合并",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/merge.json"
+}

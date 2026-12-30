@@ -1,0 +1,6 @@
+{
+  "title": "截至 01:00 这根收盘",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/pair.json"
+}

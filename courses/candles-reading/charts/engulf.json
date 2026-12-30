@@ -1,0 +1,6 @@
+{
+  "title": "连续四小时 · 两种覆盖",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/engulf.json"
+}

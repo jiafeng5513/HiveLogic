@@ -1,0 +1,6 @@
+{
+  "title": "同样的最高和最低",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/shapes.json"
+}

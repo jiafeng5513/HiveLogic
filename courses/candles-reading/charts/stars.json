@@ -1,0 +1,6 @@
+{
+  "title": "继续看到 05:00 这根收盘",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/stars.json"
+}
