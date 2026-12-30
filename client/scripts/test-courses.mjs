@@ -83,8 +83,10 @@ test('price-structure has independent progress and each chapter has a chart and 
   for (const key of [id, 'candles-reading', structure]) await addCourse(templates, local, key)
   const { course } = await readLesson(local, structure)
   assert.equal(course.chapters.length, 18)
+  const referenceCounts = { channel: 1, double: 1, triple: 1, shoulders: 1, neckline: 1, consolidation: 2, evidence: 1 }
   for (const chapter of course.chapters) {
     const { blocks } = await readLesson(local, structure, chapter.id)
+    assert.equal(blocks.filter(b => b.kind === 'image').length, referenceCounts[chapter.id] ?? 0, chapter.id)
     assert.ok(blocks.some(b => b.kind === 'chart' && !b.reveal), chapter.id)
     assert.ok(blocks.some(b => b.kind === 'answer'), chapter.id)
     assert.ok(!blocks.some(b => b.kind === 'error' || b.kind === 'example'), chapter.id)
@@ -92,6 +94,56 @@ test('price-structure has independent progress and each chapter has a chart and 
   await saveProgress(local, structure, { chapter: 'neckline', completed: ['shoulders'] })
   assert.equal((await readLesson(local, structure)).course.progress.chapter, 'neckline')
   for (const key of [id, 'candles-reading']) assert.equal((await readLesson(local, key)).course.progress, undefined)
+})
+
+test('short and long swing highs follow the strict neighbour rule in both chapters', async () => {
+  const [before, rows] = await structureCharts('swings')
+  const [same, extended] = await structureCharts('trend')
+  assert.deepEqual(before, rows.slice(0, 6))
+  assert.deepEqual(rows, same)
+  assert.deepEqual(rows, extended.slice(0, -1))
+  const pivots = (bars, field, n) => bars.flatMap((bar, i) => {
+    if (i < n || i + n >= bars.length) return []
+    const neighbours = [...bars.slice(i - n, i), ...bars.slice(i + 1, i + n + 1)]
+    return neighbours.every(b => field === 'high' ? b.high < bar.high : b.low > bar.low)
+      ? [[i, bar[field]]] : []
+  })
+  assert.deepEqual(pivots(before, 'high', 1), [[2, 108]])
+  assert.deepEqual(pivots(rows, 'high', 1), [[2, 108], [5, 115], [7, 113]])
+  assert.deepEqual(pivots(rows, 'high', 2), [[5, 115]])
+  assert.deepEqual(pivots(rows, 'low', 1), [[3, 101], [6, 106]])
+  assert.deepEqual(pivots(extended, 'low', 1), [[3, 101], [6, 106], [9, 102]])
+})
+
+test('offline reference images load and B16 readings use only the seven visible bars', async () => {
+  for (const key of ['neckline', 'evidence']) {
+    const { blocks } = await readLesson(templates, structure, key)
+    const image = blocks.findIndex(b => b.kind === 'image')
+    assert.ok(image > 0)
+    assert.match(blocks[image].src, /^data:image\/png;base64,iVBOR/)
+    assert.equal(blocks.slice(0, image).filter(b => b.reveal).length, key === 'neckline' ? 2 : 0)
+  }
+  const [bars, extended] = await structureCharts('evidence')
+  assert.equal(bars.length, 7)
+  assert.deepEqual(bars, extended.slice(0, 7))
+  const text = await readFile(join(templates, structure, 'chapters/evidence.md'), 'utf8')
+  const changes = bars.map((b, i) => b.close - (bars[i - 1]?.close ?? bars[0].open))
+  let fast = bars[0].open, slow = fast, signal = 0
+  for (const [i, { close }] of bars.entries()) {
+    fast = (2 * close + fast) / 3
+    slow = (2 * close + 3 * slow) / 5
+    const macd = fast - slow
+    signal = (2 * macd + signal) / 3
+    if (i < 2) continue
+    const window = bars.slice(i - 2, i + 1)
+    const low = Math.min(...window.map(b => b.low)), high = Math.max(...window.map(b => b.high))
+    const k = 100 * (close - low) / (high - low)
+    const delta = changes.slice(i - 2, i + 1)
+    const gain = delta.reduce((sum, n) => sum + Math.max(0, n), 0)
+    const rsi = 100 * gain / delta.reduce((sum, n) => sum + Math.abs(n), 0)
+    const row = [`0${i}`, close, Number(rsi.toFixed(1)), k.toFixed(1), macd.toFixed(2), signal.toFixed(2)]
+    assert.ok(text.includes('| ' + row.join(' | ') + ' |'), row.join(', '))
+  }
 })
 
 test('levels, shifted four-hour groups and journal use only the announced observations', async () => {

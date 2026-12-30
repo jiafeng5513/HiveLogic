@@ -2,7 +2,7 @@
   "id": "price-structure",
   "title": "价格行为与技术分析 · 第二册",
   "description": "从波段、位置到图表结构。先标出当时可见的证据，再展开后续行情，检验自己的判断。",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "chapters": [
     {
       "id": "swings",

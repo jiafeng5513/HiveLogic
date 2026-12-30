@@ -19,8 +19,8 @@ if (!process.versions.electron) {
         ['scripts/build-learning-probe.mjs', root], { stdio: 'inherit' })
       assert.equal(build.status, 0, 'build test renderer')
     }
-    const reading = process.argv.includes('--reading')
-    for (const phase of reading ? ['reading'] : workbench ? ['workbench'] : ['read', 'resume']) {
+    const reading = process.argv.includes('--structure') ? 'structure' : process.argv.includes('--reading') ? 'reading' : null
+    for (const phase of reading ? [reading] : workbench ? ['workbench'] : ['read', 'resume']) {
       const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, phase],
         { stdio: 'inherit', timeout: reading ? 240000 : 45000 })
       assert.equal(child.status, 0, phase)
@@ -34,7 +34,8 @@ const { app, session, dialog, shell } = require('electron')
 const [, , root, phase] = process.argv
 const workspace = join(root, 'workspace')
 const otherWorkspace = join(root, 'other-workspace')
-const id = phase === 'reading' ? 'candles-reading' : 'candlestick-basics'
+const visual = phase === 'reading' || phase === 'structure'
+const id = phase === 'structure' ? 'price-structure' : phase === 'reading' ? 'candles-reading' : 'candlestick-basics'
 const experiments = [
   ['long_shadow.py', '让计算机寻找长下影线'], ['shadow_range.py', '同一种外形，两种定义'],
   ['shadow_context.py', '给形态补上趋势'], ['engulf.py', '吞没形态'], ['midpoint.py', '乌云盖顶与刺透形态'],
@@ -113,7 +114,7 @@ shell.trashItem = async path => {
   fs.renameSync(path, join(root, 'recycled'))
 }
 app.on('browser-window-created', (_, win) => {
-  if (phase !== 'reading') win.show = win.focus = () => {}
+  if (!visual) win.show = win.focus = () => {}
   if (phase === 'workbench') {
     const load = win.loadFile.bind(win)
     win.loadFile = () => load(join(root, 'renderer', 'index.html'))
@@ -124,7 +125,7 @@ app.on('browser-window-created', (_, win) => {
   win.webContents.once('did-finish-load', async () => {
     if (!win.webContents.getURL().startsWith('file:')) return
     try {
-      if (phase === 'reading') {
+      if (visual) {
         await require('./reading-check.cjs')(win, book)
         fs.writeFileSync(join(root, phase + '.passed'), '')
         win.destroy()
@@ -174,7 +175,7 @@ app.on('browser-window-created', (_, win) => {
 setTimeout(() => {
   console.error('Learning test timeout', phase)
   app.quit()
-}, phase === 'reading' ? 225000 : 38000).unref()
+}, visual ? 225000 : 38000).unref()
 require('../out/main/index.js')
 
 async function exercise(phase, experiments) {

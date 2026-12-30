@@ -222,7 +222,7 @@ async function add() {
                 <summary>{{ block.title }}</summary>
                 <div v-html="renderMarkdown(block.text, { links: false })" />
               </details>
-              <figure v-else-if="block.kind === 'image'">
+              <figure v-else-if="block.kind === 'image'" class="lesson-image">
                 <img :src="block.src" :alt="block.alt" /><figcaption>{{ block.alt }}</figcaption>
               </figure>
               <button v-else-if="block.kind === 'anchor'" @click="jump(sections.indexOf(block.anchor))">{{ block.title }}</button>
@@ -275,7 +275,9 @@ nav button.section-link { margin-top:2px; padding-left:20px; color:var(--text-mu
 nav button[aria-current] { color:var(--accent); background:var(--bg-elevated) }
 .reading { flex:1; min-width:0 }
 article { font-size:15px; line-height:1.8; overflow-wrap:anywhere; user-select:text }
-article img { max-width:100% }
+.lesson-image { margin:20px auto; max-width:620px }
+.lesson-image img { display:block; max-width:100%; height:auto; margin:auto }
+.lesson-image figcaption { margin-top:6px; font-size:13px; color:var(--text-muted) }
 article :deep(.table-wrap) { overflow:auto }
 article :deep(table) { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums }
 article :deep(th), article :deep(td) { padding:6px 10px; border:1px solid var(--border-soft); text-align:left }

@@ -12,7 +12,8 @@ module.exports = async (win, book) => {
   fs.mkdirSync(resolve('release'), { recursive: true })
   const dest = fs.mkdtempSync(resolve('release/reading-'))
   console.log('Reading screenshots', dest)
-  const { chapters } = JSON.parse(fs.readFileSync(join(book, 'course.json')))
+  const { id, chapters } = JSON.parse(fs.readFileSync(join(book, 'course.json')))
+  assert.equal(chapters.length, id === 'price-structure' ? 18 : 24)
   const run = (fn, ...args) => win.webContents.executeJavaScript('(' + fn + ')(...' + JSON.stringify(args) + ')')
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
   await run(async () => {
@@ -61,12 +62,14 @@ module.exports = async (win, book) => {
         document.querySelector('.reading').scrollTop = 0
       }, narrow)
       await pause(180)
-      const stats = await run(() => {
+      const stats = await run(async () => {
         const article = document.querySelector('article')
+        await Promise.all([...article.querySelectorAll('img')].map(img => img.decode()))
         const page = article.parentElement
         const plots = [...article.querySelectorAll('.plot')]
         const rect = page.getBoundingClientRect()
         return {
+          images: [...article.querySelectorAll('img')].filter(img => img.clientWidth && img.naturalWidth).length,
           count: plots.filter(p => p.querySelector('canvas')?.width && p.clientHeight > 0).length,
           errors: [...article.querySelectorAll('[role=alert]')].map(n => n.innerText),
           overflow: [page, article, ...article.querySelectorAll('figure,summary,.ohlc,td,th,footer')]
@@ -74,6 +77,7 @@ module.exports = async (win, book) => {
           x: Math.ceil(rect.x), y: Math.ceil(rect.y), width: Math.floor(rect.width), height: Math.floor(rect.height)
         }
       })
+      assert.equal(stats.images, md.match(/^!\[/gm)?.length ?? 0, key)
       assert.equal(stats.count, count, key + JSON.stringify(stats))
       assert.deepEqual(stats.errors, [])
       assert.deepEqual(stats.overflow, [], key + ' overflow ' + stats.overflow)
@@ -96,6 +100,5 @@ module.exports = async (win, book) => {
     await run(() => { document.querySelector('.learning').style.width = '' })
     console.log(key, chapter.title, count, answers)
   }
-  assert.equal(chapters.length, 24)
   console.log('Reading OK', { chapters: chapters.length, charts: total, answers: totalAnswers })
 }
