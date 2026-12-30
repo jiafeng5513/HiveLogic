@@ -1,0 +1,11 @@
+{
+  "title": "再给两根",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/line-test.json",
+  "exercise": {
+    "schema": 1, "id": "support-projection", "revision": 1, "stage": "test", "parent": "question",
+    "reference": "../answers/test.json",
+    "tools": ["segment", "ray", "horizontal", "channel", "rectangle", "arrow", "text", "measure"]
+  }
+}

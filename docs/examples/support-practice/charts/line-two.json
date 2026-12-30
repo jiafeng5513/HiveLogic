@@ -1,0 +1,11 @@
+{
+  "title": "截至 08 时 · 先取低点",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/line-two.json",
+  "exercise": {
+    "reference": "../answers/support.json",
+    "schema": 1, "id": "support-projection", "revision": 1, "stage": "question",
+    "tools": ["segment", "ray", "horizontal", "channel", "rectangle", "arrow", "text", "measure"]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "id": "support-practice",
+  "title": "两点定线 · B04 最小示例",
+  "version": "1.0.0",
+  "reader": "HiveLogic 19.3.6+ · 旧版可能提前显示答案",
+  "chapters": [
+    {
+      "id": "channel",
+      "title": "先画线，再加两根",
+      "file": "chapters/channel.md"
+    }
+  ]
+}
