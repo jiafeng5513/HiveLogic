@@ -62,6 +62,7 @@ for key in ("neck-start", "neck-wick", "neck-close", "neck-a", "neck-b", "neck-c
     case("neckline", key)
 case("neckline", "neck-inverse", dict(inverse=True), dict(inverse=False))
 case("events", "observation")
+case("events", "replay")
 case("events", "train")
 case("sweep", "train")
 case("split", "train+holdout", dict(ratio=2), dict(ratio=3))
@@ -74,4 +75,33 @@ for key in ("fall", "rise"):
     case("shadow_context", key, dict(period=1), dict(period=7))
     case("events", key)
 assert {c["name"] for c in cases} == {p.stem for p in (book / "examples").glob("*.py")}
+# Independent hand checks for the new C12–14 exercises. No drawing is passed to the SDK.
+def series(name, sample):
+    return next(c["steps"][0]["series"] for c in cases if (c["name"], c["sample"]) == (name, sample))
+
+
+def hits(values):
+    return [i for i, price in enumerate(values) if price is not None]
+
+
+def anchors(name):
+    answer = json.loads((book / "answers" / f"{name}.json").read_text(encoding="utf8"))
+    return [d["points"] for d in answer["drawings"]]
+
+
+fixed = series("failure", "breach")
+assert hits(fixed["plot_2"]) == [9] and hits(fixed["plot_3"]) == [10]
+left, right = anchors("neck-start")[0]
+assert (left["price"], right["price"]) == (100, 102)
+assert (left["time"], right["time"]) == (1704081600000, 1704096000000)
+neck = series("neckline", "neck-close")
+assert neck["plot_0"] == [None] * 17 + [104, 104.5] and hits(neck["plot_3"]) == [18]
+assert hits(series("events", "replay")["plot_1"]) == [3]
+assert [p["time"] for p in anchors("replay")[1]] == [1704074400000, 1704078000000]
+events = series("events", "train")
+assert hits(events["signal"]) == [0, 2, 4, 6, 8, 10]
+assert hits(events["plot_1"]) == [3, 7, 11]
+assert [(d[0]["time"], d[1]["time"]) for d in anchors("train")] == [
+    (1704067200000 + i * 3600000, 1704067200000 + (i + 3) * 3600000) for i in range(0, 10, 2)
+]
 Path(sys.argv[2]).write_text(json.dumps(cases), encoding="utf8")

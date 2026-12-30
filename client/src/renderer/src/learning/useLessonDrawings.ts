@@ -28,6 +28,7 @@ export function useLessonDrawings(bars: LessonBar[], redraw: () => void, readBar
   const status = shallowRef<ExerciseStatus>({ label: '预览 · 仅本次有效' })
   const first = shallowRef<Attempt>()
   const reference = shallowRef<Reference>()
+  const referenceError = ref('')
   const mode = ref<'mine' | 'original' | 'answer' | 'compare'>('mine')
   const frozen = ref(false), revealing = ref(false), revealError = ref('')
   const readonly = computed(() => frozen.value || mode.value === 'answer' || mode.value === 'original' || revealing.value)
@@ -39,6 +40,7 @@ export function useLessonDrawings(bars: LessonBar[], redraw: () => void, readBar
     items.value = restored
     first.value = attempt
     reference.value = undefined
+    referenceError.value = ''
     revealError.value = ''
     mode.value = 'mine'
     frozen.value = false
@@ -92,7 +94,13 @@ export function useLessonDrawings(bars: LessonBar[], redraw: () => void, readBar
         redraw()
       }
       if ('blocks' in result) return result.blocks
-    } catch (e) { if (!disposed) revealError.value = String(e) }
+    } catch (e) {
+      if (!disposed) {
+        if (target === 'reference' && String(e).includes('参考格式无效')) {
+          referenceError.value = String(e) + '。修复参考文件后重载本章。'
+        } else revealError.value = String(e)
+      }
+    }
     finally { revealing.value = false }
     return undefined
   }
@@ -320,7 +328,7 @@ export function useLessonDrawings(bars: LessonBar[], redraw: () => void, readBar
   watch(snap, release)
   onBeforeUnmount(() => listeners.abort())
   return { plugin: layer.plugin, attach, key, cancel, release, open, hidden, tool, choose, snap,
-    reveal, first, reference, mode, frozen, readonly, revealing, revealError,
+    reveal, first, reference, referenceError, mode, frozen, readonly, revealing, revealError,
     status, allowed, reload, saveDraft, retry: () => writer?.flush(),
     items, current, history, step, remove, clearing, clear: () => commit([]), hint, readout,
     text, writing, saveText, edit() { text.value = current.value?.text ?? ''; editing.value = true } }

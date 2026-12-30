@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "exercise": "fall",
+  "stage": "outcome",
+  "drawings": [
+    {
+      "id": "ref-outcome-1",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1517529600000,
+          "price": 7796.49,
+          "snap": "low"
+        }
+      ]
+    }
+  ]
+}

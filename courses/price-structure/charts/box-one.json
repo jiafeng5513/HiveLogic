@@ -2,5 +2,6 @@
   "title": "矩形 · 分支一",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/box-one.json"
+  "data": "../data/box-one.json",
+  "compareOnly": true
 }

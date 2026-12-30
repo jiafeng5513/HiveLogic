@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "exercise": "harami-a",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-harami-a-1",
+      "kind": "rectangle",
+      "points": [
+        {
+          "time": 1704085200000,
+          "price": 110,
+          "snap": "open"
+        },
+        {
+          "time": 1704088800000,
+          "price": 100.0
+        }
+      ]
+    },
+    {
+      "id": "ref-harami-a-2",
+      "kind": "measure",
+      "points": [
+        {
+          "time": 1704085200000,
+          "price": 98,
+          "snap": "low"
+        },
+        {
+          "time": 1704085200000,
+          "price": 112,
+          "snap": "high"
+        }
+      ]
+    },
+    {
+      "id": "ref-harami-a-3",
+      "kind": "measure",
+      "points": [
+        {
+          "time": 1704088800000,
+          "price": 103,
+          "snap": "open"
+        },
+        {
+          "time": 1704088800000,
+          "price": 106,
+          "snap": "close"
+        }
+      ]
+    }
+  ]
+}

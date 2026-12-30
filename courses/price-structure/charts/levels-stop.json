@@ -2,5 +2,22 @@
   "title": "先读到 06 时",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/levels-stop.json"
+  "data": "../data/levels-stop.json",
+  "exercise": {
+    "schema": 1,
+    "id": "levels-stop",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/levels-stop.json"
+  }
 }

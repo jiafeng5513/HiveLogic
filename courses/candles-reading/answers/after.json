@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "exercise": "down",
+  "stage": "later",
+  "drawings": [
+    {
+      "id": "ref-after-1",
+      "kind": "measure",
+      "points": [
+        {
+          "time": 1704110400000,
+          "price": 88,
+          "snap": "low"
+        },
+        {
+          "time": 1704121200000,
+          "price": 85,
+          "snap": "low"
+        }
+      ]
+    }
+  ]
+}

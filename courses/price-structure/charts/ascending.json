@@ -2,5 +2,22 @@
   "title": "乙 · 一边不动",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/ascending.json"
+  "data": "../data/ascending.json",
+  "exercise": {
+    "schema": 1,
+    "id": "ascending",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/ascending.json"
+  }
 }

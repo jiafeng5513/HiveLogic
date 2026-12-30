@@ -73,6 +73,7 @@ export function drawingLayer(index: Map<number, number>, scene: () => Scene) {
         ctx.strokeStyle = color
         ctx.stroke()
       }
+      const captions: { x: number; y: number; width: number }[] = []
       function draw(item: Drawing, pending = false, answer = false) {
         const handles = item.points.map(pixel)
         const lines = linesFor(item.kind, handles, box)
@@ -90,7 +91,18 @@ export function drawingLayer(index: Map<number, number>, scene: () => Scene) {
         if (label && contains(box, anchor)) {
           const width = Math.min(box.width, ctx.measureText(label).width + 12)
           const x = Math.max(box.x, Math.min(anchor.x + 5, box.x + box.width - width))
-          const y = Math.max(box.y, Math.min(anchor.y - 26, box.y + box.height - 22))
+          const top = Math.max(box.y, Math.min(anchor.y - 26, box.y + box.height - 22))
+          let y = top
+          const occupied = (row: number) => captions.some(c =>
+            Math.abs(c.y - row) < 24 && c.x < x + width && x < c.x + c.width)
+          if (occupied(y)) {
+            // Measurements on one candle can end only a pixel apart.
+            for (let gap = 24; gap < box.height; gap += 24) {
+              const row = [top - gap, top + gap].find(v => v >= box.y && v + 22 <= box.y + box.height && !occupied(v))
+              if (row !== undefined) { y = row; break }
+            }
+          }
+          captions.push({ x, y, width })
           target.label = { x, y, width, height: 22 }
           ctx.fillStyle = answer ? '#81461b' : '#173b60'
           ctx.fillRect(x, y, width, 22)

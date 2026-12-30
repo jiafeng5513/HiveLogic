@@ -51,7 +51,7 @@ async function resetExercise() {
 }
 function label(target: string, i: number) {
   const title = props.block.kind === 'entry'
-    ? '独立练习' + (props.block.exercise === 'alternate' ? '二' : '一')
+    ? '独立练习' + (['alternate', 'neck-hold'].includes(props.block.exercise) ? '二' : '一')
     : targets.value.length > 1 ? `分支${'甲乙丙'[i] ?? i + 1}` : '下一步'
   if (sections[target]) return (visible.value[target] ? '收起' : '展开') + title
   return (props.block.kind === 'entry' ? '打开' : '揭晓') + title
@@ -79,7 +79,7 @@ async function reveal(target: string) {
 <template>
   <div v-if="ex" class="stage-chart" :inert="resetting">
     <LessonChart :key="generation" v-if="block.kind === 'chart'" ref="chart" :spec="block.chart" :active="active"
-      :practice="!!ex" :location="location" :inherited="inherited" />
+      :practice="!!ex" :location="location" :inherited="ex.inherit === false ? undefined : inherited" />
   </div>
   <LessonChart v-else-if="block.kind === 'chart'" :spec="block.chart" :active="active" />
   <div v-else-if="block.kind === 'markdown'" v-html="renderMarkdown(block.text, { links: false })" />

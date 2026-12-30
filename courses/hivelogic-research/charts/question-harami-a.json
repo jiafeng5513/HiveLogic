@@ -1,0 +1,23 @@
+{
+  "title": "甲 · 先读左侧",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/harami-a.json",
+  "exercise": {
+    "schema": 1,
+    "id": "harami-a",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/harami-a.json"
+  }
+}

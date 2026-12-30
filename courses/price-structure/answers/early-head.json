@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "exercise": "early-head",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-early-head-1",
+      "kind": "segment",
+      "points": [
+        {
+          "time": 1704074400000,
+          "price": 120,
+          "snap": "high"
+        },
+        {
+          "time": 1704088800000,
+          "price": 118,
+          "snap": "high"
+        }
+      ]
+    },
+    {
+      "id": "ref-early-head-2",
+      "kind": "segment",
+      "points": [
+        {
+          "time": 1704088800000,
+          "price": 118,
+          "snap": "high"
+        },
+        {
+          "time": 1704103200000,
+          "price": 111,
+          "snap": "high"
+        }
+      ]
+    }
+  ]
+}

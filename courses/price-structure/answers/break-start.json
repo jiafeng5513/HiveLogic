@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "exercise": "break-start",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-break-start-1",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704070800000,
+          "price": 105,
+          "snap": "high"
+        }
+      ]
+    }
+  ]
+}

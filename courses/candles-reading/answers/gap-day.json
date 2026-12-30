@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "exercise": "gap-day",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-gap-day-1",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704499200000,
+          "price": 111,
+          "snap": "high"
+        }
+      ]
+    },
+    {
+      "id": "ref-gap-day-2",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704585600000,
+          "price": 114,
+          "snap": "low"
+        }
+      ]
+    }
+  ]
+}

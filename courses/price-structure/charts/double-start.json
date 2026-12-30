@@ -2,5 +2,22 @@
   "title": "甲 · 截至 07 时",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/double-start.json"
+  "data": "../data/double-start.json",
+  "exercise": {
+    "schema": 1,
+    "id": "double-start",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/double-start.json"
+  }
 }

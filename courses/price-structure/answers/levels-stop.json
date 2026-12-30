@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "exercise": "levels-stop",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-levels-stop-1",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704088800000,
+          "price": 101,
+          "snap": "low"
+        }
+      ]
+    },
+    {
+      "id": "ref-levels-stop-2",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704081600000,
+          "price": 115,
+          "snap": "high"
+        }
+      ]
+    }
+  ]
+}

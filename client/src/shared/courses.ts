@@ -33,6 +33,7 @@ export interface Exercise {
   id: string
   stage: string
   parent?: string
+  inherit?: boolean
   revision: number
   tools: Tool[]
   dataDigest: string
@@ -57,6 +58,7 @@ export interface ExerciseResult {
 }
 export type RevealRequest = Extract<ExerciseRequest, { action: 'revealExercise' }>
 export interface LessonChart {
+  compareOnly?: boolean
   exercise?: Exercise
   exerciseError?: string
   title: string
@@ -68,7 +70,7 @@ export interface LessonChart {
 }
 export type LessonBlock =
   | { kind: 'entry'; exercise: string; stage: string }
-  | { kind: 'markdown'; text: string }
+  | { kind: 'markdown'; text: string; separate?: boolean }
   | { kind: 'chart'; chart: LessonChart; reveal?: boolean }
   | { kind: 'image'; alt: string; src: string }
   | { kind: 'example'; title: string; file: string; source: string }

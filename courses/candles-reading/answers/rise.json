@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "exercise": "rise",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-rise-1",
+      "kind": "segment",
+      "points": [
+        {
+          "time": 1482364800000,
+          "price": 864.54,
+          "snap": "close"
+        },
+        {
+          "time": 1482969600000,
+          "price": 973.5,
+          "snap": "close"
+        }
+      ]
+    }
+  ]
+}

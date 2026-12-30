@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "exercise": "inverse-now",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-inverse-now-1",
+      "kind": "ray",
+      "points": [
+        {
+          "time": 1704081600000,
+          "price": 110,
+          "snap": "high"
+        },
+        {
+          "time": 1704096000000,
+          "price": 108,
+          "snap": "high"
+        }
+      ]
+    }
+  ]
+}

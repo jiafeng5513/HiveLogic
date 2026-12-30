@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "exercise": "triple",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-triple-1",
+      "kind": "rectangle",
+      "points": [
+        {
+          "time": 1704074400000,
+          "price": 110,
+          "snap": "high"
+        },
+        {
+          "time": 1704103200000,
+          "price": 111,
+          "snap": "high"
+        }
+      ]
+    },
+    {
+      "id": "ref-triple-2",
+      "kind": "rectangle",
+      "points": [
+        {
+          "time": 1704081600000,
+          "price": 100,
+          "snap": "low"
+        },
+        {
+          "time": 1704096000000,
+          "price": 102,
+          "snap": "low"
+        }
+      ]
+    }
+  ]
+}

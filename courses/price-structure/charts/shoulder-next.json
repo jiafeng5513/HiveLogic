@@ -2,5 +2,23 @@
   "title": "甲 · 追加一小时",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/shoulder-next.json"
+  "data": "../data/shoulder-next.json",
+  "exercise": {
+    "schema": 1,
+    "id": "shoulder-now",
+    "revision": 1,
+    "stage": "confirm",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "parent": "question",
+    "reference": "../answers/shoulder-next.json"
+  }
 }

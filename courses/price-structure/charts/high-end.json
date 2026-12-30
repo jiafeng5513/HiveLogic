@@ -2,5 +2,23 @@
   "title": "补齐第三根",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/high-end.json"
+  "data": "../data/high-end.json",
+  "exercise": {
+    "schema": 1,
+    "id": "high-wait",
+    "revision": 1,
+    "stage": "later",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "parent": "question",
+    "reference": "../answers/high-end.json"
+  }
 }

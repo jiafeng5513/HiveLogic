@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "exercise": "harami-a",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-harami-a-1",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704085200000,
+          "price": 112,
+          "snap": "high"
+        }
+      ]
+    }
+  ]
+}

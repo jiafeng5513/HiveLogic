@@ -6,5 +6,23 @@
   "marker": {
     "time": 1704110400000,
     "label": "观察点"
+  },
+  "exercise": {
+    "schema": 1,
+    "id": "down",
+    "revision": 1,
+    "stage": "later",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "parent": "question",
+    "reference": "../answers/after.json"
   }
 }

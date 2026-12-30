@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "exercise": "retrace",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-retrace-1",
+      "kind": "measure",
+      "points": [
+        {
+          "time": 1704067200000,
+          "price": 100,
+          "snap": "low"
+        },
+        {
+          "time": 1704081600000,
+          "price": 120,
+          "snap": "high"
+        }
+      ]
+    },
+    {
+      "id": "ref-retrace-2",
+      "kind": "measure",
+      "points": [
+        {
+          "time": 1704081600000,
+          "price": 120,
+          "snap": "high"
+        },
+        {
+          "time": 1704085200000,
+          "price": 110,
+          "snap": "low"
+        }
+      ]
+    },
+    {
+      "id": "ref-retrace-3",
+      "kind": "measure",
+      "points": [
+        {
+          "time": 1704081600000,
+          "price": 120,
+          "snap": "high"
+        },
+        {
+          "time": 1704085200000,
+          "price": 112,
+          "snap": "close"
+        }
+      ]
+    }
+  ]
+}

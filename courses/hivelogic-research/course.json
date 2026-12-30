@@ -2,7 +2,8 @@
   "id": "hivelogic-research",
   "title": "使用 HiveLogic 进行量化技术分析 · 第三册",
   "description": "从手算一根 K 线到复查一项研究。配套可提取 Python 指标、样本外练习和模拟策略对账。",
-  "version": "0.1.3",
+  "version": "0.1.4",
+  "reader": "HiveLogic 19.3.6+ · 分步练习，旧版阅读器可能提前显示答案",
   "chapters": [
     {
       "id": "start",

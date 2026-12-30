@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "exercise": "swing-stop",
+  "stage": "later",
+  "drawings": [
+    {
+      "id": "ref-swing-all-1",
+      "kind": "segment",
+      "points": [
+        {
+          "time": 1704074400000,
+          "price": 108,
+          "snap": "high"
+        },
+        {
+          "time": 1704078000000,
+          "price": 101,
+          "snap": "low"
+        }
+      ]
+    },
+    {
+      "id": "ref-swing-all-2",
+      "kind": "segment",
+      "points": [
+        {
+          "time": 1704078000000,
+          "price": 101,
+          "snap": "low"
+        },
+        {
+          "time": 1704085200000,
+          "price": 115,
+          "snap": "high"
+        }
+      ]
+    },
+    {
+      "id": "ref-swing-all-3",
+      "kind": "segment",
+      "points": [
+        {
+          "time": 1704085200000,
+          "price": 115,
+          "snap": "high"
+        },
+        {
+          "time": 1704088800000,
+          "price": 106,
+          "snap": "low"
+        }
+      ]
+    },
+    {
+      "id": "ref-swing-all-4",
+      "kind": "segment",
+      "points": [
+        {
+          "time": 1704088800000,
+          "price": 106,
+          "snap": "low"
+        },
+        {
+          "time": 1704092400000,
+          "price": 113,
+          "snap": "high"
+        }
+      ]
+    }
+  ]
+}

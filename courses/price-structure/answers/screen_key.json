@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "exercise": "screen-key",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-screen_key-1",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704078000000,
+          "price": 101,
+          "snap": "low"
+        }
+      ]
+    },
+    {
+      "id": "ref-screen_key-2",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704092400000,
+          "price": 100,
+          "snap": "low"
+        }
+      ]
+    }
+  ]
+}

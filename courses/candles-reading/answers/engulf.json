@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "exercise": "engulf",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-engulf-1",
+      "kind": "measure",
+      "points": [
+        {
+          "time": 1704074400000,
+          "price": 111,
+          "snap": "open"
+        },
+        {
+          "time": 1704074400000,
+          "price": 98,
+          "snap": "close"
+        }
+      ]
+    },
+    {
+      "id": "ref-engulf-2",
+      "kind": "measure",
+      "points": [
+        {
+          "time": 1704078000000,
+          "price": 100,
+          "snap": "open"
+        },
+        {
+          "time": 1704078000000,
+          "price": 110,
+          "snap": "close"
+        }
+      ]
+    },
+    {
+      "id": "ref-engulf-3",
+      "kind": "measure",
+      "points": [
+        {
+          "time": 1704074400000,
+          "price": 97,
+          "snap": "low"
+        },
+        {
+          "time": 1704074400000,
+          "price": 114,
+          "snap": "high"
+        }
+      ]
+    }
+  ]
+}

@@ -131,7 +131,9 @@ const referenceFiles = new WeakMap<LessonChart, { root: string; file: string; re
 export async function readReference(chart: LessonChart) {
   const path = referenceFiles.get(chart)
   if (!path) throw Error('本题未提供参考图')
-  return checkedReference(chart, JSON.parse((await resource(path.root, path.file, path.ref, '.json')).content))
+  const { content } = await resource(path.root, path.file, path.ref, '.json')
+  try { return checkedReference(chart, JSON.parse(content)) }
+  catch (e) { throw Error('参考格式无效 · ' + path.ref + ' · ' + String(e)) }
 }
 
 async function loadChart(root: string, chapter: string, ref: string, course: Course, legacyChapter: string | undefined, stages: Set<string>): Promise<LessonChart> {
@@ -141,6 +143,10 @@ async function loadChart(root: string, chapter: string, ref: string, course: Cou
   const data = await resource(root, file, text(spec.data), '.json')
   const bars = barsOf(JSON.parse(data.content))
   const chart: LessonChart = { title: text(spec.title), timeframe: text(spec.timeframe), bars }
+  if (spec.compareOnly !== undefined) {
+    if (spec.compareOnly !== true || spec.exercise !== undefined) throw Error('compareOnly 仅用于只读对照图')
+    chart.compareOnly = true
+  }
   if (spec.source === 'historical') {
     if (spec.timezone !== 'UTC') throw new Error('历史数据须明确使用 UTC 时间')
     chart.history = { provider: text(spec.provider), symbol: text(spec.symbol), market: text(spec.market),
@@ -173,19 +179,27 @@ async function loadChart(root: string, chapter: string, ref: string, course: Cou
         ex = { schema: 1, id, stage: 'question', revision: 1, tools: Object.keys(tools) }
       }
       const id = idOf(ex?.id), stage = idOf(ex.stage)
+      if (stage === 'reference') throw Error('exercise.stage 不能使用保留名 reference')
       const parent = ex.parent === undefined ? undefined : idOf(ex.parent)
       if (ex.schema !== 1 || !Number.isSafeInteger(ex.revision) || ex.revision < 1) throw new Error('练习格式或题目修订号无效')
       if (stages.has(`${id}/${stage}`)) throw new Error('重复练习阶段 ' + stage)
       if (parent && !stages.has(`${id}/${parent}`)) throw new Error('缺少同题的前序阶段 ' + parent)
       if (!Array.isArray(ex.tools) || !ex.tools.length || new Set(ex.tools).size !== ex.tools.length ||
-          ex.tools.some((name: unknown) => typeof name !== 'string' || !Object.hasOwn(tools, name))) throw new Error('练习工具无效')
+          ex.tools.some((name: unknown) => typeof name !== 'string' || !Object.hasOwn(tools, name))) throw new Error('exercise.tools 练习工具无效')
       chart.exercise = { schema: 1, id, stage, parent, revision: ex.revision, tools: ex.tools, dataDigest }
+      if (ex.inherit !== undefined) {
+        if (!parent || typeof ex.inherit !== 'boolean') throw Error('exercise.inherit 只能用于有父阶段的练习')
+        chart.exercise.inherit = ex.inherit
+      }
       if (ex.reference !== undefined) {
         referenceFiles.set(chart, { root, file, ref: text(ex.reference) })
         chart.exercise.reference = true
       }
       stages.add(`${id}/${stage}`)
-    } catch (e) { chart.exerciseError = `${ref} · ${String(e)}` }
+    } catch (e) {
+      delete chart.exercise
+      chart.exerciseError = `${ref} · ${spec.exercise?.id ?? '?'} / ${spec.exercise?.stage ?? '?'} · ${String(e)}`
+    }
   }
   return chart
 }
@@ -295,12 +309,19 @@ export async function readCourseDirectory(root: string, chapterId?: string, expe
     const { lines, stages } = steps
     let start = 0
     let code = false
+    let separate = false
     const markdown = (end: number) => {
       const source = lines.slice(start, end).join('\n')
-      if (source.trim()) blocks.push({ kind: 'markdown', text: source })
+      if (source.trim()) blocks.push({ kind: 'markdown', text: source, ...(separate && { separate: true }) })
+      separate = false
     }
     let count = 0, images = 0, examples = 0
     for (let i = 0; i < lines.length; i++) {
+      if (steps.breaks.has(i)) {
+        markdown(i)
+        start = i
+        separate = true
+      }
       const asset = !code && lines[i].match(/^(!?)\[([^\]]+)\]\(([^)]+)\)\s*$/)
       if (asset) {
         markdown(i)
@@ -337,6 +358,8 @@ export async function readCourseDirectory(root: string, chapterId?: string, expe
         start = i + 1
         continue
       }
+      const at = i
+      let location = steps.location(at)
       const ref = lines[i + 1]?.trim()
       start = i + 1
       try {
@@ -347,11 +370,13 @@ export async function readCourseDirectory(root: string, chapterId?: string, expe
         const reveal = fence[1] === 'hivelogic-reveal'
         const chart = await loadChart(root, file, ref, course, reveal ? undefined : chapter.id, stages)
         if (section === 'all') {
-          steps.validateChart(i - 2, chart)
+          if (chart.exercise) location += ' · ' + chart.exercise.id + '/' + chart.exercise.stage
+          if (chart.exerciseError) throw Error('exercise · ' + chart.exerciseError)
+          steps.validateChart(at, chart, reveal)
           if (chart.exercise?.reference) await readReference(chart)
         }
         blocks.push({ kind: 'chart', chart, reveal })
-      } catch (e) { blocks.push({ kind: 'error', message: chapter.file + ' · ' + ref + ' · ' + String(e) }) }
+      } catch (e) { blocks.push({ kind: 'error', message: chapter.file + ' · ' + location + ' · ' + ref + ' · ' + String(e) }) }
     }
     markdown(lines.length)
     steps.finish(blocks)

@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "exercise": "no-gap",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-no-gap-1",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704499200000,
+          "price": 111,
+          "snap": "high"
+        }
+      ]
+    },
+    {
+      "id": "ref-no-gap-2",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704585600000,
+          "price": 110,
+          "snap": "low"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "title": "三项筛选后的样本",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/screen.json",
+  "exercise": {
+    "schema": 1,
+    "id": "screen-key",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/screen_key.json"
+  }
+}

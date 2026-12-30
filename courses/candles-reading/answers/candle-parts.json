@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "exercise": "candle-parts",
+  "stage": "question",
+  "drawings": [
+    {
+      "kind": "measure",
+      "id": "ref-body",
+      "points": [
+        {
+          "time": 1704110400000,
+          "price": 98,
+          "snap": "open"
+        },
+        {
+          "time": 1704110400000,
+          "price": 99,
+          "snap": "close"
+        }
+      ]
+    },
+    {
+      "kind": "measure",
+      "id": "ref-bottom",
+      "points": [
+        {
+          "time": 1704110400000,
+          "price": 88,
+          "snap": "low"
+        },
+        {
+          "time": 1704110400000,
+          "price": 98,
+          "snap": "open"
+        }
+      ]
+    },
+    {
+      "kind": "measure",
+      "id": "ref-top",
+      "points": [
+        {
+          "time": 1704110400000,
+          "price": 99,
+          "snap": "close"
+        },
+        {
+          "time": 1704110400000,
+          "price": 100,
+          "snap": "high"
+        }
+      ]
+    }
+  ]
+}

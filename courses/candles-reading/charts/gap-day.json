@@ -2,5 +2,22 @@
   "title": "甲 · 有隔夜休市的模拟日线",
   "source": "simulated",
   "timeframe": "1d",
-  "data": "../data/gap-day.json"
+  "data": "../data/gap-day.json",
+  "exercise": {
+    "schema": 1,
+    "id": "gap-day",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/gap-day.json"
+  }
 }

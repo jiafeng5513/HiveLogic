@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "exercise": "measure-neck",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-measure-neck-1",
+      "kind": "ray",
+      "points": [
+        {
+          "time": 1704081600000,
+          "price": 100,
+          "snap": "low"
+        },
+        {
+          "time": 1704096000000,
+          "price": 102,
+          "snap": "low"
+        }
+      ]
+    },
+    {
+      "id": "ref-measure-neck-2",
+      "kind": "measure",
+      "points": [
+        {
+          "time": 1704088800000,
+          "price": 101.0
+        },
+        {
+          "time": 1704088800000,
+          "price": 118,
+          "snap": "high"
+        }
+      ]
+    }
+  ]
+}

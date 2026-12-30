@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "exercise": "journal-one",
+  "stage": "third",
+  "drawings": [
+    {
+      "id": "ref-journal-three-1",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704074400000,
+          "price": 86,
+          "snap": "high"
+        }
+      ]
+    },
+    {
+      "id": "ref-journal-three-2",
+      "kind": "measure",
+      "points": [
+        {
+          "time": 1704099600000,
+          "price": 86.0
+        },
+        {
+          "time": 1704099600000,
+          "price": 84,
+          "snap": "close"
+        }
+      ]
+    },
+    {
+      "id": "ref-journal-three-3",
+      "kind": "measure",
+      "points": [
+        {
+          "time": 1704106800000,
+          "price": 86.0
+        },
+        {
+          "time": 1704106800000,
+          "price": 90,
+          "snap": "close"
+        }
+      ]
+    }
+  ]
+}

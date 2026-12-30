@@ -2,7 +2,8 @@
   "id": "candles-reading",
   "title": "日本蜡烛图技术基础 · 第一册",
   "description": "先读价格，再辨形态。用双向对照图、近似反例和逐步揭晓的练习学习独立读图。无需编程。",
-  "version": "0.1.1",
+  "version": "0.1.2",
+  "reader": "HiveLogic 19.3.6+ · 分步练习，旧版阅读器可能提前显示答案",
   "chapters": [
     {
       "id": "candle",

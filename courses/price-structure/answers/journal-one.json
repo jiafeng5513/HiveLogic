@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "exercise": "journal-one",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-journal-one-1",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704074400000,
+          "price": 86,
+          "snap": "high"
+        }
+      ]
+    },
+    {
+      "id": "ref-journal-one-2",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704078000000,
+          "price": 78,
+          "snap": "low"
+        }
+      ]
+    }
+  ]
+}

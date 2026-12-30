@@ -79,6 +79,8 @@ module.exports = async (win, book) => {
         const confirm = window.confirm
         window.confirm = () => true
         try {
+          const article = document.querySelector('article')
+          if (article.querySelector('img, .answer-key, .stage-body, details.answer:not(:has(pre))')) throw Error('early solution')
           const next = () => [...document.querySelectorAll('article .reveal-step:not(.reset-exercise)')]
             .find(b => b.getAttribute('aria-expanded') === 'false')
           for (let i = 0; i < 500 && next(); i++) {
@@ -88,6 +90,15 @@ module.exports = async (win, book) => {
             if (alert) throw Error(alert.innerText)
           }
           if (next()) throw Error('Staged preview timeout')
+          const refs = [...article.querySelectorAll('.compare button')].filter(b => b.innerText === '查看参考')
+          if (!refs.length) throw Error('No reference buttons')
+          for (const button of refs) button.click()
+          for (let i = 0; i < 150 && article.querySelectorAll('.answer-key').length !== refs.length; i++) {
+            await new Promise(done => setTimeout(done, 40))
+          }
+          if (article.querySelectorAll('.answer-key').length !== refs.length) {
+            throw Error('Missing reference: ' + article.querySelector('[role=alert]')?.innerText)
+          }
         } finally { window.confirm = confirm }
       })
     }
@@ -127,7 +138,7 @@ module.exports = async (win, book) => {
           images: [...article.querySelectorAll('img')].filter(img => img.clientWidth && img.naturalWidth).length,
           count: plots.filter(p => p.querySelector('canvas')?.width && p.clientHeight > 0).length,
           errors: [...article.querySelectorAll('[role=alert]')].map(n => n.innerText),
-          overflow: [page, article, ...article.querySelectorAll('figure,summary,.ohlc,td,th,footer')]
+          overflow: [page, article, ...article.querySelectorAll('figure,summary,.ohlc,.compare,td,th,footer')]
             .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.innerText.slice(0, 30)),
           x: Math.ceil(rect.x), y: Math.ceil(rect.y), width: Math.floor(rect.width), height: Math.floor(rect.height)
         }

@@ -2,6 +2,8 @@
 
 两座高峰相差 1，中间却隔着一次回落。把两峰的顶端连起来容易，真正决定本题何时完成的，是中间那次回落去了哪里。
 
+> 截至 07 时，连接两峰，另画中谷水平线。
+
 ```hivelogic-chart
 ../charts/double-start.json
 ```
@@ -12,42 +14,47 @@
 
 02、04、06 时分别取哪个极值？若要求收盘严格跌破中间谷底，07 时完成了吗？
 
+<!-- reveal double-start question confirm -->
 ```hivelogic-answer
 先写候选
 峰为 110、111，中谷为 100。两峰差 1，回落深度为 10，两项通过。07 时收 104，还在谷底上方。第一册的平头顶可以由相邻两根构成，这里还需要一次可辨认的回落和再上冲。
 ```
 
-
+> 先给 08 时收盘作记录，再看下一根。
 
 ```hivelogic-reveal
 ../charts/double-confirm.json
 ```
+<!-- /reveal -->
 
-
+<!-- reveal double-start confirm return -->
+> 沿用原线，记录哪次收盘改变了判断。
 
 ```hivelogic-reveal
 ../charts/double-return.json
 ```
+<!-- /reveal -->
 
-
-
+<!-- reveal double-start return solution -->
 ```hivelogic-answer
 先完成，后失效
 08 时最低 97，收 99，满足收破。09 时收 104，重新站到 100 以上。若采用第五章的收复标准，延续假设失效。不能倒过来删去 08 时的确认。
 ```
 
 ![甲图核对 · 黄线穿过谷底 100，白点为 08 和 09 时收盘，蓝线标出首次收破](../images/double.png)
+<!-- /reveal -->
 
 ## W 底的中间是峰
 
 先从左侧找下行。两个低点接近时，反弹高点给出需要收复的位置。请依次写下两个低点、中间高点和首次收在它上面的小时。
 
+> 把双底中间的反弹高点向右延长。
+
 ```hivelogic-chart
 ../charts/double-low.json
 ```
 
-
-
+<!-- reveal double-low question solution -->
 ```hivelogic-answer
 换方向也要换比较符号
 两低 100、99，中间高点 110。07 时收 106，08 时收 111，后者首次在第二次下探后收复中间高点。若只到 110，仍属触线。
@@ -56,3 +63,4 @@
 若价格第三次来到旧高区，先保留当初的 M 顶候选记录。下一章要看第三次上冲是否改变了结构。
 
 > 对读墨菲《金融市场技术分析》印刷页 96～103。缓慢成弧或一次急转的价格段若找不到第二次独立测试，不必画成 M 或 W。
+<!-- /reveal -->

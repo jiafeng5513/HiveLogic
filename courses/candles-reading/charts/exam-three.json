@@ -2,5 +2,24 @@
   "title": "第三段 · 截至 13:00",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/exam-three.json"
+  "data": "../data/exam-three.json",
+  "exercise": {
+    "schema": 1,
+    "id": "exam-one",
+    "revision": 1,
+    "stage": "third",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "parent": "second",
+    "inherit": false,
+    "reference": "../answers/exam-three.json"
+  }
 }

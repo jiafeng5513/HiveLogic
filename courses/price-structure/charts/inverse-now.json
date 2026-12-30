@@ -2,5 +2,22 @@
   "title": "乙 · 反向五个转折",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/inverse-now.json"
+  "data": "../data/inverse-now.json",
+  "exercise": {
+    "schema": 1,
+    "id": "inverse-now",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/inverse-now.json"
+  }
 }

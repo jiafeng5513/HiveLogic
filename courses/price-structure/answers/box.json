@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "exercise": "box",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-box-1",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704067200000,
+          "price": 118,
+          "snap": "high"
+        }
+      ]
+    },
+    {
+      "id": "ref-box-2",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704070800000,
+          "price": 102,
+          "snap": "low"
+        }
+      ]
+    }
+  ]
+}

@@ -118,7 +118,7 @@ async function run(local: string, parts: string[], file: string, op: ExerciseReq
     const parentKey = { ...key, stage: ex.parent, exerciseRevision: parentChart.exercise!.revision, dataDigest: parentChart.exercise!.dataDigest }
     const prior = await previous(join(dirname(file), ex.parent + '.json'), parentKey, parentChart)
     if (!prior.firstAttempt) throw Error('请先揭晓前一阶段')
-    initial = checkedDrawings(prior.firstAttempt.drawings, chart)
+    if (ex.inherit !== false) initial = checkedDrawings(prior.firstAttempt.drawings, chart)
   }
   if (op.action === 'readExercise') return { revision, drawings: initial, ...(saved?.firstAttempt && { firstAttempt: saved.firstAttempt }) }
   if (!draft && op.expected !== revision) throw new Error('练习已由其他窗口修改，请重新载入或另存草稿')

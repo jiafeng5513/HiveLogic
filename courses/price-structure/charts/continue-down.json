@@ -2,5 +2,22 @@
   "title": "前置走势乙",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/continue-down.json"
+  "data": "../data/continue-down.json",
+  "exercise": {
+    "schema": 1,
+    "id": "continue-down",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/continue-down.json"
+  }
 }

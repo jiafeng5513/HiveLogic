@@ -2,5 +2,22 @@
   "title": "先看 00 时的观察根",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/observation.json"
+  "data": "../data/observation.json",
+  "exercise": {
+    "schema": 1,
+    "id": "observation",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/observation.json"
+  }
 }

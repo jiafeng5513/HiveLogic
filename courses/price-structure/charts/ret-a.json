@@ -2,5 +2,23 @@
   "title": "甲 · 后两小时",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/ret-a.json"
+  "data": "../data/ret-a.json",
+  "exercise": {
+    "schema": 1,
+    "id": "break-start",
+    "revision": 1,
+    "stage": "retest",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/ret-a.json",
+    "parent": "question"
+  }
 }

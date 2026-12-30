@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "exercise": "observation",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-observation-1",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704067200000,
+          "price": 100,
+          "snap": "low"
+        }
+      ]
+    }
+  ]
+}

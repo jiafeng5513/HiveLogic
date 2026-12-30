@@ -1,6 +1,23 @@
 {
-  "title": "样本 A · 从高处走来",
+  "title": "样本 A · 截至 12 时",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/down.json"
+  "data": "../data/down.json",
+  "exercise": {
+    "schema": 1,
+    "id": "down",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/down.json"
+  }
 }

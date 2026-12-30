@@ -12,5 +12,22 @@
   "view": {
     "start": 1482192000000,
     "end": 1483056000000
+  },
+  "exercise": {
+    "schema": 1,
+    "id": "rise",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/rise.json"
   }
 }

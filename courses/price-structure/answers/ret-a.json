@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "exercise": "break-start",
+  "stage": "retest",
+  "drawings": [
+    {
+      "id": "ref-level",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704070800000,
+          "price": 105,
+          "snap": "high"
+        }
+      ]
+    },
+    {
+      "id": "ref-return",
+      "kind": "arrow",
+      "points": [
+        {
+          "time": 1704085200000,
+          "price": 108,
+          "snap": "close"
+        },
+        {
+          "time": 1704088800000,
+          "price": 105,
+          "snap": "low"
+        }
+      ]
+    }
+  ]
+}

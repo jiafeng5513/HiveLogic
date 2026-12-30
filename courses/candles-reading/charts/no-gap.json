@@ -2,5 +2,22 @@
   "title": "乙 · 同样开在 115",
   "source": "simulated",
   "timeframe": "1d",
-  "data": "../data/no-gap.json"
+  "data": "../data/no-gap.json",
+  "exercise": {
+    "schema": 1,
+    "id": "no-gap",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/no-gap.json"
+  }
 }

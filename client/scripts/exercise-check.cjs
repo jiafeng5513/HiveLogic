@@ -23,6 +23,7 @@ module.exports = async (win, phase, workspace) => {
   }
   const record = () => JSON.parse(readFileSync(recordPath(), 'utf8'))
   const count = () => wait(() => {
+    if (document.querySelector('.focused article h1')?.innerText !== '趋势线和通道') return
     const toggle = document.querySelector('.focused .drawing .toggle:enabled')
     return toggle && toggle.innerText.split('· ')[1]
   })

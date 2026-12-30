@@ -2,5 +2,23 @@
   "title": "再看四小时",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/swing-all.json"
+  "data": "../data/swing-all.json",
+  "exercise": {
+    "schema": 1,
+    "id": "swing-stop",
+    "revision": 1,
+    "stage": "later",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "parent": "question",
+    "reference": "../answers/swing-all.json"
+  }
 }

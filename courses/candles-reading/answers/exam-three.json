@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "exercise": "exam-one",
+  "stage": "third",
+  "drawings": [
+    {
+      "id": "ref-exam-three-1",
+      "kind": "rectangle",
+      "points": [
+        {
+          "time": 1704106800000,
+          "price": 157,
+          "snap": "high"
+        },
+        {
+          "time": 1704114000000,
+          "price": 140.0
+        }
+      ]
+    },
+    {
+      "id": "ref-exam-three-2",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704106800000,
+          "price": 150.5
+        }
+      ]
+    }
+  ]
+}

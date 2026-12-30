@@ -12,5 +12,22 @@
   "view": {
     "start": 1516665600000,
     "end": 1517529600000
+  },
+  "exercise": {
+    "schema": 1,
+    "id": "fall",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/fall.json"
   }
 }

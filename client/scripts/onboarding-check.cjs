@@ -115,11 +115,24 @@ module.exports = async (win, area) => {
   assert.match(await anchors(), /低 100 → .*低 104/)
   await key('Escape')
   await ui(() => document.querySelector('.focused .reading article > footer button:last-child').click())
-  await pause(220)
-  assert.ok(await ui(() => !document.querySelector('.focused .drawing')), 'no drawing state in next chapter')
+  const freshExercise = async title => {
+    for (let i = 0; i < 100; i++) {
+      const state = await ui(() => ({
+        title: document.querySelector('.focused article h1')?.innerText,
+        toggles: [...document.querySelectorAll('.focused .drawing .toggle:enabled')].map(b => b.innerText.trim())
+      }))
+      if (state.title === title && state.toggles.length) {
+        assert.ok(state.toggles.every(t => t === '作图 · 0'), 'new chapter inherited unrelated drawing state')
+        return
+      }
+      await pause(50)
+    }
+    throw Error('Missing exercise ' + title)
+  }
+  await freshExercise('突破、回踩与极性转换')
   console.log('B04 ray position, enlargement and scaling OK')
   await ui(() => [...document.querySelectorAll('.focused nav button')].find(b => b.innerText.startsWith('11 ·')).click())
-  for (let i = 0; i < 80 && !await ui(() => !!document.querySelector('.focused .drawing .toggle:enabled')); i++) await pause(50)
+  await freshExercise('颈线的画法与确认')
   await ui(() => {
     const f = document.querySelector('.focused .drawing').closest('figure')
     f.querySelector('.toggle').click()

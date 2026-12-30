@@ -1,0 +1,87 @@
+{
+  "schema": 1,
+  "exercise": "train",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-train-1",
+      "kind": "arrow",
+      "points": [
+        {
+          "time": 1704067200000,
+          "price": 100,
+          "snap": "low"
+        },
+        {
+          "time": 1704078000000,
+          "price": 103,
+          "snap": "low"
+        }
+      ]
+    },
+    {
+      "id": "ref-train-2",
+      "kind": "arrow",
+      "points": [
+        {
+          "time": 1704074400000,
+          "price": 99,
+          "snap": "low"
+        },
+        {
+          "time": 1704085200000,
+          "price": 100,
+          "snap": "low"
+        }
+      ]
+    },
+    {
+      "id": "ref-train-3",
+      "kind": "arrow",
+      "points": [
+        {
+          "time": 1704081600000,
+          "price": 101,
+          "snap": "low"
+        },
+        {
+          "time": 1704092400000,
+          "price": 102,
+          "snap": "low"
+        }
+      ]
+    },
+    {
+      "id": "ref-train-4",
+      "kind": "arrow",
+      "points": [
+        {
+          "time": 1704088800000,
+          "price": 98,
+          "snap": "low"
+        },
+        {
+          "time": 1704099600000,
+          "price": 103,
+          "snap": "low"
+        }
+      ]
+    },
+    {
+      "id": "ref-train-5",
+      "kind": "arrow",
+      "points": [
+        {
+          "time": 1704096000000,
+          "price": 99,
+          "snap": "low"
+        },
+        {
+          "time": 1704106800000,
+          "price": 101,
+          "snap": "low"
+        }
+      ]
+    }
+  ]
+}

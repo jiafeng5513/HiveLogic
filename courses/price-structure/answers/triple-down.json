@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "exercise": "triple",
+  "stage": "later",
+  "drawings": [
+    {
+      "id": "ref-triple-down-1",
+      "kind": "rectangle",
+      "points": [
+        {
+          "time": 1704081600000,
+          "price": 100,
+          "snap": "low"
+        },
+        {
+          "time": 1704096000000,
+          "price": 102,
+          "snap": "low"
+        }
+      ]
+    }
+  ]
+}

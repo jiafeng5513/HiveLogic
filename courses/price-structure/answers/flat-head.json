@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "exercise": "flat-head",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-flat-head-1",
+      "kind": "segment",
+      "points": [
+        {
+          "time": 1704074400000,
+          "price": 110,
+          "snap": "high"
+        },
+        {
+          "time": 1704103200000,
+          "price": 111,
+          "snap": "high"
+        }
+      ]
+    }
+  ]
+}

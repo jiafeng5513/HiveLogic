@@ -2,5 +2,23 @@
   "title": "戊 · 从甲的 11 时线继续",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/shoulder-extra.json"
+  "data": "../data/shoulder-extra.json",
+  "exercise": {
+    "schema": 1,
+    "id": "shoulder-now",
+    "revision": 1,
+    "stage": "extra",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "parent": "confirm",
+    "reference": "../answers/shoulder-extra.json"
+  }
 }

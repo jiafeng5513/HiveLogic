@@ -2,5 +2,22 @@
   "title": "先给两根后续",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/high-wait.json"
+  "data": "../data/high-wait.json",
+  "exercise": {
+    "schema": 1,
+    "id": "high-wait",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/high-wait.json"
+  }
 }

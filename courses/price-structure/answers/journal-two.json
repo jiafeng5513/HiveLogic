@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "exercise": "journal-one",
+  "stage": "second",
+  "drawings": [
+    {
+      "id": "ref-journal-two-1",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704074400000,
+          "price": 86,
+          "snap": "high"
+        }
+      ]
+    },
+    {
+      "id": "ref-journal-two-2",
+      "kind": "measure",
+      "points": [
+        {
+          "time": 1704092400000,
+          "price": 86.0
+        },
+        {
+          "time": 1704092400000,
+          "price": 88,
+          "snap": "close"
+        }
+      ]
+    }
+  ]
+}

@@ -2,5 +2,22 @@
   "title": "甲 · 截至 10:00",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/shoulder-now.json"
+  "data": "../data/shoulder-now.json",
+  "exercise": {
+    "schema": 1,
+    "id": "shoulder-now",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/shoulder-now.json"
+  }
 }

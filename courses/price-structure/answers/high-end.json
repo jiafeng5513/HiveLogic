@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "exercise": "high-wait",
+  "stage": "later",
+  "drawings": [
+    {
+      "id": "ref-high-end-1",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704092400000,
+          "price": 110,
+          "snap": "high"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "exercise": "neck-start",
+  "stage": "close",
+  "drawings": [
+    {
+      "id": "ref-neck-close-1",
+      "kind": "ray",
+      "points": [
+        {
+          "time": 1704081600000,
+          "price": 100,
+          "snap": "low"
+        },
+        {
+          "time": 1704096000000,
+          "price": 102,
+          "snap": "low"
+        }
+      ]
+    }
+  ]
+}

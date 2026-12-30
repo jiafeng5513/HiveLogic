@@ -2,5 +2,6 @@
   "title": "分支乙 · 后两根",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/neck-b.json"
+  "data": "../data/neck-b.json",
+  "compareOnly": true
 }

@@ -2,5 +2,23 @@
   "title": "甲 · 再增加 09 时线",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/double-return.json"
+  "data": "../data/double-return.json",
+  "exercise": {
+    "schema": 1,
+    "id": "double-start",
+    "revision": 1,
+    "stage": "return",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "parent": "confirm",
+    "reference": "../answers/double-return.json"
+  }
 }

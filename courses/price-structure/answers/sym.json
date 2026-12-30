@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "exercise": "sym",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-sym-1",
+      "kind": "ray",
+      "points": [
+        {
+          "time": 1704067200000,
+          "price": 120,
+          "snap": "high"
+        },
+        {
+          "time": 1704081600000,
+          "price": 114,
+          "snap": "high"
+        }
+      ]
+    },
+    {
+      "id": "ref-sym-2",
+      "kind": "ray",
+      "points": [
+        {
+          "time": 1704070800000,
+          "price": 100,
+          "snap": "low"
+        },
+        {
+          "time": 1704085200000,
+          "price": 106,
+          "snap": "low"
+        }
+      ]
+    }
+  ]
+}

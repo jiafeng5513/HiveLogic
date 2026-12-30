@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "exercise": "double-start",
+  "stage": "confirm",
+  "drawings": [
+    {
+      "id": "ref-double-confirm-1",
+      "kind": "horizontal",
+      "points": [
+        {
+          "time": 1704081600000,
+          "price": 100,
+          "snap": "low"
+        }
+      ]
+    }
+  ]
+}

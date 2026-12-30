@@ -2,5 +2,22 @@
   "title": "丙 · 比较三峰高度",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/flat-head.json"
+  "data": "../data/flat-head.json",
+  "exercise": {
+    "schema": 1,
+    "id": "flat-head",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/flat-head.json"
+  }
 }

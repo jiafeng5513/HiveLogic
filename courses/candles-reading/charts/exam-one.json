@@ -2,5 +2,22 @@
   "title": "第一段 · 截至 06:00",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/exam-one.json"
+  "data": "../data/exam-one.json",
+  "exercise": {
+    "schema": 1,
+    "id": "exam-one",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/exam-one.json"
+  }
 }

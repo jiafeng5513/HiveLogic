@@ -2,5 +2,22 @@
   "title": "另一条路径 · 同一截止时间",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/neck-hold.json"
+  "data": "../data/neck-hold.json",
+  "exercise": {
+    "schema": 1,
+    "id": "neck-hold",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/neck-hold.json"
+  }
 }

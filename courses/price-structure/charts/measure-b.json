@@ -2,5 +2,6 @@
   "title": "乙 · 追加两小时",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/measure-b.json"
+  "data": "../data/measure-b.json",
+  "compareOnly": true
 }

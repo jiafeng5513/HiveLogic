@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "exercise": "up",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-up-1",
+      "kind": "rectangle",
+      "points": [
+        {
+          "time": 1704067200000,
+          "price": 77,
+          "snap": "low"
+        },
+        {
+          "time": 1704106800000,
+          "price": 99,
+          "snap": "high"
+        }
+      ]
+    }
+  ]
+}

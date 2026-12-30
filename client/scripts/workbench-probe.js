@@ -251,6 +251,7 @@ window.checkOnboarding = async (step, name) => {
         return original.call(this, bars)
       }
       await click('4 · 趋势线和通道')
+      await wait('B04 ready', () => show('.focused article h1')[0]?.innerText === '趋势线和通道')
       await click('作图 · 0')
       show('.drawing-rail [aria-label="线条工具"]')[0].click()
       await click('射线')

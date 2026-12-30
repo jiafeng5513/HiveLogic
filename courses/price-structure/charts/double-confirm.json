@@ -2,5 +2,23 @@
   "title": "甲 · 增加 08 时线",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/double-confirm.json"
+  "data": "../data/double-confirm.json",
+  "exercise": {
+    "schema": 1,
+    "id": "double-start",
+    "revision": 1,
+    "stage": "confirm",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "parent": "question",
+    "reference": "../answers/double-confirm.json"
+  }
 }

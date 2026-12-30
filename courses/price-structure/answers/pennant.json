@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "exercise": "pennant",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-pennant-1",
+      "kind": "ray",
+      "points": [
+        {
+          "time": 1704078000000,
+          "price": 116,
+          "snap": "high"
+        },
+        {
+          "time": 1704092400000,
+          "price": 112,
+          "snap": "high"
+        }
+      ]
+    },
+    {
+      "id": "ref-pennant-2",
+      "kind": "ray",
+      "points": [
+        {
+          "time": 1704081600000,
+          "price": 104,
+          "snap": "low"
+        },
+        {
+          "time": 1704096000000,
+          "price": 108,
+          "snap": "low"
+        }
+      ]
+    }
+  ]
+}

@@ -2,5 +2,22 @@
   "title": "截至 1 月 7 日",
   "source": "simulated",
   "timeframe": "1d",
-  "data": "../data/journal-one.json"
+  "data": "../data/journal-one.json",
+  "exercise": {
+    "schema": 1,
+    "id": "journal-one",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/journal-one.json"
+  }
 }

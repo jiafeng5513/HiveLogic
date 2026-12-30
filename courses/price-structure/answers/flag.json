@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "exercise": "flag",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-flag-1",
+      "kind": "channel",
+      "points": [
+        {
+          "time": 1704078000000,
+          "price": 114,
+          "snap": "high"
+        },
+        {
+          "time": 1704092400000,
+          "price": 110,
+          "snap": "high"
+        },
+        {
+          "time": 1704081600000,
+          "price": 106,
+          "snap": "low"
+        }
+      ]
+    }
+  ]
+}

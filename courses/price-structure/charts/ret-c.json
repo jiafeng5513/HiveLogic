@@ -2,5 +2,6 @@
   "title": "丙 · 后两小时",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/ret-c.json"
+  "data": "../data/ret-c.json",
+  "compareOnly": true
 }

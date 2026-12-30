@@ -2,5 +2,23 @@
   "title": "第二步 · 截至 13:00",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/neck-close.json"
+  "data": "../data/neck-close.json",
+  "exercise": {
+    "schema": 1,
+    "id": "neck-start",
+    "revision": 1,
+    "stage": "close",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "parent": "wick",
+    "reference": "../answers/neck-close.json"
+  }
 }

@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "exercise": "shoulder-now",
+  "stage": "extra",
+  "drawings": [
+    {
+      "id": "ref-shoulder-extra-1",
+      "kind": "ray",
+      "points": [
+        {
+          "time": 1704081600000,
+          "price": 100,
+          "snap": "low"
+        },
+        {
+          "time": 1704096000000,
+          "price": 102,
+          "snap": "low"
+        }
+      ]
+    },
+    {
+      "id": "ref-shoulder-extra-2",
+      "kind": "segment",
+      "points": [
+        {
+          "time": 1704103200000,
+          "price": 111,
+          "snap": "high"
+        },
+        {
+          "time": 1704114000000,
+          "price": 110,
+          "snap": "high"
+        }
+      ]
+    }
+  ]
+}

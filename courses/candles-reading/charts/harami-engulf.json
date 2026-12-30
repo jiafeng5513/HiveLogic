@@ -1,0 +1,23 @@
+{
+  "title": "连续四小时 · 两种覆盖",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/engulf.json",
+  "exercise": {
+    "schema": 1,
+    "id": "engulf",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/engulf.json"
+  }
+}

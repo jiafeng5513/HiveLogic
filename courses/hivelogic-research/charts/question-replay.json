@@ -1,0 +1,24 @@
+{
+  "title": "第一笔 · 只看前五根",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/replay.json",
+  "exercise": {
+    "schema": 1,
+    "id": "observation",
+    "revision": 1,
+    "stage": "later",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "parent": "question",
+    "reference": "../answers/replay.json"
+  }
+}

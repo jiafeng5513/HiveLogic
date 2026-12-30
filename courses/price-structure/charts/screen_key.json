@@ -3,14 +3,21 @@
   "source": "simulated",
   "timeframe": "1h",
   "data": "../data/screen.json",
-  "markers": [
-    {
-      "time": 1704078000000,
-      "label": "第一根入选"
-    },
-    {
-      "time": 1704092400000,
-      "label": "第二根入选"
-    }
-  ]
+  "exercise": {
+    "schema": 1,
+    "id": "screen-key",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/screen_key.json"
+  }
 }

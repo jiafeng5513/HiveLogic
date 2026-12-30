@@ -18,5 +18,23 @@
       "time": 1517529600000,
       "label": "观察日"
     }
-  ]
+  ],
+  "exercise": {
+    "schema": 1,
+    "id": "fall",
+    "revision": 1,
+    "stage": "day1",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "parent": "question",
+    "reference": "../answers/day1.json"
+  }
 }

@@ -2,5 +2,23 @@
   "title": "甲 · 追加一根",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/triple-down.json"
+  "data": "../data/triple-down.json",
+  "exercise": {
+    "schema": 1,
+    "id": "triple",
+    "revision": 1,
+    "stage": "later",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "parent": "question",
+    "reference": "../answers/triple-down.json"
+  }
 }

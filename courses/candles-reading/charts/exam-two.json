@@ -2,5 +2,24 @@
   "title": "第二段 · 截至 10:00",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/exam-two.json"
+  "data": "../data/exam-two.json",
+  "exercise": {
+    "schema": 1,
+    "id": "exam-one",
+    "revision": 1,
+    "stage": "second",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "parent": "question",
+    "inherit": false,
+    "reference": "../answers/exam-two.json"
+  }
 }

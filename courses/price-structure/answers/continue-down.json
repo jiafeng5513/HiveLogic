@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "exercise": "continue-down",
+  "stage": "question",
+  "drawings": [
+    {
+      "id": "ref-continue-down-1",
+      "kind": "arrow",
+      "points": [
+        {
+          "time": 1704049200000,
+          "price": 132,
+          "snap": "open"
+        },
+        {
+          "time": 1704063600000,
+          "price": 99,
+          "snap": "close"
+        }
+      ]
+    },
+    {
+      "id": "ref-continue-down-2",
+      "kind": "arrow",
+      "points": [
+        {
+          "time": 1704110400000,
+          "price": 105,
+          "snap": "close"
+        },
+        {
+          "time": 1704114000000,
+          "price": 103,
+          "snap": "close"
+        }
+      ]
+    }
+  ]
+}

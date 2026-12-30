@@ -2,5 +2,6 @@
   "title": "矩形 · 分支二",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/box-two.json"
+  "data": "../data/box-two.json",
+  "compareOnly": true
 }

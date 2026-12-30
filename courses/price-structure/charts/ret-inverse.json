@@ -2,5 +2,22 @@
   "title": "从下方返回",
   "source": "simulated",
   "timeframe": "1h",
-  "data": "../data/ret-inverse.json"
+  "data": "../data/ret-inverse.json",
+  "exercise": {
+    "schema": 1,
+    "id": "ret-inverse",
+    "revision": 1,
+    "stage": "question",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "reference": "../answers/ret-inverse.json"
+  }
 }

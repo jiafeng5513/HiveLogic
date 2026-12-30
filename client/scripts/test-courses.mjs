@@ -72,7 +72,7 @@ test('candles-reading installs beside the original and keeps independent reading
   assert.equal(course.progress.chapter, 'harami')
   assert.equal(course.chapters.length, 24)
   for (const chapter of course.chapters) {
-    const { blocks } = await readLesson(local, reading, chapter.id)
+    const { blocks } = await readLesson(local, reading, chapter.id, 'all')
     assert.ok(blocks.some(b => b.kind === 'chart' && !b.reveal), chapter.id)
     assert.ok(blocks.some(b => b.kind === 'answer'), chapter.id)
     assert.ok(!blocks.some(b => b.kind === 'example'), chapter.id)
@@ -81,7 +81,7 @@ test('candles-reading installs beside the original and keeps independent reading
 })
 
 test('candles-reading reveals preserve only the known bars at each cutoff', async () => {
-  const charts = async key => (await readLesson(templates, 'candles-reading', key)).blocks.filter(b => b.chart)
+  const charts = async key => (await readLesson(templates, 'candles-reading', key, 'all')).blocks.filter(b => b.chart)
   function extendsBy(question, answer, count) {
     assert.equal(answer.reveal, true)
     assert.deepEqual(answer.chart.bars.slice(0, -count), question.chart.bars)
@@ -103,7 +103,7 @@ test('candles-reading reveals preserve only the known bars at each cutoff', asyn
 })
 
 test('harami and neckline exercises match the prices in the reading charts', async () => {
-  const bars = async key => (await readLesson(templates, 'candles-reading', key))
+  const bars = async key => (await readLesson(templates, 'candles-reading', key, 'all'))
     .blocks.filter(b => b.chart).map(b => b.chart.bars)
   const [bull, bear] = await bars('harami')
   for (const sample of [bull, bear]) {
@@ -255,7 +255,7 @@ test('research volume installs independently and extracts each standalone indica
   assert.equal(course.chapters.length, 20)
   const names = new Set()
   for (const chapter of course.chapters) {
-    const { blocks } = await readLesson(local, research, chapter.id)
+    const { blocks } = await readLesson(local, research, chapter.id, 'all')
     assert.ok(!blocks.some(b => b.kind === 'error'), chapter.id)
     assert.ok(blocks.some(b => b.kind === 'answer'), chapter.id)
     for (const example of blocks.filter(b => b.kind === 'example')) {
@@ -303,7 +303,7 @@ test('the provenance exercise identifies the full historical file, including off
   assert.equal(bars[0].close, 11600.1)
   assert.equal(bars.at(-1).close, 8830.75)
   bars.forEach((b, i) => assert.equal(b.time, Date.UTC(2018, 0, 21 + i)))
-  const shifted = await readLesson(templates, 'candles-reading', 'hammer')
+  const shifted = await readLesson(templates, 'candles-reading', 'hammer', 'all')
   const next = shifted.blocks.find(b => b.chart?.history && b.chart.bars.length === 14)
   assert.deepEqual(next.chart.bars.slice(0, -1), bars)
   assert.equal(next.chart.bars.at(-1).close, 9174.91)
@@ -858,4 +858,102 @@ test('installed editions define the denominator, all-complete review and most re
   assert.deepEqual([result.completed, result.total, result.finished], [9, 9, true])
   assert.equal(result.next, undefined)
   assert.equal(result.recent.id, 'hivelogic-research')
+})
+
+test('all 20 interactive chapters deliver only requested stages, with independent reference geometry', async () => {
+  const groups = [
+    ['candles-reading', [1, 6, 9, 18, 24]],
+    [structure, [1, 3, 4, 5, 6, 8, 9, 10, 11, 12, 17, 18]],
+    ['hivelogic-research', [12, 13, 14]]
+  ]
+  for (const [course, numbers] of groups) {
+    const root = join(templates, course)
+    const { version, chapters } = (await readLesson(templates, course)).course
+    for (const [i, chapter] of chapters.entries()) {
+      const first = await readLesson(templates, course, chapter.id)
+      const interactive = first.blocks.some(b => b.chart?.exercise)
+      assert.equal(interactive, numbers.includes(i + 1), course + '/' + chapter.id)
+      if (!interactive) continue
+      assert.ok(!first.blocks.some(b => b.kind === 'answer' || b.kind === 'image' || b.reveal || b.chart?.markers.length))
+      assert.doesNotMatch(JSON.stringify(first), /"drawings":|data:image|ref-support|ref-neck|<!-- reveal/)
+      const full = await readLesson(templates, course, chapter.id, 'all')
+      const reached = []
+      async function visit(blocks) {
+        for (const block of blocks) {
+          reached.push(block)
+          if (block.kind === 'entry') {
+            await visit((await startExercise(root, course, chapter.id, block.exercise, block.stage)).blocks)
+          }
+          const ex = block.chart?.exercise
+          if (!ex) continue
+          const key = { course, version, chapter: chapter.id, exercise: ex.id, stage: ex.stage,
+            exerciseRevision: ex.revision, dataDigest: ex.dataDigest }
+          const { reference } = await previewReveal(root, key, 'reference')
+          assert.ok(reference.drawings.length)
+          if (course === 'candles-reading' && i === 0) {
+            assert.deepEqual(reference.drawings.map(d => d.points.map(p => p.price)), [[98, 99], [88, 98], [99, 100]])
+          }
+          if (course === 'candles-reading' && i === 5 && ex.id === 'down' && !ex.parent) {
+            assert.deepEqual(reference.drawings.map(d => d.kind), ['rectangle', 'horizontal'])
+          }
+          for (const target of ex.next ?? []) await visit((await previewReveal(root, key, target)).blocks)
+        }
+      }
+      await visit(first.blocks)
+      const payload = blocks => blocks.filter(b => ['chart','image','answer','example'].includes(b.kind))
+        .map(b => b.chart?.title ?? b.alt ?? b.title).sort()
+      assert.deepEqual(payload(reached), payload(full.blocks), chapter.id)
+    }
+  }
+})
+
+test('A24 starts each round blank even after drawing, saving and viewing the previous solution', async t => {
+  const local = join(await temp(t), 'courses'), course = 'candles-reading'
+  await addCourse(templates, local, course)
+  const lesson = await readLesson(local, course, 'review')
+  let blocks = lesson.blocks
+  for (const [length, target] of [[7, 'second'], [11, 'third'], [14, 'solution']]) {
+    const chart = blocks.find(b => b.chart).chart, ex = chart.exercise
+    assert.equal(chart.bars.length, length)
+    const key = { course, chapter: 'review', version: lesson.course.version, exercise: ex.id, stage: ex.stage,
+      exerciseRevision: ex.revision, dataDigest: ex.dataDigest }
+    const call = op => exerciseRequest(local, { ...op, key })
+    assert.deepEqual((await call({ action: 'readExercise' })).drawings, [])
+    const bar = chart.bars.at(-1)
+    const drawings = [{ id: 'd1', kind: 'horizontal', points: [{ time: bar.time, price: bar.low }] }]
+    await call({ action: 'saveExercise', expected: 0, drawings })
+    const result = await call({ action: 'revealExercise', expected: 1, target })
+    assert.equal(result.firstAttempt.drawings[0].points[0].price, bar.low)
+    blocks = result.blocks
+  }
+  assert.ok(blocks.some(b => b.title?.includes('第三轮')))
+})
+
+test('malformed reveal declarations, out-of-bound references and wrong quote fields identify their chapter', async t => {
+  const { root, lesson, chart, reveal } = await staged(t, 'channel')
+  const check = async (file, mutate, pattern) => {
+    const path = join(root, file), original = await readFile(path, 'utf8')
+    await writeFile(path, mutate(original))
+    const full = await readCourseDirectory(root, 'channel', structure, 'all')
+    const messages = full.blocks.filter(b => b.kind === 'error').map(b => b.message).join(' ')
+    assert.match(messages, /chapters\/channel.md.*第 \d+ 行/)
+    assert.match(messages, pattern)
+    await writeFile(path, original)
+  }
+  for (const [value, reason] of [['<!-- exercise typo -->', /格式/], ['<!-- reveal orphan question x -->\n内容\n<!-- \/reveal -->', /缺少父题/],
+    ['<!-- reveal orphan question x -->', /未结束/], ['<!-- reveal support-projection question x -->\n[跳转](#x)\n<!-- /reveal -->', /跳转/]]) {
+    await check('chapters/channel.md', s => s + '\n' + value, reason)
+  }
+  await check('charts/line-two.json', s => s.replace('../answers/support.json', '../../bad.json'), /越界/)
+  await check('answers/support.json', s => s.replace('"price":100', '"snap":"high","price":100'), /points/)
+  await check('answers/support.json', s => {
+    const raw = JSON.parse(s)
+    raw.drawings.push(raw.drawings[0])
+    return JSON.stringify(raw)
+  }, /drawings\[1\]/)
+  const ref = join(root, 'answers/support.json')
+  await writeFile(ref, '{}')
+  const broken = await reveal(lesson, 'reference', 0, true)
+  assert.match(broken.revealError, /参考格式无效/)
+  assert.equal(chart(await reveal(lesson, 'test', broken.revision)).bars.length, 11)
 })

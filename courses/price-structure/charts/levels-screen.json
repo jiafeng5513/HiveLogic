@@ -1,0 +1,24 @@
+{
+  "title": "八小时观察窗",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/screen.json",
+  "exercise": {
+    "schema": 1,
+    "id": "levels-stop",
+    "revision": 1,
+    "stage": "later",
+    "tools": [
+      "segment",
+      "ray",
+      "horizontal",
+      "channel",
+      "rectangle",
+      "arrow",
+      "text",
+      "measure"
+    ],
+    "parent": "question",
+    "reference": "../answers/screen.json"
+  }
+}
