@@ -225,6 +225,42 @@ test('research volume installs independently and extracts each standalone indica
   assert.equal((await readLesson(local, id)).course.progress, undefined)
 })
 
+test('introductory exercises use the same prices and denominators as the reader', async () => {
+  const bars = async (id, chapter) => (await readLesson(templates, id, chapter)).blocks
+    .filter(b => b.chart).map(b => b.chart.bars)
+  const [first] = await bars('candles-reading', 'candle')
+  assert.deepEqual(first.slice(-2).map(b => [b.open, b.high, b.low, b.close, b.volume]),
+    [[101, 102, 97, 98, 21], [98, 100, 88, 99, 22]])
+  const [[a, b]] = await bars('candles-reading', 'stars')
+  const body = row => Math.abs(row.close - row.open)
+  assert.equal(body(b) / (b.high - b.low), 0.25)
+  assert.equal(body(b) / body(a), 0.10)
+  assert.equal(body(b) / (b.high - 91), 0.10)
+
+  const [anchors, extended] = await bars('price-structure', 'channel')
+  const slope = (anchors[6].low - anchors[2].low) / 4
+  assert.equal(slope, 1)
+  assert.equal(anchors[2].low + 8 * slope, extended[10].low)
+  const shapes = await bars('price-structure', 'consolidation')
+  assert.deepEqual(shapes.slice(0, 4).map(rows => [0, 2, 4].map(i => rows[i].high - rows[i + 1].low)),
+    [[20, 14, 8], [20, 17, 14], [20, 17, 14], [8, 14, 20]])
+})
+
+test('the provenance exercise identifies the full historical file, including off-screen days', async () => {
+  const { blocks } = await readLesson(templates, 'hivelogic-research', 'provenance')
+  const { bars, history } = blocks.find(b => b.chart).chart
+  assert.equal(history.symbol, 'BTC/USD')
+  assert.equal(history.license, 'CC0 1.0')
+  assert.equal(bars.length, 13)
+  assert.equal(bars[0].close, 11600.1)
+  assert.equal(bars.at(-1).close, 8830.75)
+  bars.forEach((b, i) => assert.equal(b.time, Date.UTC(2018, 0, 21 + i)))
+  const shifted = await readLesson(templates, 'candles-reading', 'hammer')
+  const next = shifted.blocks.find(b => b.chart?.history && b.chart.bars.length === 14)
+  assert.deepEqual(next.chart.bars.slice(0, -1), bars)
+  assert.equal(next.chart.bars.at(-1).close, 9174.91)
+})
+
 async function temp(t) {
   const dir = await mkdtemp(join(tmpdir(), 'hive-books-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
