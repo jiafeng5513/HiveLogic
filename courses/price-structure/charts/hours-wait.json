@@ -1,0 +1,6 @@
+{
+  "title": "截至 06 时线收盘",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/hours-wait.json"
+}

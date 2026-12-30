@@ -1,0 +1,6 @@
+{
+  "title": "甲 · 截至 10:00",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/shoulder-now.json"
+}

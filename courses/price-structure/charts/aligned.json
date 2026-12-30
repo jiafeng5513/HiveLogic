@@ -1,0 +1,6 @@
+{
+  "title": "甲 · 从 00 时分组",
+  "source": "simulated",
+  "timeframe": "4h",
+  "data": "../data/aligned.json"
+}

@@ -1,0 +1,6 @@
+{
+  "title": "再次检查头部和颈线",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/measure-neck.json"
+}

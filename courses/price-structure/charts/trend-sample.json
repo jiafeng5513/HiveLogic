@@ -1,0 +1,6 @@
+{
+  "title": "十根小时线 · 两种窗口",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/trend-sample.json"
+}

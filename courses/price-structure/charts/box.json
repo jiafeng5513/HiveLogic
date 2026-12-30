@@ -1,0 +1,6 @@
+{
+  "title": "矩形 · 先定边界",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/box.json"
+}

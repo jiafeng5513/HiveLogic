@@ -1,0 +1,6 @@
+{
+  "title": "再看四小时",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/swing-all.json"
+}

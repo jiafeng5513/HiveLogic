@@ -1,0 +1,6 @@
+{
+  "title": "截至 08 时 · 先取低点",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/line-two.json"
+}

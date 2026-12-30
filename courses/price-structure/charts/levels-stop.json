@@ -1,0 +1,6 @@
+{
+  "title": "先读到 06 时",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/levels-stop.json"
+}

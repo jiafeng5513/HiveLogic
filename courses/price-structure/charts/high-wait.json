@@ -1,0 +1,6 @@
+{
+  "title": "先给两根后续",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/high-wait.json"
+}

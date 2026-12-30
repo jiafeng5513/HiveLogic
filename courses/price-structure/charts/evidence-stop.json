@@ -1,0 +1,6 @@
+{
+  "title": "截至 06 时",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/evidence-stop.json"
+}

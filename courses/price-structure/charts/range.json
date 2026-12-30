@@ -1,0 +1,6 @@
+{
+  "title": "往返的边界",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/range.json"
+}

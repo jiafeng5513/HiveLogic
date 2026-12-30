@@ -1,0 +1,6 @@
+{
+  "title": "甲 · 追加一小时",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/shoulder-next.json"
+}

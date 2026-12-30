@@ -15,7 +15,7 @@ const templates = resolve('../courses')
 const id = 'candlestick-basics'
 
 test('candles-reading installs beside the original and keeps independent reading progress', async t => {
-  const local = await temp(t)
+  const local = join(await temp(t), 'courses')
   const reading = 'candles-reading'
   for (const key of [id, reading]) await addCourse(templates, local, key)
   await saveProgress(local, reading, { chapter: 'harami', completed: ['candle'] })
@@ -69,6 +69,79 @@ test('harami and neckline exercises match the prices in the reading charts', asy
     const first = sample[6][field], second = sample[10][field]
     assert.equal(sample.length, 14)
     assert.equal(second + (second - first) * 3 / 4, expected)
+  }
+})
+
+const structure = 'price-structure'
+async function structureCharts(key) {
+  const lesson = await readLesson(templates, structure, key)
+  return lesson.blocks.filter(b => b.kind === 'chart').map(b => b.chart.bars)
+}
+
+test('price-structure has independent progress and each chapter has a chart and an answer', async t => {
+  const local = join(await temp(t), 'courses')
+  for (const key of [id, 'candles-reading', structure]) await addCourse(templates, local, key)
+  const { course } = await readLesson(local, structure)
+  assert.equal(course.chapters.length, 18)
+  for (const chapter of course.chapters) {
+    const { blocks } = await readLesson(local, structure, chapter.id)
+    assert.ok(blocks.some(b => b.kind === 'chart' && !b.reveal), chapter.id)
+    assert.ok(blocks.some(b => b.kind === 'answer'), chapter.id)
+    assert.ok(!blocks.some(b => b.kind === 'error' || b.kind === 'example'), chapter.id)
+  }
+  await saveProgress(local, structure, { chapter: 'neckline', completed: ['shoulders'] })
+  assert.equal((await readLesson(local, structure)).course.progress.chapter, 'neckline')
+  for (const key of [id, 'candles-reading']) assert.equal((await readLesson(local, key)).course.progress, undefined)
+})
+
+test('levels, shifted four-hour groups and journal use only the announced observations', async () => {
+  const [before, after] = await structureCharts('levels')
+  assert.equal(before.length, 7)
+  assert.deepEqual(before, after.slice(0, -1))
+  const [partial, hours, aligned, shifted] = await structureCharts('timeframe')
+  assert.deepEqual(partial, hours.slice(0, 7))
+  for (const [offset, groups] of [aligned, shifted].entries()) {
+    assert.equal(groups.length, 2)
+    for (const [i, bar] of groups.entries()) {
+      const start = 4 * i + offset
+      const rows = hours.slice(start, start + 4)
+      assert.deepEqual([bar.time, bar.open, bar.high, bar.low, bar.close], [
+        rows[0].time, rows[0].open, Math.max(...rows.map(r => r.high)),
+        Math.min(...rows.map(r => r.low)), rows[3].close
+      ])
+    }
+  }
+  const [first, second, final] = await structureCharts('journal')
+  assert.equal(final.length, 12)
+  assert.deepEqual(first, final.slice(0, 7))
+  assert.deepEqual(second, final.slice(0, 9))
+  assert.equal(final.slice(8, 11).filter(b => b.close > 86).length, 1)
+})
+
+test('shoulder confirmation, neckline crossing and volume variants share the intended price path', async () => {
+  const [candidate, shoulder] = await structureCharts('shoulders')
+  const [start, wick, close, retest, away, failed, inverse, hold] = await structureCharts('neckline')
+  assert.deepEqual(candidate, shoulder.slice(0, -1))
+  assert.deepEqual(start, shoulder)
+  assert.deepEqual(start, wick.slice(0, -1))
+  assert.deepEqual(wick, close.slice(0, -1))
+  assert.deepEqual(wick, hold.slice(0, -1))
+  const day = close.slice(-14)
+  assert.deepEqual(day.map(r => new Date(r.time).getUTCHours()), Array.from({ length: 14 }, (_, i) => i))
+  assert.deepEqual([day[2].high, day[4].low, day[6].high, day[8].low, day[10].high], [110, 100, 118, 102, 111])
+  const line = t => day[4].low + (day[8].low - day[4].low) * (t - 4) / 4
+  assert.ok(day[12].low < line(12) && day[12].close > line(12))
+  assert.ok(day[13].close < line(13) && hold.at(-1).close > line(13))
+  assert.equal(line(13) - (day[6].high - line(6)), 87.5)
+  for (const path of [retest, away, failed]) assert.deepEqual(path.slice(0, -2), close)
+  assert.equal(retest.at(-2).high, line(14))
+  assert.ok(away.at(-2).high < line(14) && failed.at(-2).close > line(14))
+  const [, ...cases] = await structureCharts('volume')
+  assert.equal(cases.length, 4)
+  const prices = rows => rows.map(({ time, open, high, low, close }) => [time, open, high, low, close])
+  for (const [i, rows] of cases.entries()) {
+    assert.deepEqual(prices(rows), prices(i < 2 ? close : inverse))
+    assert.deepEqual(rows.slice(-4).map(b => b.volume), [90, 100, 110, i % 2 ? 80 : 180])
   }
 })
 

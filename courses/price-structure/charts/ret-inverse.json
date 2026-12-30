@@ -1,0 +1,6 @@
+{
+  "title": "从下方返回",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/ret-inverse.json"
+}

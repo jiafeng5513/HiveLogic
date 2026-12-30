@@ -1,0 +1,6 @@
+{
+  "title": "截至 1 月 12 日",
+  "source": "simulated",
+  "timeframe": "1d",
+  "data": "../data/journal-three.json"
+}

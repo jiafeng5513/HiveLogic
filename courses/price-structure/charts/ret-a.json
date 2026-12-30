@@ -1,0 +1,6 @@
+{
+  "title": "甲 · 后两小时",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/ret-a.json"
+}

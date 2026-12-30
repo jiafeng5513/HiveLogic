@@ -1,0 +1,6 @@
+{
+  "title": "上沿缓慢抬高",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/wedge-up.json"
+}

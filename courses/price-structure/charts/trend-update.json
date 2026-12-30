@@ -1,0 +1,6 @@
+{
+  "title": "追加 10 时线",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/trend-update.json"
+}

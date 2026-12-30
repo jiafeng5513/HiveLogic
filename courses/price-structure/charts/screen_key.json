@@ -1,0 +1,16 @@
+{
+  "title": "两个观察时刻",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/screen.json",
+  "markers": [
+    {
+      "time": 1704078000000,
+      "label": "第一根入选"
+    },
+    {
+      "time": 1704092400000,
+      "label": "第二根入选"
+    }
+  ]
+}

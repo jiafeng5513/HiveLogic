@@ -1,0 +1,98 @@
+{
+  "id": "price-structure",
+  "title": "价格行为与技术分析 · 第二册",
+  "description": "从波段、位置到图表结构。先标出当时可见的证据，再展开后续行情，检验自己的判断。",
+  "version": "0.1.0",
+  "chapters": [
+    {
+      "id": "swings",
+      "title": "从单根到波段",
+      "file": "chapters/swings.md"
+    },
+    {
+      "id": "trend",
+      "title": "趋势、区间与过渡",
+      "file": "chapters/trend.md"
+    },
+    {
+      "id": "levels",
+      "title": "支撑、阻力与容差",
+      "file": "chapters/levels.md"
+    },
+    {
+      "id": "channel",
+      "title": "趋势线和通道",
+      "file": "chapters/channel.md"
+    },
+    {
+      "id": "breakout",
+      "title": "突破、回测与极性转换",
+      "file": "chapters/breakout.md"
+    },
+    {
+      "id": "failure",
+      "title": "假突破、失效与观察期限",
+      "file": "chapters/failure.md"
+    },
+    {
+      "id": "timeframe",
+      "title": "同一段行情的两种周期",
+      "file": "chapters/timeframe.md"
+    },
+    {
+      "id": "double",
+      "title": "双重顶与双重底",
+      "file": "chapters/double.md"
+    },
+    {
+      "id": "triple",
+      "title": "三重顶底与三山三川",
+      "file": "chapters/triple.md"
+    },
+    {
+      "id": "shoulders",
+      "title": "头肩顶和头肩底",
+      "file": "chapters/shoulders.md"
+    },
+    {
+      "id": "neckline",
+      "title": "颈线的画法与确认",
+      "file": "chapters/neckline.md"
+    },
+    {
+      "id": "consolidation",
+      "title": "整理结构的四组对照",
+      "file": "chapters/consolidation.md"
+    },
+    {
+      "id": "averages",
+      "title": "均线、交叉和价格偏离",
+      "file": "chapters/averages.md"
+    },
+    {
+      "id": "location",
+      "title": "同一形态在不同位置",
+      "file": "chapters/location.md"
+    },
+    {
+      "id": "volume",
+      "title": "突破时的成交量",
+      "file": "chapters/volume.md"
+    },
+    {
+      "id": "evidence",
+      "title": "指标背离与重复证据",
+      "file": "chapters/evidence.md"
+    },
+    {
+      "id": "measure",
+      "title": "回撤、测量与失效条件",
+      "file": "chapters/measure.md"
+    },
+    {
+      "id": "journal",
+      "title": "综合复盘 · 把判断留在当时",
+      "file": "chapters/journal.md"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "title": "前置走势乙",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/continue-down.json"
+}

@@ -1,0 +1,6 @@
+{
+  "title": "先停在 05 时",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/break-start.json"
+}

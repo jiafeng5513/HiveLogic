@@ -1,0 +1,6 @@
+{
+  "title": "乙 · 对照下行后的两次低点",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/double-low.json"
+}

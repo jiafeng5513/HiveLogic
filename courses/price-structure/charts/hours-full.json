@@ -1,0 +1,6 @@
+{
+  "title": "补到 08 时线收盘",
+  "source": "simulated",
+  "timeframe": "1h",
+  "data": "../data/hours-full.json"
+}

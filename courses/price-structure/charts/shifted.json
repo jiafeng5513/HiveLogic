@@ -1,0 +1,6 @@
+{
+  "title": "乙 · 从 01 时分组",
+  "source": "simulated",
+  "timeframe": "4h",
+  "data": "../data/shifted.json"
+}
