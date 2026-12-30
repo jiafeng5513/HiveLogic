@@ -289,6 +289,8 @@ article :deep(blockquote) { margin:18px 0; padding:1px 16px; border-left:3px sol
 footer { justify-content:space-between; margin-top:28px }
 [role=alert] { white-space:pre-wrap; overflow-wrap:anywhere; padding:10px; color:#ec9267 }
 @container (max-width:650px) {
+  article :deep(th), article :deep(td) { padding:6px 4px }
+  article :deep(th) { text-wrap:balance }
   .reader { flex-direction:column }
   nav { width:auto; max-height:132px; padding:6px 12px; border-bottom:1px solid var(--border-soft) }
   nav b, nav button.section-link { display:none }
