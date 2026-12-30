@@ -14,7 +14,7 @@ def calculate(ctx: IndicatorContext[Params]) -> None:
     bars = ctx.bars.closed
     n = len(ctx.bars)
     touch, beyond, broken, recovered = [[False] * n for _ in range(4)]
-    line = [None] * n
+    line: list[float | None] = [None] * n
     start = ctx.inputs.first * 1000
     gap = ctx.inputs.gap
     up = ctx.inputs.inverse

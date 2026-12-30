@@ -1056,6 +1056,10 @@ export async function readPythonCalculateCount(): Promise<number> {
   return stats.calculateCount
 }
 
+export function indicatorScriptId(path: string): string {
+  return scriptIdByPath.get(path) ?? stemScriptId(path)
+}
+
 /** Live Python bridge plugins for a chart (legend label patching). */
 export function getLivePythonPlugins(chart: Chart): Map<string, PythonBridgeIndicator> | undefined {
   return livePlugins.get(chart)

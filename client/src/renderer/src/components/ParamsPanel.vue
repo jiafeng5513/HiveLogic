@@ -4,7 +4,8 @@ import type { Chart, IndicatorInputSpec } from '@tradecanvas/chart'
 import { tabsStore } from '../stores/tabs'
 import { chartHosts } from '../stores/chartHosts'
 import { layoutStore } from '../stores/layout'
-import { getLivePythonPlugins, schedulePythonRecalculate } from '../python/orchestrator'
+import { workspaceStore } from '../stores/workspace'
+import { getLivePythonPlugins, indicatorScriptId, schedulePythonRecalculate } from '../python/orchestrator'
 
 withDefaults(
   defineProps<{
@@ -161,6 +162,26 @@ watch(
   }
 )
 
+// Watch the target ID, not every poll. Let the user scroll away after locating it.
+const body = ref<HTMLElement | null>(null)
+const activeGroup = computed(() => {
+  const path = workspaceStore.state.activeIndicatorPath
+  if (!path) return
+  const id = indicatorScriptId(path)
+  return groups.value.find(group => group.scriptId === id)?.instanceId
+})
+watch([body, activeGroup], ([container, id]) => {
+  if (!container || !id) return
+  const card = Array.from(container.querySelectorAll<HTMLElement>('.card'))
+    .find(el => el.dataset.instance === id)
+  if (!card) return
+  const bounds = container.getBoundingClientRect()
+  const field = card.querySelector('input, select')?.getBoundingClientRect()
+  const start = card.getBoundingClientRect().top - bounds.top - 6
+  // A short pane may not fit both the title and first control. Keep the control usable.
+  container.scrollTop += Math.max(start, field ? field.bottom - bounds.bottom + 4 : start)
+}, { flush: 'post' })
+
 // Logs and polling rebuild the row objects even while the user is typing.
 const draft = shallowRef<{ row: ParamRow; text: string } | null>(null)
 
@@ -253,14 +274,14 @@ function onChoiceChange(row: ParamRow, event: Event): void {
 <template>
   <aside class="panel right" :class="{ embedded }">
     <div v-if="!embedded" class="panel-header">指标参数</div>
-    <div class="body">
+    <div ref="body" class="body">
       <div v-if="!groups.length" class="muted empty">
         尚未挂上 Python 指标（选中左侧脚本并等待上图）
       </div>
-      <div v-for="group in groups" :key="group.instanceId" class="card">
+      <div v-for="group in groups" :key="group.instanceId" :data-instance="group.instanceId" class="card">
         <div class="card-title">
           <strong>{{ group.title }}</strong>
-          <span class="muted id">#{{ group.instanceId }}</span>
+          <span class="muted id" :title="group.instanceId">#{{ group.instanceId }}</span>
         </div>
         <label v-for="row in group.items" :key="`${row.instanceId}-${row.key}`" class="param">
           <span>{{ row.label }}</span>
@@ -344,7 +365,17 @@ function onChoiceChange(row: ParamRow, event: Event): void {
   gap: 8px;
 }
 
+.card-title strong {
+  overflow-wrap: anywhere;
+  flex: 0 1 auto;
+}
+
 .id {
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 11px;
   font-family: var(--font-mono);
 }

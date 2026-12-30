@@ -13,7 +13,8 @@ if (!process.versions.electron) {
       assert.equal(child.status, 0, 'desktop')
       return
     }
-    const lab = process.argv.includes('--research-workbench')
+    const onboarding = process.argv.includes('--onboarding')
+    const lab = onboarding || process.argv.includes('--research-workbench')
     const workbench = lab || process.argv.includes('--workbench')
     if (workbench) {
       const build = require('node:child_process').spawnSync(process.execPath,
@@ -21,7 +22,7 @@ if (!process.versions.electron) {
       assert.equal(build.status, 0, 'build test renderer')
     }
     const reading = process.argv.includes('--research') ? 'research' : process.argv.includes('--structure') ? 'structure' : process.argv.includes('--reading') ? 'reading' : null
-    for (const phase of reading ? [reading] : lab ? ['lab'] : workbench ? ['workbench'] : ['read', 'resume']) {
+    for (const phase of reading ? [reading] : onboarding ? ['onboarding'] : lab ? ['lab'] : workbench ? ['workbench'] : ['read', 'resume']) {
       const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, phase],
         { stdio: 'inherit', timeout: reading || lab ? 240000 : 45000 })
       assert.equal(child.status, 0, phase)
@@ -36,7 +37,8 @@ const [, , root, phase] = process.argv
 const workspace = join(root, 'workspace')
 const otherWorkspace = join(root, 'other-workspace')
 const visual = ['reading', 'structure', 'research'].includes(phase)
-const lab = phase === 'lab'
+const onboarding = phase === 'onboarding'
+const lab = onboarding || phase === 'lab'
 const id = lab || phase === 'research' ? 'hivelogic-research' : phase === 'structure' ? 'price-structure' : phase === 'reading' ? 'candles-reading' : 'candlestick-basics'
 const experiments = [
   ['long_shadow.py', '让计算机寻找长下影线'], ['shadow_range.py', '同一种外形，两种定义'],
@@ -78,7 +80,20 @@ if (lab || phase === 'workbench') {
     fs.cpSync(resolve('../workspace', file), join(workspace, file))
   }
   fs.cpSync(book, copy, { recursive: true })
-  if (lab) {
+  if (onboarding) {
+    // app.getAppPath() is isolated too. Use the same Pyright entry point as development.
+    const server = join(root, 'client/node_modules/pyright')
+    fs.mkdirSync(server, { recursive: true })
+    fs.writeFileSync(join(server, 'langserver.index.js'),
+      'require(' + JSON.stringify(require.resolve('pyright/langserver.index.js')) + ')')
+    for (const id of ['candles-reading', 'price-structure', 'candlestick-basics']) {
+      fs.cpSync(resolve('../courses', id), join(root, 'courses', id), { recursive: true })
+      fs.cpSync(resolve('../courses', id), join(workspace, 'courses', id), { recursive: true })
+    }
+    fs.cpSync(resolve('../workspace/indicators/vegas.py'), join(workspace, 'indicators/vegas.py'))
+    for (let i = 0; i < 24; i++) fs.writeFileSync(join(workspace, 'indicators', 'example_' + i + '.py'), '')
+    fs.writeFileSync(join(workspace, '.hivelogic/local.json'), JSON.stringify({ enabledIndicators: ['indicators/vegas.py'] }))
+  } else if (lab) {
     fs.cpSync(join(book, 'examples'), join(workspace, 'indicators'), { recursive: true })
     const python = resolve('../sdk/.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
     require('node:child_process').execFileSync(python, [resolve('scripts/research-cases.py'), book, join(root, 'cases.json')])
@@ -144,8 +159,12 @@ app.on('browser-window-created', (_, win) => {
           win.unmaximize()
           win.setBounds({ ...area, width: Math.min(area.width, 1380), height: Math.min(area.height, 990) })
           win.show()
-          const cases = fs.readFileSync(join(root, 'cases.json'), 'utf8')
-          console.log(await win.webContents.executeJavaScript('window.checkResearch(' + cases + ')'))
+          if (onboarding) {
+            await require('./onboarding-check.cjs')(win, area)
+          } else {
+            const cases = fs.readFileSync(join(root, 'cases.json'), 'utf8')
+            console.log(await win.webContents.executeJavaScript('window.checkResearch(' + cases + ')'))
+          }
         } else console.log(await win.webContents.executeJavaScript('window.checkWorkbench()'))
         if (!lab) assert.ok(!fs.readFileSync(join(workspace, 'indicators', 'demo.py'), 'utf8').includes('unsaved-probe'))
         fs.writeFileSync(join(root, phase + '.passed'), '')

@@ -58,9 +58,23 @@ onMounted(() => {
     try {
       chart = new Chart(el, {
         theme: 'dark', timeZone: 0, pageScroll: true, pauseWhenHidden: true,
+        a11y: { labels: {
+          role: '行情图', typeName: () => 'K 线',
+          summary: props.spec.title + '，最新收盘价 {close}。', empty: '暂无行情。',
+          view: '共 {count} 根，从 {from} 到 {to}，最高 {high}，最低 {low}。',
+          bar: '{time}，开盘 {open}，最高 {high}，最低 {low}，收盘 {close}，成交量 {volume}。',
+          keys: '方向键平移或缩放，Home 和 End 跳到开头或末尾，逗号和句号逐根读数。'
+        } },
         maxBarSpacing: 64, rightMargin: 2,
         features: { legend: false, trading: false, drawings: false, priceAxisAddButton: false }
       })
+      // TradeCanvas 3.6 exposes accessibility labels but hardcodes the floating tooltip.
+      // Restrict translation to its static, aria-hidden label nodes in this lesson.
+      const labels = new Map([['O', '开盘'], ['H', '最高'], ['L', '最低'], ['C', '收盘'], ['VOL', '成交量']])
+      for (const node of el.querySelectorAll('[aria-hidden="true"] div')) {
+        const label = labels.get(node.textContent ?? '')
+        if (!node.childElementCount && label) node.textContent = label
+      }
       chart.on('resize', afterLayout)
       chart.setData(props.spec.bars.map(bar => ({ ...bar })))
       for (const marker of props.spec.markers ?? []) {

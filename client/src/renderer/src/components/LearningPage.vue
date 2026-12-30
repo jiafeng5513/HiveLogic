@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { workspaceStore } from '../stores/workspace'
 import { tabsStore } from '../stores/tabs'
 import { renderMarkdown } from '../utils/markdown'
 import type { Catalogue, CourseRequest, Lesson, LessonBlock } from '../../../shared/courses'
@@ -59,9 +60,13 @@ function showExample(block: Extract<LessonBlock, { kind: 'example' }>) {
 async function extract() {
   if (!example.value || !lesson.value || !props.courseId) return
   const name = fileName.value
-  await request({ action: 'extract', id: props.courseId, chapter: lesson.value.chapter.id,
+  const saved = await request({ action: 'extract', id: props.courseId, chapter: lesson.value.chapter.id,
     file: example.value.file, name, source: example.value.source })
-  if (!error.value) { example.value = undefined; note.value = '已复制到 indicators/' + name + '，未启用指标。' }
+  if (saved && props.active && workspaceStore.workspacePath.value === props.root) {
+    example.value = undefined
+    note.value = '已复制到 indicators/' + name + '。点文件名查看源码，点旁边的开关启用。'
+    workspaceStore.revealExtractedIndicator(name)
+  }
 }
 function sectionHeadings() {
   return Array.from(page.value?.querySelectorAll<HTMLElement>('article h2, article h3') ?? [])
@@ -92,7 +97,8 @@ async function request(op: CourseRequest) {
   error.value = ''
   try {
     const result = await window.api.courses(props.root, op)
-    if (token !== generation) return
+    if (token !== generation) return false
+    if ('saved' in result) return result.saved
     if ('blocks' in result) {
       jumpedTo = undefined
       example.value = undefined
@@ -103,7 +109,7 @@ async function request(op: CourseRequest) {
       lesson.value = result
       revision.value++
       await nextTick()
-      if (token !== generation) return
+      if (token !== generation) return false
       sections.value = sectionHeadings().map(h => h.innerText)
       if (page.value) page.value.scrollTop = 0
       const offset = sections.value.indexOf(section.value)
@@ -124,6 +130,7 @@ async function request(op: CourseRequest) {
   } finally {
     if (token === generation) busy.value = false
   }
+  return false
 }
 
 function read(chapter?: string) {
@@ -166,7 +173,7 @@ async function add() {
       <h2>当前工作区</h2>
       <p v-if="!books.installed.length" class="muted">{{ busy ? '正在读取教材…' : '还没有教材。选择下方的内置教材，添加后即可阅读。' }}</p>
       <div v-for="book in books.installed" :key="book.id" class="book">
-        <div><strong>{{ book.title }}</strong><p>已完成 {{ book.progress?.completed.length ?? 0 }} / {{ book.chapters.length }} 章 · v{{ book.version }}</p>
+        <div><strong>{{ book.title }}<span v-if="book.id === 'candlestick-basics'" class="legacy">旧版综合教程</span></strong><p>已完成 {{ book.progress?.completed.length ?? 0 }} / {{ book.chapters.length }} 章 · v{{ book.version }}</p>
           <p v-if="book.progress">上次阅读 · {{ book.chapters.find(ch => ch.id === book.progress?.chapter)?.title }}</p></div>
         <button class="primary" @click="tabsStore.openLearning(undefined, book)">{{ book.progress ? '继续学习' : '打开教材' }}</button>
         <button v-if="book.progress" :disabled="busy" @click="resetId = book.id">重置进度</button>
@@ -180,7 +187,7 @@ async function add() {
       <h2>内置教材</h2>
       <label v-for="book in books.available" :key="book.id" class="book">
         <input v-model="selected" type="checkbox" :value="book.id" :disabled="busy || installed.has(book.id)" />
-        <div><strong>{{ book.title }}</strong><p>{{ book.description }}</p></div>
+        <div><strong>{{ book.title }}<span v-if="book.id === 'candlestick-basics'" class="legacy">旧版综合教程</span></strong><p>{{ book.description }}</p></div>
         <span v-if="installed.has(book.id)" class="muted">
           {{ installed.get(book.id)?.version === book.version ? '已添加' : '已有不同版本，保留原副本' }}
         </span>
@@ -254,6 +261,7 @@ async function add() {
 </template>
 
 <style scoped>
+.legacy { display:inline-block; margin-left:8px; color:var(--text-muted); font-size:12px; font-weight:normal }
 .learning { display:flex; flex-direction:column; height:100%; min-width:0; color:var(--text-strong); container-type:inline-size }
 .library, article { width:100%; max-width:860px; padding:24px clamp(14px, 4cqw, 38px) 56px; margin:0 auto; box-sizing:border-box }
 .library, nav, .reading { overflow:auto; min-height:0 }

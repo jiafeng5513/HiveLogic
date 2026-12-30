@@ -36,7 +36,9 @@ function connect(root: string, level: CheckLevel, publish: (data: Publication) =
   child.on('exit', code => failed(detail || 'Pyright 已退出 (' + code + ')'))
   rpc.onClose(() => failed(detail || 'Pyright 连接中断'))
   const analysis = { extraPaths: sdk ? [sdk] : [], diagnosticMode: 'workspace', typeCheckingMode: level,
-    autoImportCompletions: true, exclude: ['**/.venv', '**/venv', '**/__pycache__', '**/node_modules', '**/.hivelogic'] }
+    autoImportCompletions: true, // Installed course attachments can be older than the SDK. Check them when opened,
+    // and always check the extracted copies under indicators/.
+    exclude: ['courses/*/examples', '**/.venv', '**/venv', '**/__pycache__', '**/node_modules', '**/.hivelogic'] }
   const settings: Record<string, unknown> = { python: { pythonPath: python, analysis }, 'python.analysis': analysis, pyright: {} }
   rpc.onRequest('workspace/configuration', ({ items }: { items: { section: string }[] }) =>
     items.map(item => settings[item.section] ?? null))

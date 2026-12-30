@@ -59,6 +59,7 @@ type WorkspaceState = {
   /** Monaco buffer path (any workspace text file). */
   activeEditorPath: string | null
   /** Python indicator script focused for editing / params. */
+  revealIndicator: string | null
   activeIndicatorPath: string | null
   /** Indicator scripts currently enabled on charts (capsule switches). */
   enabledIndicatorPaths: string[]
@@ -87,6 +88,7 @@ const state = reactive<WorkspaceState>({
   workspaceTree: [],
   editorTabs: [],
   activeEditorPath: null,
+  revealIndicator: null,
   activeIndicatorPath: null,
   enabledIndicatorPaths: [],
   activeFileEpoch: 0,
@@ -346,6 +348,7 @@ async function openWorkspace(ws: WorkspaceResult): Promise<void> {
   clearWorkspaceUiPersist()
   setLanguageRoot('')
   learningRoot.path = ''
+  state.revealIndicator = null
   state.current = ws
   remember(ws)
   configureWorkspaceUiPersist(ws.path, buildLocalPayload)
@@ -453,6 +456,17 @@ function basename(path: string): string {
   const n = path.replace(/\\/g, '/')
   const i = n.lastIndexOf('/')
   return i >= 0 ? n.slice(i + 1) : n
+}
+
+let revealTimer: ReturnType<typeof setTimeout> | undefined
+
+function revealExtractedIndicator(name: string): void {
+  clearTimeout(revealTimer)
+  state.revealIndicator = name
+  layoutStore.ensureLeftOpen()
+  leftDockStore.openBuiltin('indicators')
+  revealTimer = setTimeout(() => { state.revealIndicator = null }, 4500)
+  void refreshWorkspaceLists().catch(error => layoutStore.appendLog('[indicators] ' + String(error)))
 }
 
 function setActiveIndicator(path: string): void {
@@ -595,6 +609,7 @@ export const workspaceStore = {
   openWorkspace,
   closeWorkspace,
   restoreLast,
+  revealExtractedIndicator,
   refreshIndicators,
   fileAction,
   refreshWorkspaceLists,

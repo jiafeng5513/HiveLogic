@@ -51,6 +51,15 @@ const dropPos = computed((): LeftDropPosition | null => {
 const activeTab = computed(
   () => props.leaf.tabs.find((t) => t.id === props.leaf.activeTabId) ?? null
 )
+watch([bodyRef, () => activeTab.value?.kind, () => {
+  const name = workspaceStore.state.revealIndicator
+  return name && workspaceStore.state.indicators.some(file => file.name === name) ? name : null
+}], ([body, kind, name]) => {
+  if (kind === 'indicators' && name) {
+    body?.querySelector('.indicator-row.extracted')?.scrollIntoView({ block: 'center' })
+  }
+}, { flush: 'post' })
+
 const activeSymbol = computed(() => tabsStore.activeChartSymbol.value)
 
 const addableItems = computed(() => {
@@ -307,11 +316,12 @@ onBeforeUnmount(() => {
             @click="creatingScript = true">＋ 新建指标</button>
           <ScriptWizard folder="indicators" v-if="creatingScript" @close="creatingScript = false" />
         </li>
-        <ScriptList :files="workspaceStore.state.indicators" v-slot="{ file, label, indent }">
+        <ScriptList :reveal="workspaceStore.state.revealIndicator" :files="workspaceStore.state.indicators" v-slot="{ file, label, indent }">
         <li :style="{ marginLeft: indent }"
           :key="file.path"
           class="list-item indicator-row"
-          :class="{ active: file.path === workspaceStore.state.activeIndicatorPath }"
+          :class="{ active: file.path === workspaceStore.state.activeIndicatorPath,
+            extracted: file.name === workspaceStore.state.revealIndicator }"
           @click="selectIndicator(file.path)"
         >
           <span class="indicator-name" :title="file.name">{{ label }}</span>
@@ -579,6 +589,12 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+
+.indicator-row.extracted {
+  box-shadow: inset 3px 0 var(--accent);
+  background: var(--bg-active);
+  color: var(--accent);
 }
 
 .indicator-row {

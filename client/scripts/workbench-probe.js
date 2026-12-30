@@ -3,6 +3,7 @@ import { chartHosts } from '../src/renderer/src/stores/chartHosts'
 import { workspaceStore as ws } from '../src/renderer/src/stores/workspace'
 import { leftDockStore } from '../src/renderer/src/stores/leftDock'
 import { getLivePythonPlugins } from '../src/renderer/src/python/orchestrator'
+import { languageStatus } from '../src/renderer/src/stores/language'
 import { modified } from '../src/renderer/src/stores/editorDocuments'
 import trainingBars from '../../courses/candlestick-basics/data/train.json'
 import { activeConfig, requestStudy } from '../src/renderer/src/stores/study'
@@ -193,4 +194,87 @@ window.checkResearch = async cases => {
   }
   await window.api.pythonStop()
   return 'Research OK ' + cases.length + ' cases / ' + count + ' steps / 3 backtests'
+}
+
+// The main process sends a real mouse click at the returned switch center.
+let marketTab
+window.checkOnboarding = async (step, name) => {
+  const show = selector => [...document.querySelectorAll(selector)].filter(el => el.getClientRects().length)
+  const click = async label => (await wait(label, () => button(label))).click()
+  if (step === 'start') {
+    await wait('files', () => ws.state.indicators.some(f => f.name === 'vegas.py'))
+    leftDockStore.hydrateFromDisk({
+      type: 'split', id: 'test', direction: 'horizontal', sizes: [43, 38, 19],
+      children: ['indicators', 'params', 'strategies'].map(kind => ({
+        type: 'leaf', id: 'leaf-' + kind, activeTabId: kind, tabs: [{ id: kind, kind }]
+      }))
+    })
+    marketTab = tabs.openChartTab('BTCUSDT', { paneMode: 'single', focus: true, timeframe: '1h', forceNew: true })
+    const chart = await wait('chart', () => chartHosts.get(marketTab)?.getActiveChart?.() ?? chartHosts.get(marketTab)?.getActiveWidget?.()?.getChart())
+    await wait('sdk', async () => (await window.api.pythonGetStatus()).env.gateOpen)
+    chart.setData(trainingBars)
+    const vegas = await wait('Vegas', () => document.querySelector('input[aria-label$=" vegas.py"]'))
+    if (!vegas.checked) vegas.click()
+    await wait('language server', () => languageStatus.value?.state === 'ready')
+    await wait('Vegas group', () => show('.card-title').some(el => el.innerText.includes('Vegas')))
+    tabs.openLearning()
+    await wait('books', () => show('label.book').length === 5)
+    for (const selector of ['label.book', 'div.book']) {
+      const titles = show(selector + ' strong').map(el => el.innerText)
+      if (!['第一册', '第二册', '第三册', '旧版综合教程'].every((s,i) => titles[i]?.includes(s)))
+        throw Error('order ' + titles)
+    }
+    return
+  }
+  if (step === 'extract') {
+    tabs.openLearning(undefined, { id: 'hivelogic-research', title: '第三册' })
+    const source = await wait('example', () => show('article details pre')[0]?.closest('details'))
+    source.open = true
+    await wait('chart labels', () => show('.plot').some(p => p.textContent.includes('方向键')))
+    const plot = show('.plot')[0]
+    if (plot.textContent.includes('Arrow keys') || plot.textContent.includes('VOL') ||
+        !['开盘', '最高', '最低', '收盘', '成交量'].every(label => plot.textContent.includes(label))) {
+      throw Error('Untranslated chart labels')
+    }
+    const search = show('.panel-list input[type=search]')[0]
+    search.value = 'vegas'
+    search.dispatchEvent(new Event('input', { bubbles: true }))
+    await click('提取到个人指标…')
+    const field = await wait('filename', () => show('article form input')[0])
+    field.value = name
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await click('确认复制')
+    const toggle = await wait('highlight ' + name, () => show('.indicator-row.extracted input')
+      .find(el => el.getAttribute('aria-label').endsWith(' ' + name)))
+    if (toggle.checked) throw Error('auto-enabled')
+    const rect = toggle.getBoundingClientRect()
+    const x = Math.round(rect.x + rect.width / 2), y = Math.round(rect.y + rect.height / 2)
+    if (document.elementFromPoint(x, y) !== toggle) throw Error('switch covered at ' + [x,y])
+    return { x, y }
+  }
+  await wait('mouse switch ' + name, () => ws.state.enabledIndicatorPaths.some(p => p.endsWith(name)))
+  tabs.setActive(marketTab)
+  const visibleCard = title => show('.params-host .card').some(card => {
+    if (!card.innerText.includes(title)) return false
+    const outer = card.parentElement.getBoundingClientRect()
+    const input = card.querySelector('input').getBoundingClientRect()
+    return input.top >= outer.top && input.bottom <= outer.bottom
+  })
+  await wait('scroll to ' + name, () => visibleCard(name.slice(0,-3)))
+  const vegas = show('.indicator-name').find(el => el.title === 'vegas.py')
+  vegas.click()
+  await wait('reselect Vegas', () => visibleCard('Vegas'))
+  const errors = count => document.body.innerText.includes('问题 ' + count + ' · 错误 ' + count)
+  await wait('clean personal indicators', () => errors(0))
+  if (name === 'zz_shadow.py') {
+    const path = ws.state.indicators.find(f => f.name === name).path
+    ws.openEditorFile(path)
+    const model = await wait('personal script', () => editor.getModel(Uri.file(path)))
+    const source = model.getValue()
+    model.setValue(source + '\nwrong: int = "oops"\n')
+    await wait('personal diagnostic', () => errors(1))
+    model.setValue(source)
+    await wait('diagnostic cleared', () => errors(0))
+  }
+  return 'OK'
 }

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from math import isfinite
 from typing import overload
@@ -111,6 +111,9 @@ class Bars:
     @property
     def timeframe(self) -> str:
         return self.axis.timeframe
+
+    def __iter__(self) -> Iterator[Bar]:
+        return iter(self._rows)
 
     def __len__(self) -> int:
         return len(self._rows)

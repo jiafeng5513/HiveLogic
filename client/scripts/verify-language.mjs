@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, fork } from 'node:child_process'
 import { once } from 'node:events'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, readdirSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -59,7 +59,7 @@ async function session(root, buffers, check, level = 'basic') {
   const document = path => ({ uri: uri(join(root, path)) })
   const diagnostics = new Map()
   const analysis = { extraPaths: [sdk], diagnosticMode: 'workspace', typeCheckingMode: level,
-    exclude: ['**/.venv', '**/__pycache__'] }
+    exclude: ['courses/*/examples', '**/.venv', '**/venv', '**/__pycache__', '**/node_modules', '**/.hivelogic'] }
   const settings = { python: { pythonPath: python, analysis }, 'python.analysis': analysis, pyright: {} }
   conn.onRequest('workspace/configuration', ({ items }) => items.map(i => settings[i.section] ?? null))
   conn.onNotification('textDocument/publishDiagnostics', result => diagnostics.set(diagnosticKey(result.uri), result.diagnostics))
@@ -182,6 +182,33 @@ async function run() {
       // Pyright may also publish empty diagnostics for its bundled stdlib stubs.
       for (const key of service.diagnostics.keys()) assert.ok(!key.startsWith(diagnosticKey(uri(a)) + '/'), key)
     })
+    // Check every supplied example as personal code. A stale, unopened course
+    // must not pollute the workspace, while errors in indicators remain visible.
+    const study = join(temp, 'study')
+    const examples = []
+    for (const id of ['candlestick-basics', 'hivelogic-research']) {
+      const dir = join(repo, 'courses', id, 'examples')
+      mkdirSync(join(study, 'indicators', id), { recursive: true })
+      for (const file of readdirSync(dir).filter(name => name.endsWith('.py'))) {
+        const dest = join('indicators', id, file)
+        copyFileSync(join(dir, file), join(study, dest))
+        examples.push(dest)
+      }
+    }
+    const stale = 'courses/old/examples/old.py'
+    const broken = 'indicators/broken.py'
+    const invalid = 'x: int = "wrong"\n'
+    mkdirSync(join(study, 'courses/old/examples'), { recursive: true })
+    writeFileSync(join(study, stale), invalid)
+    writeFileSync(join(study, broken), invalid)
+    await session(study, new Map(), async service => {
+      await service.expectDiagnostics(broken, 'reportAssignmentType')
+      for (const example of examples) await service.expectDiagnostics(example)
+      assert.ok(!service.diagnostics.get(diagnosticKey(uri(join(study, stale))))?.length)
+    })
+    await session(study, new Map([[stale, invalid]]), service =>
+      service.expectDiagnostics(stale, 'reportAssignmentType'))
+    console.log('PASS: course examples, stale attachments, personal diagnostics', examples.length)
     for (const level of ['basic', 'standard', 'strict']) {
       const draft = '\n\n\n' + algorithm('int')
       await session(a, new Map([[library, draft], [caller, source + 'sample(42)\nvalue.missing_member\n']]), async service => {

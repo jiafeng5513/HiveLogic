@@ -81,6 +81,14 @@ export async function catalogue(templates: string, local: string): Promise<Catal
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT' || base === templates) result.errors.push(String(e))
     }
   }
+  const sequence = ['candles-reading', 'price-structure', 'hivelogic-research', 'candlestick-basics']
+  const rank = (id: string) => {
+    const index = sequence.indexOf(id)
+    return index < 0 ? sequence.length : index
+  }
+  for (const list of [result.available, result.installed]) {
+    list.sort((a, b) => rank(a.id) - rank(b.id))
+  }
   return result
 }
 

@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { IndicatorFile } from '../../../shared/ipc'
 
-const props = defineProps<{ files: readonly IndicatorFile[] }>()
+const props = defineProps<{ files: readonly IndicatorFile[]; reveal?: string | null }>()
 const query = ref('')
+watch(() => props.reveal, name => {
+  if (name && !name.toLowerCase().includes(query.value.trim().toLowerCase())) query.value = ''
+})
 const collapsed = ref(new Set<string>())
 const rows = computed(() => {
   const result: { label: string; path: string; depth: number; file?: IndicatorFile }[] = []
