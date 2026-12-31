@@ -30,6 +30,7 @@
     "verify:scale": "node scripts/verify-language.mjs --scale",
     "build:mcp": "esbuild src/mcp/index.ts --platform=node --bundle --format=cjs --outfile=out/mcp/index.cjs",
     "test:mcp": "node --test scripts/test-mcp.mjs",
+    "verify:tools": "node scripts/verify-learning.cjs --workbench --mcp --tools",
     "verify:mcp": "node scripts/verify-learning.cjs --workbench --mcp"
   },
   "dependencies": {

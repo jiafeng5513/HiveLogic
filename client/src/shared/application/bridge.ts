@@ -7,9 +7,12 @@ export type PairState = {
   expires: number
   connected: boolean
   locate: boolean
+  open: boolean
+  annotate: boolean
+  indicators: boolean
   recent: string[]
 }
 export interface Bridge {
-  control(action: 'pair' | 'grant' | 'revoke', profile: string): Promise<boolean>
+  control(action: 'pair' | 'grant' | 'open' | 'annotate' | 'indicators' | 'revoke', profile: string): Promise<boolean>
   listen(onState: (state: PairState | null) => void, run: (request: Request) => Result<Tool>): () => void
 }

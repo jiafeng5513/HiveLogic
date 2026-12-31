@@ -43,6 +43,7 @@ export function installBridge(owner: WebContents) {
     }
     if (!current || current.profile !== profile) return false
     if (action === 'grant') return current.grant()
+    if (action === 'open' || action === 'annotate' || action === 'indicators') return current.grant(action)
     if (action !== 'revoke') return false
     revoke()
     return true

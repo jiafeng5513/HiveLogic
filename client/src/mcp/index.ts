@@ -11,6 +11,11 @@ const help: Record<Tool, string> = {
   app_context: 'Get activeChartRef and current permissions. No arguments.',
   chart_list: 'List mounted chart cells with market, active flag, chartRef and revision.',
   market_bars: 'Read loaded OHLCV by chartRef. UTC opening time in ms, [fromMs,toMs), closedOnly defaults true. Page with snapshotRef and cursor only. gapsBeforeMs lists bars after gaps.',
+  chart_open: 'Open a NEW active chart. Requires one open grant including network and enabled scripts. Poll chart_list matching tabRef for feed readiness, then indicator_list for calculation.',
+  drawing_apply: 'Add temporary line segments or rectangles. Each needs two distinct loaded opening times (UTC ms) and prices. Use taskId for cleanup. Returns IDs and anchors.',
+  drawing_clear: 'Remove only this taskId’s temporary drawings on chartRef. Use a new requestId. Safe to repeat.',
+  indicator_list: 'Read mounted indicator instances, actual parameters, calculation and freshness. No recompute.',
+  indicator_values: 'Read up to 300 loaded bars of one instance in [fromMs,toMs), UTC ms. Check closed, warmup, missing, stale and failed before interpreting.',
   chart_locate: 'Reveal an exact opening time on the active chart. Use chartRef, snapshotRef, expectedRevision from snapshot revision, timeMs and a unique requestId. Requires one locate grant.'
 }
 const names = Object.keys(tools) as Tool[]
@@ -63,7 +68,7 @@ async function main() {
   server.onclose = () => socket.destroy()
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: names.map(name => ({ name, description: help[name], inputSchema: schema(name),
-      annotations: { readOnlyHint: tools[name].permission === 'read', destructiveHint: false, openWorldHint: false } }))
+      annotations: { readOnlyHint: ['read', 'indicators'].includes(tools[name].permission), destructiveHint: false, openWorldHint: false } }))
   }))
   let queue = Promise.resolve()
   server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {

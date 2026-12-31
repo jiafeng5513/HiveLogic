@@ -544,3 +544,96 @@ window.prepareMcp = async (cell, grant, cutoff) => {
   }
   return code.split(' ')[1]
 }
+
+// Isolated, offline feed and independent observer for the MCP tools suite.
+window.prepareTools = async () => {
+  await wait('workspace', () => ws.state.current && tabs.state.workspacePath && ws.state.pythonStatus === 'running')
+  const original = tabs.openChartTab('BTCUSDT', { forceNew: true, focus: true })
+  const oldChart = await wait('original', () => chartHosts.get(original)?.widgetAt(0)?.getChart())
+  oldChart.setData(breakoutBars())
+  const ids = tabs.chartTabs.value.map(tab => tab.id)
+  const button = name => document.querySelector('[data-mcp="' + name + '"]')
+  button('open').click()
+  button('pair').click()
+  const code = await wait('pairing', () => button('grant')?.closest('dialog').querySelector('code').textContent)
+  const log = button('grant').closest('dialog').querySelector('pre')
+  const trace = new MutationObserver(() => console.log('[research] ' + log.textContent.split('\n').at(-1)))
+  trace.observe(log, { subtree: true, childList: true, characterData: true })
+  for (const name of ['open-chart','annotate','indicators']) {
+    button(name).click()
+    await wait(name, () => button(name).disabled)
+  }
+  button('hide').click()
+  const bars = breakoutBars().map(({time},i) => ({
+    time, open: 99+i, high: 101+i, low: 98+i, close: 100+i, volume: 10
+  }))
+  let target, personal, registered = 0, removed = 0, rendered = 0
+  let lineOK = false, boxOK = false
+  const timer = setInterval(() => {
+    const tab = tabs.chartTabs.value.find(t => !ids.includes(t.id))
+    if (!tab) return
+    target = chartHosts.get(tab.id)?.widgetAt(0)?.getChart()
+    if (!target) return
+    clearInterval(timer)
+    target.setData(bars)
+    target.fitContent()
+    personal = target.addDrawing({ type: 'horizontalLine', anchors: [{ time: bars[1].time, price: 127 }] })
+    for (const method of ['register','unregister']) {
+      const original = target.plugins[method].bind(target.plugins)
+      target.plugins[method] = (p, ...rest) => {
+        const key = typeof p === 'string' ? p : pluginKey(p)
+        if (key?.includes('task-notes-')) {
+          if (method === 'register') {
+            registered++
+            const render = p.plugin.render
+            p.plugin.render = (ctx, frame) => {
+              rendered++
+              const scale = overlayScale(frame)
+              const x = scale.indexToX(78), u = scale.indexToX(79)
+              const y = price => scale.priceToY(price)
+              let start
+              const proxy = new Proxy(ctx, { set(obj, key, value) {
+                return Reflect.set(obj, key, value, obj)
+              }, get(obj, key) {
+                const value = obj[key]
+                if (typeof value !== 'function') return value
+                return (...args) => {
+                  const [a,b,w,h] = args
+                  if (key === 'moveTo') start = [a,b]
+                  if (key === 'lineTo' && start) {
+                    lineOK ||= (start[0] === x && start[1] === y(178) && a === u && b === y(179)) ||
+                      (start[0] === u && start[1] === y(179) && a === x && b === y(178))
+                  }
+                  if (key === 'strokeRect') boxOK ||= Math.abs(Math.min(a,a+w)-x) < 0.01 &&
+                    Math.abs(Math.max(a,a+w)-u) < 0.01 && Math.abs(Math.min(b,b+h)-y(180)) < 0.01 &&
+                    Math.abs(Math.max(b,b+h)-y(176)) < 0.01
+                  return value.apply(obj, args)
+                }
+              } })
+              try { return render(proxy, frame) }
+              catch (err) { console.error('render failed', err.message); throw err }
+            }
+          } else removed++
+        }
+        return original(p, ...rest)
+      }
+    }
+  }, 10)
+  window.mcpEvidence = async () => {
+    await wait('closed', () => button('pair'))
+    trace.disconnect()
+    const source = activeSource()
+    if (source.symbol !== 'ETHUSDT' || source.exchange !== 'binance' || source.product !== 'spot' ||
+        source.timeframe !== '1h' || tabs.chartTabs.value.length !== ids.length + 1 ||
+        oldChart.getSymbol() !== 'BTCUSDT' || oldChart.getData()[60]?.close !== 110) throw Error('market or old chart changed')
+    if (!personal || !target.getDrawings().some(d => d.id === personal) ||
+        !lineOK || !boxOK || !registered || !rendered || registered !== removed || target.plugins.list().some(p => pluginKey(p).includes('task-notes-')))
+      throw Error('layer isolation ' + JSON.stringify({registered,rendered,removed,personal,lineOK,boxOK}))
+    const sma = target.getActiveIndicators().find(i => i.id === 'demo_sma')
+    const value = target.getIndicatorOutput(sma.instanceId, { drawn: true })?.series?.at(-1)?.sma
+    if (value !== 169.5 || sma.params.length !== 20) throw Error('wrong chart SMA ' + value)
+    console.log('[research] layers ' + registered + '/' + removed + ', rendered ' + rendered + ', line and rectangle coordinates verified, user drawing retained')
+    return { symbol: source.symbol, length: 20, sma: value, removed: 2 }
+  }
+  return code.split(' ')[1]
+}

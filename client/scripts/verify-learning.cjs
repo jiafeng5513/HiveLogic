@@ -25,7 +25,7 @@ if (!process.versions.electron) {
     }
     const reading = process.argv.includes('--research') ? 'research' : process.argv.includes('--structure') ? 'structure' : process.argv.includes('--reading') ? 'reading' : null
     for (const phase of process.argv.includes('--center') ? ['center'] : exercises ? ['practice', 'reopen'] : reading ? [reading] : onboarding ? ['onboarding'] : lab ? ['lab'] : workbench ? ['workbench'] : ['read', 'resume']) {
-      const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, phase, ...process.argv.filter(arg => ['--breakout', '--pine', '--application', '--mcp', '--codex', '--cutoff'].includes(arg))],
+      const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, phase, ...process.argv.filter(arg => ['--breakout', '--pine', '--application', '--mcp', '--codex', '--cutoff', '--tools'].includes(arg))],
         { stdio: 'inherit', timeout: process.argv.includes('--codex') ? 610000 : reading || lab ? 240000 : 45000 })
       assert.equal(child.status, 0, phase)
       assert.ok(fs.existsSync(join(root, phase + '.passed')), phase + ' did not finish')
@@ -102,6 +102,9 @@ if (lab || phase === 'workbench') {
   process.env.HIVELOGIC_PYTHON_PORT = String(40000 + process.pid % 20000)
   for (const file of ['strategies/breakout.py', 'library/__init__.py', 'library/patterns.py']) {
     fs.cpSync(resolve('../workspace', file), join(workspace, file))
+  }
+  if (process.argv.includes('--tools')) {
+    fs.writeFileSync(join(workspace, '.hivelogic/local.json'), JSON.stringify({ enabledIndicators: ['indicators/demo.py'] }))
   }
   if (process.argv.includes('--pine')) {
     for (const file of ['s1_stochastic.py', 's1_vegas.py']) {

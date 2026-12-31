@@ -15,7 +15,7 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
   const profile = randomUUID()
   const token = randomUUID()
   const dir = directory(profile)
-  const state: PairState = { profile, connected: false, locate: false, expires: Date.now() + lifetime, recent: [] }
+  const state: PairState = { profile, connected: false, locate: false, open: false, annotate: false, indicators: false, expires: Date.now() + lifetime, recent: [] }
   const peers = new Set<Socket>()
   let closed = false
   let busy = false
@@ -70,15 +70,16 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
     function reject(code: string) { send(failure(code), code) }
     if (!parsed.success) return reject('INVALID_ARGUMENT')
     const args = parsed.data
-    const locate = tool.permission === 'locate'
-    const key = JSON.stringify(args)
+    const permission = tool.permission
+    const key = JSON.stringify([name, args])
     const requestId = 'requestId' in args ? args.requestId : undefined
     const receipt = requestId && receipts.get(requestId)
     if (receipt) {
       if (receipt.args !== key) return reject('REQUEST_CONFLICT')
       return send(receipt.reply, 'REPLAY')
     }
-    if (locate && !state.locate) return reject('PERMISSION_DENIED')
+    if (permission !== 'read' && !state[permission]) return reject('PERMISSION_DENIED')
+    if (requestId && receipts.size >= 1024) return reject('LIMIT_EXCEEDED')
     const deadline = Math.min(state.expires, start + timeout)
     let timer: NodeJS.Timeout | undefined
     try {
@@ -89,12 +90,14 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
       if (closed) return
       if (!result.ok) return send(result, result.error.code)
       const data = tool.output.parse(result.data)
-      if ('permissions' in data) data.permissions = state.locate ? ['read', 'locate'] : ['read']
-      const reply = { ok: true, data, requestId: result.requestId }
-      if (locate) {
-        state.locate = false
-        if (requestId) receipts.set(requestId, { args: key, reply })
+      if ('permissions' in data) {
+        data.permissions = ['read']
+        for (const key of ['locate','open','annotate','indicators'] as const)
+          if (state[key]) data.permissions.push(key)
       }
+      const reply = { ok: true, data, requestId: result.requestId }
+      if (permission === 'locate' || permission === 'open') state[permission] = false
+      if (requestId) receipts.set(requestId, { args: key, reply })
       send(reply, 'OK')
     } catch {
       reject('TIMEOUT')
@@ -122,9 +125,9 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
       notify(state)
     } catch { close() }
   })
-  return { profile, close, grant() {
-    if (closed || busy || state.locate || Date.now() >= state.expires) return false
-    state.locate = true
+  return { profile, close, grant(key: 'locate' | 'open' | 'annotate' | 'indicators' = 'locate') {
+    if (closed || busy || state[key] || Date.now() >= state.expires) return false
+    state[key] = true
     notify(state)
     return true
   } }

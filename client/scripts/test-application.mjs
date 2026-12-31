@@ -35,12 +35,12 @@ class Chart extends EventEmitter {
   }
 }
 
-function fixture(t, grants = ['read', 'locate']) {
+function fixture(t, grants = ['read', 'locate'], services = {}) {
   const cells = [new Chart(), new Chart()]
   const host = { cellCount: () => cells.length, widgetAt: i => cells[i], activeCell: () => f.cell }
   const tab = { id: 'spot', symbol: 'wrong', exchange: 'binance', product: 'spot', timeframe: '15m' }
   const f = { cell: 0, cells, tabs: [tab], hosts: { spot: host }, now: at(80) }
-  const api = new ApplicationSession({ tabs: () => f.tabs, host: id => f.hosts[id], activeTab: () => 'spot' },
+  const api = new ApplicationSession({ ...services, tabs: () => f.tabs, host: id => f.hosts[id], activeTab: () => 'spot' },
     grants, () => f.now)
   t.after(() => api.close())
   const call = (name, input = {}) => api.call(name, input)
@@ -52,9 +52,9 @@ function fixture(t, grants = ['read', 'locate']) {
   return { f, api, call, list, ref, take, locate, chart: cells[0] }
 }
 
-test('four schemas export JSON, reject unknown fields, and do not expose chart internals', t => {
+test('nine schemas export JSON, reject unknown fields, and do not expose chart internals', t => {
   const { call, ref } = fixture(t)
-  assert.equal(Object.keys(tools).length, 4)
+  assert.equal(Object.keys(tools).length, 9)
   for (const tool of Object.values(tools)) {
     assert.ok(z.toJSONSchema(tool.input))
     assert.ok(z.toJSONSchema(tool.output))
@@ -208,4 +208,107 @@ test('single host, sub-hour boundary, unsupported intervals and listener cleanup
     assert.equal(chart.listenerCount('symbolChange'), 0)
     assert.equal(chart.listenerCount('timeframeChange'), 0)
   }
+})
+
+test('open is permissioned, creates a new tab once, and reports feed phases independently', t => {
+  let opens = 0
+  const market = { exchange: 'okx', product: 'spot', symbol: 'ETH-USDT', timeframe: '15m' }
+  const args = { market, requestId: 'open' }
+  const services = { open(m) {
+    opens++
+    f.tabs.push({ ...m, id: 'new' })
+    return 'new'
+  } }
+  const { f, call, list, ref } = fixture(t, ['read','open'], services)
+  assert.equal(fixture(t, ['read'], services).call('chart_open', args).error.code, 'PERMISSION_DENIED')
+  assert.equal(call('chart_open', { ...args, market: { ...market, symbol: '../bad' } }).error.code, 'INVALID_ARGUMENT')
+  const result = call('chart_open', args)
+  assert.equal(result.data.state, 'created')
+  assert.deepEqual(call('chart_open', args), result)
+  assert.equal(opens, 1)
+  assert.equal(list()[0].chartRef, ref)
+  assert.equal(call('chart_list').data.unmounted, 1)
+  const host = new Chart()
+  host.symbol = market.symbol
+  host.tf = market.timeframe
+  host.data = []
+  for (const state of ['loading','empty','error']) {
+    f.hosts.new = { widgetAt: () => host, feedState: () => state }
+    const row = list().at(-1)
+    assert.equal(row.tabRef, result.data.tabRef)
+    assert.equal(row.feed, state)
+    assert.equal(row.ready, false)
+  }
+  host.data = [bar(1)]
+  assert.equal(list().at(-1).feed, 'ready')
+})
+
+test('drawing batches are atomic, scoped, idempotent and expire with the market or session', t => {
+  const active = new Set()
+  const { call, api, chart, ref, list } = fixture(t, ['read','annotate'], {
+    mount(c, batch) { assert.equal(c, chart); active.add(batch); return () => active.delete(batch) }
+  })
+  const args = { chartRef: ref, expectedRevision: list()[0].revision, taskId: 'task', requestId: 'first' }
+  const line = { kind: 'line', anchors: [{ timeMs: at(0), price: 99 }, { timeMs: at(1), price: 101 }] }
+  const bad = { ...line, anchors: [line.anchors[0], { timeMs: at(1)+1, price: 100 }] }
+  const marks = { ...args, drawings: [line, { ...line, kind: 'rectangle' }] }
+  assert.equal(call('drawing_apply', { ...args, drawings: [line,bad] }).error.code, 'BAR_NOT_LOADED')
+  assert.equal(active.size, 0)
+  const result = call('drawing_apply', marks)
+  assert.equal(result.data.drawings.length, 2)
+  assert.deepEqual(call('drawing_apply', marks), result)
+  assert.equal(active.size, 1)
+  assert.equal(call('drawing_clear', args).error.code, 'REQUEST_CONFLICT')
+  const clear = id => call('drawing_clear', { ...args, requestId: id })
+  call('drawing_apply', { ...marks, requestId: 'second', taskId: 'other' })
+  assert.equal(clear('clear').data.removed, 2)
+  assert.equal(clear('again').data.removed, 0)
+  assert.equal(active.size, 1)
+  chart.emit('symbolChange')
+  assert.equal(active.size, 0)
+  assert.equal(clear('expired').error.code, 'STALE_REF')
+  const next = list()[0]
+  call('drawing_apply', { ...marks, requestId: 'third', chartRef: next.chartRef, expectedRevision: next.revision })
+  assert.equal(active.size, 1)
+  api.close()
+  assert.equal(active.size, 0)
+})
+
+test('Python evidence retains stale values with exact timestamps, no cross-market reuse or recompute', t => {
+  const evidence = { results: new Map(), failures: new Set(), enabled: new Set(['demo']), epoch: 1 }
+  const { chart, f, call, ref, list } = fixture(t, ['read','indicators'], { evidence: () => evidence })
+  const args = { chartRef: ref, expectedRevision: list()[0].revision, instanceId: 'one', fromMs: at(0), toMs: at(5) }
+  chart.getActiveIndicators = () => [{ instanceId: 'one', id: 'demo', descriptor: { name: 'SMA' }, shown: true,
+    params: { length: 2, _rev: 3, secret: 'hidden', file: '/tmp/a' } }]
+  const status = () => call('indicator_list', { chartRef: ref }).data
+  assert.equal(status().calculation, 'pending')
+  const cached = { bars: structuredClone(chart.data), barTimes: [at(0),at(1),at(3)], series: { sma: [null,102,103] },
+    symbol: chart.symbol, timeframe: '1h', updatedAt: at(4) }
+  evidence.results.set('demo', { cached, exchange: 'binance', product: 'spot', lookback: 2, revision: 'v1', epoch: 1, inputs: { length: 2 } })
+  f.now = at(4)-1
+  const values = () => call('indicator_values', args)
+  const { rows, indicator } = values().data
+  assert.deepEqual(indicator.params, { length: 2 })
+  assert.deepEqual(rows.map(r => r.state), ['warmup','value','missing','value'])
+  assert.equal(rows[3].closed, false)
+  assert.equal(rows[3].values.sma, 103)
+  chart.data[2].close++
+  assert.equal(status().calculation, 'stale')
+  evidence.failures.add('demo')
+  assert.equal(values().data.indicator.status, 'failed')
+  assert.equal(values().data.indicator.retained, true)
+  cached.symbol = 'ETHUSDT'
+  assert.equal(values().error.code, 'DATA_CHANGED')
+})
+
+test('native indicator reads only the already drawn series', t => {
+  const { chart, call, ref, list } = fixture(t, ['read','indicators'])
+  chart.getActiveIndicators = () => [{ instanceId: 'two', id: 'ma', descriptor: { name: 'MA' }, shown: true, params: { period: 3 } }]
+  chart.getIndicatorOutput = (id, mode) => {
+    assert.deepEqual(mode, { drawn: true })
+    return { series: chart.data.map((_, i) => ({ value: i })) }
+  }
+  const args = { chartRef: ref, expectedRevision: list()[0].revision, instanceId: 'two', fromMs: at(3), toMs: at(4) }
+  assert.equal(call('indicator_values', args).data.rows[0].values.value, 3)
+  assert.equal(call('indicator_values', { ...args, expectedRevision: 999 }).error.code, 'VERSION_CONFLICT')
 })

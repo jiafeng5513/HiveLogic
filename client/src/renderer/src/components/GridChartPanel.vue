@@ -73,6 +73,7 @@ const sharedStatusbar = ref<HTMLDivElement | null>(null)
 const studyCell = shallowRef(0)
 const gridRef = shallowRef<ChartWidgetGrid | null>(null)
 // Widget labels change before the stream replaces its previous bars.
+const feed = new WeakMap<ChartWidget, 'empty' | 'error' | 'loading'>()
 const loadedMarkets = new WeakMap<ChartWidget, string>()
 function widgetMarket(widget: ChartWidget) {
   return JSON.stringify([resolveExchange(), resolveProduct(), widget.getSymbol(), widget.getTimeframe()])
@@ -876,6 +877,10 @@ function createGrid(): void {
   // even if ChartWidgetGrid construction is slow.
   chartHosts.register(props.tabId, {
     kind: 'grid',
+    feedState: index => {
+      const widget = gridRef.value?.getWidget(index)
+      return widget && feed.get(widget) || 'loading'
+    },
     hasCurrentBars: index => {
       const widget = gridRef.value?.getWidget(index)
       return !!widget && loadedMarkets.get(widget) === widgetMarket(widget)
@@ -993,10 +998,15 @@ function createGrid(): void {
     onChartAdd: (widget, index) => {
       const chart = widget.getChart()
       if (chart.getData().length) loadedMarkets.set(widget, widgetMarket(widget))
-      chart.on('symbolChange', () => loadedMarkets.delete(widget))
-      chart.on('timeframeChange', () => loadedMarkets.delete(widget))
+      const reset = () => { loadedMarkets.delete(widget); feed.delete(widget) }
+      chart.on('symbolChange', reset)
+      chart.on('timeframeChange', reset)
       chart.on('dataUpdate', ({ payload }) => {
-        if (payload.kind === 'bars') loadedMarkets.set(widget, widgetMarket(widget))
+        if (payload.kind === 'error') feed.set(widget, 'error')
+        if (payload.kind === 'bars') {
+          feed.set(widget, chart.getData().length ? 'loading' : 'empty')
+          loadedMarkets.set(widget, widgetMarket(widget))
+        }
       })
       layoutStore.appendLog(`[${props.tabId}] 多图格 #${index} 就绪`)
       // Do NOT read `grid` here: ChartWidgetGrid may call onChartAdd during

@@ -53,7 +53,7 @@ test('stdio discovery, single use, denied writes, grant, replay, redaction and d
       activeChartRef: 'a', permissions: ['read', 'locate'] } }
   })
   const client = await f.connect()
-  assert.deepEqual((await client.listTools()).tools.map(t => t.name), ['app_context','chart_list','market_bars','chart_locate'])
+  assert.deepEqual((await client.listTools()).tools.map(t => t.name), ['app_context','chart_list','market_bars','chart_open','drawing_apply','drawing_clear','indicator_list','indicator_values','chart_locate'])
   assert.equal(existsSync(f.dir + '/ticket'), false)
   const retry = spawnSync(process.execPath, f.args, { encoding: 'utf8', timeout: 2500 })
   assert.equal(retry.status, 1)
@@ -130,7 +130,7 @@ test('a leaked alias does not redeem a second client, even with the consumed tic
   await once(s, 'connect')
   s.write(JSON.stringify({ token: f.token, version: '0.1' }) + '\n')
   await once(s, 'close')
-  assert.equal((await client.listTools()).tools.length, 4)
+  assert.equal((await client.listTools()).tools.length, 9)
 })
 
 test('stale pairing files and unsafe permissions cannot revive an abandoned instance', t => {
@@ -146,4 +146,35 @@ test('stale pairing files and unsafe permissions cannot revive an abandoned inst
     assert.equal(result.status, 1)
     assert.ok(!result.stdout && !result.stderr.includes(token) && !result.stderr.includes(dir))
   }
+})
+
+test('new tools cannot use a locate grant or cause side effects outside their own grants', async t => {
+  const dispatched = []
+  const f = await setup(t, async ({ name, args }) => {
+    dispatched.push(name)
+    if (name === 'chart_open') return { ok: true, data: { tabRef: 'tab', market: args.market, state: 'created' } }
+    return { ok: true, data: { chartRef: 'a', taskId: 'task', removed: 0 } }
+  })
+  const client = await f.connect()
+  const call = (name, args) => client.callTool({ name, arguments: args }).then(r => r.structuredContent)
+  const open = { requestId: 'one', market: { exchange: 'binance', product: 'spot', symbol: 'ETHUSDT', timeframe: '1h' } }
+  const clear = { chartRef: 'a', taskId: 'task', expectedRevision: 1, requestId: 'two' }
+  assert.ok(f.server.grant())
+  for (const [name, args] of [
+    ['chart_open', open], ['drawing_clear', clear],
+    ['drawing_apply', { ...clear, drawings: [{ kind: 'line', anchors: [{timeMs: 1, price: 100}, {timeMs: 2, price: 101}] }] }],
+    ['indicator_list', { chartRef: 'a' }],
+    ['indicator_values', { chartRef: 'a', expectedRevision: 1, instanceId: 'one', fromMs: 0, toMs: 1 }]
+  ]) assert.equal((await call(name, args)).error.code, 'PERMISSION_DENIED')
+  assert.deepEqual(dispatched, [])
+  assert.ok(f.server.grant('open'))
+  assert.equal((await call('chart_open', open)).data.state, 'created')
+  assert.equal((await call('chart_open', open)).data.tabRef, 'tab')
+  assert.equal((await call('chart_open', { ...open, requestId: 'next' })).error.code, 'PERMISSION_DENIED')
+  assert.equal((await call('drawing_clear', clear)).error.code, 'PERMISSION_DENIED')
+  assert.ok(f.server.grant('annotate'))
+  assert.equal((await call('drawing_clear', clear)).data.removed, 0)
+  assert.equal((await call('drawing_clear', { ...clear, requestId: 'one' })).error.code, 'REQUEST_CONFLICT')
+  assert.deepEqual(dispatched, ['chart_open','drawing_clear'])
+  assert.ok(f.state().locate && f.state().annotate && !f.state().open && !f.state().indicators)
 })

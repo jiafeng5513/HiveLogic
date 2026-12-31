@@ -5,9 +5,13 @@ import type { ChartHostApi } from '../stores/chartHosts'
 import type { ChartTab } from '../stores/tabs'
 import { normalizeBarTime } from '../python/seriesCache'
 import { cellMarket, chartBar, copyBar, revealBars, visibleRange } from './chart'
+import { readIndicators, readValues, type IndicatorEvidence } from './indicators'
 import { SnapshotStore } from './snapshots'
 
 export interface ChartSource {
+  open?(market: Input<'chart_open'>['market']): string
+  mount?(chart: Chart, drawings: Output<'drawing_apply'>['drawings']): () => boolean
+  evidence?(chart: Chart): IndicatorEvidence
   tabs(): readonly ChartTab[]
   activeTab(): string | null
   host(tabId: string): ChartHostApi | undefined
@@ -17,6 +21,7 @@ type Binding = {
   host: ChartHostApi
   chart: Chart
   info: ChartInfo
+  layers: Map<string, { remove(): boolean; count: number }[]>
   expired: boolean
   dispose(): void
 }
@@ -34,7 +39,7 @@ export class ApplicationSession {
   private bindings = new Map<string, Binding>()
   private tabs = new Map<string, string>()
   private snapshots = new SnapshotStore()
-  private receipts = new Map<string, { args: string; data: Output<'chart_locate'> }>()
+  private receipts = new Map<string, { args: string; data: unknown }>()
   private readonly grants: Set<Permission>
   private closed = false
 
@@ -60,8 +65,15 @@ export class ApplicationSession {
   }
 
   private bind(host: ChartHostApi, chart: Chart, info: ChartInfo): Binding {
-    const expire = () => { binding.expired = true }
-    const binding: Binding = { host, chart, info, expired: false, dispose() {
+    const expire = () => {
+      binding.expired = true
+      for (const layers of binding.layers.values()) for (const layer of layers) {
+        try { layer.remove() } catch { /* host already destroyed */ }
+      }
+      binding.layers.clear()
+    }
+    const binding: Binding = { host, chart, info, layers: new Map(), expired: false, dispose() {
+      expire()
       chart.off('symbolChange', expire)
       chart.off('timeframeChange', expire)
     } }
@@ -97,13 +109,14 @@ export class ApplicationSession {
           binding?.dispose()
           binding = this.bind(host, chart, {
             chartRef: crypto.randomUUID(), tabRef, cell, market, revision: ++this.serial,
-            active: false, ready: false, visible: null
+            active: false, feed: 'loading', ready: false, visible: null
           })
           this.bindings.set(key, binding)
         }
         const info = binding.info
         info.active = tab.id === this.source.activeTab() && (host.activeCell?.() ?? 0) === cell
         info.ready = chart.getData().length > 0 && (host.hasCurrentBars?.(cell) ?? true)
+        info.feed = info.ready ? 'ready' : host.feedState?.(cell) ?? 'loading'
         info.visible = info.ready ? visibleRange(chart) : null
         charts.push(info)
       }
@@ -126,14 +139,7 @@ export class ApplicationSession {
   }
 
   private locate(input: Input<'chart_locate'>): Output<'chart_locate'> {
-    const { chartRef, snapshotRef, timeMs, expectedRevision, requestId } = input
-    const args = JSON.stringify(input)
-    const receipt = this.receipts.get(requestId)
-    if (receipt) {
-      if (receipt.args !== args) throw new ApplicationError('REQUEST_CONFLICT', '请求号已用于其他参数')
-      return receipt.data
-    }
-    if (this.receipts.size >= 1024) throw new ApplicationError('LIMIT_EXCEEDED', '请新建会话')
+    const { chartRef, snapshotRef, timeMs, expectedRevision } = input
     const { chart, info } = this.resolve(chartRef)
     if (!info.active) throw new ApplicationError('NOT_READY', '请先激活目标图格')
     const saved = this.snapshots.find(snapshotRef, chartRef, timeMs)
@@ -161,7 +167,6 @@ export class ApplicationSession {
       chartRef, matchedTimeMs: normalizeBarTime(hit.time), close: hit.close, fixed: true,
       visible: true, range, previousRange
     }
-    this.receipts.set(requestId, { args, data })
     return data
   }
 
@@ -173,6 +178,57 @@ export class ApplicationSession {
           activeChartRef: active?.chartRef ?? null, permissions: [...this.grants] }
       }
       case 'chart_list': return this.list()
+      case 'chart_open': {
+        const { market } = tools.chart_open.input.parse(args)
+        const { exchange, product, symbol } = market
+        if (exchange === 'okx' && (product === 'spot' ? !/^[A-Z0-9]+-[A-Z0-9]+$/.test(symbol) :
+            !/^[A-Z0-9]+-[A-Z0-9]+-SWAP$/.test(symbol) || (product === 'coinm') !== symbol.endsWith('-USD-SWAP')))
+          throw new ApplicationError('INVALID_ARGUMENT', 'OKX 品种与产品不匹配')
+        if (!this.source.open) throw new ApplicationError('NOT_READY', '当前环境不能开图')
+        const tab = this.source.open(market)
+        const tabRef = this.tabs.get(tab) ?? crypto.randomUUID()
+        this.tabs.set(tab, tabRef)
+        return { tabRef, market, state: 'created' }
+      }
+      case 'drawing_apply':
+      case 'drawing_clear': {
+        const input = tools[name].input.parse(args)
+        const { chartRef, taskId, expectedRevision } = input
+        const { chart, info, layers } = this.resolve(chartRef)
+        if (expectedRevision !== info.revision) throw new ApplicationError('VERSION_CONFLICT', '图格已变化')
+        const owned = layers.get(taskId) ?? []
+        if (name === 'drawing_clear') {
+          let removed = 0
+          for (const layer of owned) if (layer.remove()) removed += layer.count
+          layers.delete(taskId)
+          return { chartRef, taskId, removed }
+        }
+        if (!this.source.mount) throw new ApplicationError('NOT_READY', '无法挂载图层')
+        const count = [...layers.values()].flat().reduce((n, x) => n + x.count, 0)
+        const batch = tools.drawing_apply.input.parse(args).drawings
+        if (count + batch.length > 64) throw new ApplicationError('LIMIT_EXCEEDED', '请先清理标注')
+        const drawings = batch.map(d => {
+          const [a, b] = d.anchors
+          if (a.timeMs === b.timeMs || (d.kind === 'rectangle' && a.price === b.price))
+            throw new ApplicationError('INVALID_ARGUMENT', '锚点不能重合或构成零面积框')
+          for (const point of d.anchors) if (!chartBar(chart, point.timeMs))
+            throw new ApplicationError('BAR_NOT_LOADED', '锚点时间必须精确对应已加载的 K 线')
+          return { ...d, id: crypto.randomUUID() }
+        })
+        const remove = this.source.mount(chart, drawings)
+        layers.set(taskId, [...owned, { remove, count: drawings.length }])
+        return { chartRef, taskId, drawings }
+      }
+      case 'indicator_list': {
+        const { chartRef } = tools.indicator_list.input.parse(args)
+        const { chart, info } = this.resolve(chartRef)
+        return readIndicators(chart, info, this.source.evidence?.(chart))
+      }
+      case 'indicator_values': {
+        const input = tools.indicator_values.input.parse(args)
+        const { chart, info } = this.resolve(input.chartRef)
+        return readValues(chart, info, this.source.evidence?.(chart), input, this.now())
+      }
       case 'market_bars': {
         const input = tools.market_bars.input.parse(args)
         if ('snapshotRef' in input) return this.snapshots.page(input.snapshotRef, input.cursor)
@@ -193,8 +249,15 @@ export class ApplicationSession {
       if ('requestId' in input.data) requestId = input.data.requestId
       if (this.closed || !this.grants.has('read') || !this.grants.has(tool.permission))
         throw new ApplicationError('PERMISSION_DENIED', '会话已关闭或没有操作权限')
-      const result = tool.output.safeParse(this.run(name, input.data))
+      const key = JSON.stringify([name, input.data])
+      const receipt = requestId && this.receipts.get(requestId)
+      if (receipt && receipt.args !== key) throw new ApplicationError('REQUEST_CONFLICT', '请求号已用于其他参数')
+      if (requestId && !receipt && this.receipts.size >= 1024)
+        throw new ApplicationError('LIMIT_EXCEEDED', '请新建会话')
+      const data = receipt ? receipt.data : this.run(name, input.data)
+      const result = tool.output.safeParse(data)
       if (!result.success) throw new ApplicationError('INVALID_DATA', '图表数据格式无效')
+      if (requestId && !receipt) this.receipts.set(requestId, { args: key, data })
       return { ok: true, requestId, data: result.data as Output<T> }
     } catch (e) {
       const { code, message } = e instanceof ApplicationError ? e : new ApplicationError('NOT_READY', '图表暂不可用')

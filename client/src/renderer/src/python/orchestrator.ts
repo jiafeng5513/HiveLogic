@@ -1,3 +1,4 @@
+import type { Calculation, IndicatorEvidence } from '../application/indicators'
 import { readScript, rememberScript } from '../stores/scriptSettings'
 import { toWorkspaceRelative } from '../utils/workspacePaths'
 import { shallowReactive } from 'vue'
@@ -131,6 +132,7 @@ export function unloadPythonIndicator(scriptPath: string): void {
   const scriptId = scriptIdByPath.get(scriptPath) || stemScriptId(scriptPath)
   const byScript = livePlugins.get(chart)
   byScript?.delete(scriptId)
+  completed.get(chart)?.delete(scriptId)
   failures.get(chart)?.delete(scriptPath)
   clearBarFingerprint(chart, scriptPath)
   for (const instanceId of listLiveInstances(chart, scriptId)) {
@@ -143,6 +145,17 @@ export function unloadPythonIndicator(scriptPath: string): void {
   dropUnrestoredGhosts(chart, scriptId)
   restoreOverlayAutoScaleIfIdle(chart)
   layoutStore.appendLog(`[python] 已关闭指标 ${scriptId}`)
+}
+
+// Keep the provenance of the last mounted result even after an unsuccessful refresh.
+const completed = new WeakMap<Chart, Map<string, Calculation>>()
+export function indicatorEvidence(chart: Chart): IndicatorEvidence {
+  return {
+    results: completed.get(chart) ?? new Map(),
+    failures: new Set([...(failures.get(chart)?.keys() ?? [])].map(indicatorScriptId)),
+    enabled: new Set(enabledIndicatorScripts().map(indicatorScriptId)),
+    epoch: sourceEpoch
+  }
 }
 
 const lastMarket = new WeakMap<PythonBridgeIndicator, string>()
@@ -974,6 +987,8 @@ async function recalculateOnePythonIndicator(
     setBarFingerprint(chart, scriptPath, fp)
     const instanceId = applyToChart(chart, cached, plotKey, historyShortfall)
     if (instanceId) {
+      if (!completed.has(chart)) completed.set(chart, new Map())
+      completed.get(chart)!.set(scriptId, { cached, inputs, revision, exchange, product, lookback: effectiveLb, epoch: sourceEpoch })
       failures.get(chart)?.delete(scriptPath)
       if (relative) {
         const specs = result.meta.inputs as Record<string, { default?: unknown }> | undefined
