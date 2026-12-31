@@ -90,7 +90,7 @@ const page = shallowRef<StudyPage>()
 const pageError = ref('')
 const reviewing = computed(() => view.value === 'decisions' && props.active)
 const review = useDecisionReview(report, reviewing, pageIndex, page)
-const { chart: target, table: decisionTable, filters, selected, locked, excluded } = review
+const { chart: target, table: decisionTable, filters, comparisons, outcomeFilter, selected, locked, excluded } = review
 const overviewTime = ref<number>()
 watch([view, report], () => { overviewTime.value = undefined })
 watch([target, overviewTime, zone], ([chart, time], _, cleanup) => {
@@ -727,7 +727,14 @@ onBeforeUnmount(() => {
             <option value="0">不成立</option><option value="-">未评估</option>
           </select>
         </label>
-        <button v-if="filters.some(Boolean)" @click="review.reset()">清空筛选</button>
+        <label v-if="comparisons" title="与本根收盘比较，仅用于事后分析，不参与策略判断">
+          确认后第 5 根
+          <select v-model="outcomeFilter" aria-label="后续表现筛选">
+            <option value="">全部</option>
+            <option v-for="label in ['上涨', '持平', '下跌', '后续不足']" :key="label">{{ label }}</option>
+          </select>
+        </label>
+        <button v-if="filters.some(Boolean) || outcomeFilter" @click="review.reset()">清空筛选</button>
         <span>{{ totalRows }} / {{ report.decisionCount }} 根</span>
         <button :aria-pressed="locked" :disabled="selected === undefined"
           @click="locked ? review.follow() : selected !== undefined && showDecision(selected)">
@@ -771,6 +778,7 @@ onBeforeUnmount(() => {
           <thead><tr>
             <th>开盘标签 ↗ / 收盘确认</th>
             <th v-if="report.checkNames.length">条件</th>
+            <th v-if="comparisons">收盘价 · 确认时 → 5 根后（仅复盘）</th>
             <th v-if="report.observationNames.length">观测值</th>
             <th>意图 / 理由</th><th>执行结果</th><th>收盘账户</th>
           </tr></thead>
@@ -786,6 +794,10 @@ onBeforeUnmount(() => {
                 <span v-else-if="d.checks[key] === false">✗ 不成立</span>
                 <span v-else class="muted">未评估</span>
               </div>
+            </td>
+            <td v-if="comparisons" class="forward">
+              {{ comparisons.get(d.time)?.label }}
+              <div class="muted">{{ comparisons.get(d.time)?.close }} → {{ comparisons.get(d.time)?.later ?? '—' }}</div>
             </td>
             <td v-if="report.observationNames.length">
               <div v-for="key in report.observationNames" :key="key" :title="d.observations[key] ?? undefined">

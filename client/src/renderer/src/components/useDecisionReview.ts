@@ -13,9 +13,25 @@ export function useDecisionReview(
   const selected = ref<number>()
   const locked = ref(false)
   const excluded = ref(false)
+  const outcomeFilter = ref('')
+  // Compare the unfiltered replay, never the next five matches or the live chart.
+  const comparisons = computed(() => {
+    const rows = report.value?.decisionIndex
+    if (!rows?.length) return
+    const byTime = new Map<number, { label: string; close: number; later?: number }>()
+    for (const [i, { time, close }] of rows.entries()) {
+      // Older SDKs omit closes. Never infer missing values from the live chart.
+      if (close === undefined) return
+      const later = rows[i + 5]?.close
+      const label = later === undefined ? '后续不足' : later > close ? '上涨' : later < close ? '下跌' : '持平'
+      byTime.set(time, { label, close, later })
+    }
+    return byTime
+  })
   const matches = computed(() => {
     const rows: number[] = []
-    report.value?.decisionIndex.forEach(({ states }, i) => {
+    report.value?.decisionIndex.forEach(({ states, time }, i) => {
+      if (outcomeFilter.value && comparisons.value?.get(time)?.label !== outcomeFilter.value) return
       if (filters.value.every((test, column) => !test || states[column] === test)) rows.push(i)
     })
     return rows
@@ -101,10 +117,11 @@ export function useDecisionReview(
   }, { flush: 'post' })
   function reset() {
     follow()
+    outcomeFilter.value = ''
     filters.value = report.value?.checkNames.map(() => '') ?? []
     pageIndex.value = 0
   }
   watch(report, () => { cache.clear(); reset() }, { flush: 'sync' })
-  watch(filters, () => { follow(); pageIndex.value = 0 }, { deep: true, flush: 'sync' })
-  return { chart, table, filters, selected, locked, excluded, matches, follow, select, reset, readPage }
+  watch([filters, outcomeFilter], () => { follow(); pageIndex.value = 0 }, { deep: true, flush: 'sync' })
+  return { chart, table, filters, comparisons, outcomeFilter, selected, locked, excluded, matches, follow, select, reset, readPage }
 }

@@ -339,3 +339,55 @@ window.checkOnboarding = async (step, name) => {
   }
   return 'OK'
 }
+
+// Keep in sync with test_breakout_four_outcomes in sdk/tests/test_study.py.
+window.checkBreakout = async () => {
+  await wait('workspace', () => ws.state.strategies.length)
+  const tab = tabs.openChartTab('BTCUSDT', { paneMode: 'single', focus: true })
+  const chart = await wait('chart', () => chartHosts.get(tab)?.getActiveChart?.() ?? chartHosts.get(tab)?.getActiveWidget?.()?.getChart())
+  await wait('sdk', async () => (await window.api.pythonGetStatus()).env.gateOpen)
+  const closes = Array(80).fill(100)
+  closes.fill(110, 3, 9).fill(110, 49, 55)
+  closes[8] = 111
+  closes[60] = closes[79] = 110
+  const bars = closes.map((close, i) => ({
+    time: Date.UTC(2024, 0, 1, i), open: close, high: close + 1, low: close - 1, close, volume: 10
+  }))
+  chart.setData(bars)
+  chart.fitContent()
+  requestStudy('breakout.py')
+  const decisions = await wait('77 decisions', () => button('决策记录 77'))
+  decisions.click()
+  const filter = (name, value) => {
+    const select = document.querySelector('select[aria-label="' + name + '筛选"]')
+    if (!select) throw Error('missing filter ' + name)
+    select.value = value
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+  const rows = () => [...document.querySelectorAll('.decisions tbody tr')]
+  await wait('first page', () => rows().length === 50)
+  filter('价格突破', '1')
+  await wait('exact matches', () => rows().length === 4)
+  const cases = [['上涨', 3, 111], ['持平', 49, 110], ['下跌', 60, 100], ['后续不足', 79, '—']]
+  let cursor
+  chart.on('crosshairSync', ({ payload }) => { cursor = payload })
+  const visible = time => {
+    const range = chart.getVisibleTimeRange()
+    return range && range.from <= time && time <= range.to
+  }
+  for (const [label, i, later] of cases) {
+    filter('后续表现', label)
+    const row = await wait(label, () => rows().length === 1 && rows()[0].querySelector('.forward').innerText.includes(label) && rows()[0])
+    if (!row.innerText.includes('110 → ' + later)) throw Error(row.innerText)
+    const time = bars[i].time
+    const start = i < 40 ? 60 : 0
+    chart.setVisibleRange(bars[start].time, bars[start + 10].time)
+    await wait('off screen ' + label, () => !visible(time))
+    row.querySelector('button').click()
+    await wait('locate ' + label, () => cursor?.barIndex === i && cursor.bar?.time === time &&
+      cursor.bar.close === 110 && visible(time) && row.classList.contains('focused'))
+  }
+  button('清空筛选').click()
+  await wait('reset', () => rows().length === 50 && cursor?.barIndex === null)
+  return 'Breakout OK: 4/77 matches, up/flat/down/incomplete → bars 4/50/61/80'
+}

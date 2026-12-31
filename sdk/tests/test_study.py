@@ -68,6 +68,40 @@ def test_event_to_fill(request_data):
     assert invoke({**request_data, "period": 10})["events"][0]["time"] == 19 * HOUR
 
 
+def test_breakout_four_outcomes(request_data, tmp_path):
+    # Same 80 hourly candles as the desktop probe, crossing a 50-row page.
+    closes = [100] * 80
+    closes[3:9] = [110] * 5 + [111]
+    closes[49:55] = [110] * 6
+    closes[60] = closes[79] = 110
+    rows = [dict(time=i * HOUR, open=c, high=c + 1, low=c - 1, close=c, volume=10)
+            for i, c in enumerate(closes)]
+    data = {**request_data, "bars": rows, "asOfMs": len(rows) * HOUR}
+    sample = invoke(data)
+    assert sample["outcomes"] == dict(up=1, flat=1, down=1, incomplete=1)
+    expected = [3, 49, 60, 79]
+    assert [e["time"] for e in sample["events"]] == [i * HOUR for i in expected]
+    assert [e["forward"] for e in sample["events"][:3]] == pytest.approx(
+        [111 / 110 - 1, 0, 100 / 110 - 1])
+    assert sample["events"][-1]["forward"] is None
+    report = invoke({**data, "strategy": "breakout.py", "inputs": {"period": 3}})
+    assert report["decisions"] == sample["decisions"]
+    paged = subprocess.run(
+        [sys.executable, "-I", "-X", "utf8", "-B", "-m", "hivelogic.study",
+         str(ROOT), str(tmp_path), "50"],
+        input=json.dumps(data), encoding="utf-8", capture_output=True, check=True, timeout=15,
+    )
+    index = json.loads(paged.stdout.splitlines()[-1])["decisionIndex"]
+    assert [r["close"] for r in index] == closes[3:]
+    column = report["checkNames"].index("价格突破")
+    assert [r["time"] for r in index if r["states"][column] == "1"] == [
+        i * HOUR for i in expected]
+    # Removing the future changes the label, never the confirmation.
+    prefix = invoke({**data, "bars": rows[:4], "asOfMs": 4 * HOUR})
+    assert prefix["events"][0]["time"] == 3 * HOUR
+    assert prefix["events"][0]["forward"] is None
+
+
 def test_reload_and_reject_divergence(tmp_path, request_data):
     for name in ("library", "indicators", "strategies", "research"):
         shutil.copytree(

@@ -19,7 +19,7 @@ from .runtime import load_script, run_calculate
 from .workspace import bind_library, version
 
 
-def study(root: Path, request: dict, *, progress=None) -> dict:
+def study(root: Path, request: dict, *, progress=None, pages: tuple[Path, int] | None = None) -> dict:
     # Only the original S1 regression request runs all three breakout adapters.
     sample = "strategy" not in request and "period" in request
     if sample:
@@ -117,7 +117,7 @@ def study(root: Path, request: dict, *, progress=None) -> dict:
     if version(root, entries) != revision:
         raise RuntimeError("工作区代码已改变，请重新运行")
     openings = {bar.time: str(bar.open) for bar in bars}
-    return {
+    report = {
         **({"snapshotId": snapshot["id"]} if snapshot else {}),
         "strategy": entries[-1].relative_to(root / "strategies").as_posix(),
         "runtime": {
@@ -156,6 +156,9 @@ def study(root: Path, request: dict, *, progress=None) -> dict:
             for f in replay.fills
         ],
     }
+    if pages:
+        write_pages(report, *pages, bars=bars)
+    return report
 
 
 def _sizing(size: Sizing | None):
@@ -252,7 +255,7 @@ def _sample_events(entries, bars, rows, market, request, args, replay):
     return events, outcomes
 
 
-def write_pages(report: dict, directory: Path, size: int) -> None:
+def write_pages(report: dict, directory: Path, size: int, *, bars: Bars | None = None) -> None:
     """Spill details to private, session-only pages after full-ledger statistics."""
     trades = report["performance"].pop("trades")
     fills = report.pop("fills")
@@ -263,11 +266,13 @@ def write_pages(report: dict, directory: Path, size: int) -> None:
     ]
     decisions = report.pop("decisions")
     report["decisionCount"] = len(decisions)
-    # Index only the opening labels and tri-state checks. Keep full rows on disk.
+    # Compare closes across pages without changing the decision ledger or strategy inputs.
+    closes = {bar.time: bar.close for bar in bars} if bars is not None else None
     states = {True: "1", False: "0", None: "-"}
     report["decisionIndex"] = [
         {
             "time": row["time"],
+            **({"close": closes[row["time"]]} if closes is not None else {}),
             "states": "".join(states[row["checks"].get(k)] for k in report["checkNames"]),
         }
         for row in decisions
@@ -289,9 +294,10 @@ def main() -> None:
     with TemporaryDirectory() as directory, redirect_stdout(sys.stderr):
         # Never consume same-second stale workspace bytecode.
         sys.pycache_prefix = directory
-        result = study(Path(sys.argv[1]).resolve(), request, progress=notify if paged else None)
-        if paged:
-            write_pages(result, Path(sys.argv[2]), int(sys.argv[3]))
+        result = study(
+            Path(sys.argv[1]).resolve(), request, progress=notify if paged else None,
+            pages=(Path(sys.argv[2]), int(sys.argv[3])) if paged else None,
+        )
     print(json.dumps(result, allow_nan=False))
 
 

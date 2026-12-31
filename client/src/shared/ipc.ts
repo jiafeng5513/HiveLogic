@@ -371,7 +371,7 @@ export type StudyReport = {
     firstBar: number
   }
   // One character per checkNames entry: 1 true, 0 false, - unevaluated.
-  decisionIndex: { time: number; states: string }[]
+  decisionIndex: { time: number; close?: number; states: string }[]
   defaultSize: StudySizing
   tradeCount: number
   fillCount: number

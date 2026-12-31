@@ -18,6 +18,7 @@
     "test:dock": "node --test scripts/test-dock.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.node.json --composite false && vue-tsc --noEmit -p tsconfig.web.json --composite false",
     "check:course": "node scripts/check-course.mjs",
+    "verify:breakout": "node scripts/verify-learning.cjs --workbench --breakout",
     "verify:workbench": "node scripts/verify-learning.cjs --workbench",
     "verify:learning": "node scripts/verify-learning.cjs",
     "verify:courses": "node scripts/verify-courses.cjs",
