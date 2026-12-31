@@ -391,3 +391,35 @@ window.checkBreakout = async () => {
   await wait('reset', () => rows().length === 50 && cursor?.barIndex === null)
   return 'Breakout OK: 4/77 matches, up/flat/down/incomplete → bars 4/50/61/80'
 }
+
+// Same synthetic closes as sdk/tests/test_s1_pine.py.
+window.checkPineSamples = async () => {
+  await wait('workspace', () => ws.state.strategies.length >= 3)
+  const tab = tabs.openChartTab('BTCUSDT', { paneMode: 'single', timeframe: '1h', focus: true })
+  const chart = await wait('chart', () => chartHosts.get(tab)?.getActiveChart?.() ?? chartHosts.get(tab)?.getActiveWidget?.()?.getChart())
+  await wait('sdk', async () => (await window.api.pythonGetStatus()).env.gateOpen)
+  async function run(name, closes, count, fills) {
+    chart.setData(closes.map((close, i) => ({
+      time: Date.UTC(2024, 0, 1, i), open: close, close, high: 200, low: 100, volume: 100
+    })))
+    chart.fitContent()
+    requestStudy(name)
+    const decisions = await wait(name, () => button('决策记录 ' + count))
+    if (!button('成交明细 ' + fills)) throw Error('Unexpected fills: ' + name)
+    decisions.click()
+    return wait(name + ' rows', () => {
+      const rows = [...document.querySelectorAll('.decisions tbody tr')].filter(row => row.getClientRects().length)
+      return rows.length === count && rows
+    })
+  }
+  const signals = await run('s1_stochastic.py', [...Array(18).fill(150), 190, 110], 2, 0)
+  for (const [i, label] of ['多头信号', '空头信号'].entries()) {
+    const met = [...signals[i].querySelectorAll('.met')].map(el => el.parentElement.innerText)
+    if (!met.some(text => text.includes(label))) throw Error(signals[i].innerText)
+  }
+  const rows = await run('s1_vegas.py', [150, 150, 150, 160, 160, 120, 120], 6, 2)
+  for (const [i, side, price] of [[2, '买入', 160], [4, '卖出', 120]]) {
+    if (!rows[i].innerText.includes(side) || !rows[i].innerText.includes('成交价 ' + price)) throw Error(rows[i].innerText)
+  }
+  return 'S1 Pine OK: stochastic long/short signals without fills, Vegas buy1 entry and exit'
+}

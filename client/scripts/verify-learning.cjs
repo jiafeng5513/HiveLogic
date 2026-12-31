@@ -24,7 +24,7 @@ if (!process.versions.electron) {
     }
     const reading = process.argv.includes('--research') ? 'research' : process.argv.includes('--structure') ? 'structure' : process.argv.includes('--reading') ? 'reading' : null
     for (const phase of process.argv.includes('--center') ? ['center'] : exercises ? ['practice', 'reopen'] : reading ? [reading] : onboarding ? ['onboarding'] : lab ? ['lab'] : workbench ? ['workbench'] : ['read', 'resume']) {
-      const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, phase, ...(process.argv.includes('--breakout') ? ['--breakout'] : [])],
+      const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, phase, ...process.argv.filter(arg => ['--breakout', '--pine'].includes(arg))],
         { stdio: 'inherit', timeout: reading || lab ? 240000 : 45000 })
       assert.equal(child.status, 0, phase)
       assert.ok(fs.existsSync(join(root, phase + '.passed')), phase + ' did not finish')
@@ -101,6 +101,11 @@ if (lab || phase === 'workbench') {
   process.env.HIVELOGIC_PYTHON_PORT = String(40000 + process.pid % 20000)
   for (const file of ['strategies/breakout.py', 'library/__init__.py', 'library/patterns.py']) {
     fs.cpSync(resolve('../workspace', file), join(workspace, file))
+  }
+  if (process.argv.includes('--pine')) {
+    for (const file of ['s1_stochastic.py', 's1_vegas.py']) {
+      fs.copyFileSync(resolve('../workspace/strategies', file), join(workspace, 'strategies', file))
+    }
   }
   fs.cpSync(book, copy, { recursive: true })
   if (onboarding) {
@@ -203,6 +208,8 @@ app.on('browser-window-created', (_, win) => {
             const cases = fs.readFileSync(join(root, 'cases.json'), 'utf8')
             console.log(await win.webContents.executeJavaScript('window.checkResearch(' + cases + ')'))
           }
+        } else if (process.argv.includes('--pine')) {
+          console.log(await win.webContents.executeJavaScript('window.checkPineSamples()'))
         } else if (process.argv.includes('--breakout')) {
           console.log(await win.webContents.executeJavaScript('window.checkBreakout()'))
         } else console.log(await win.webContents.executeJavaScript('window.checkWorkbench()'))
