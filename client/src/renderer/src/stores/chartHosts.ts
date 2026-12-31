@@ -4,6 +4,8 @@ import type { ChartWidget, GridLayout } from '@tradecanvas/chart/widget'
 
 export type ChartHostApi = {
   kind: 'grid' | 'single'
+  hasCurrentBars?: (index: number) => boolean
+  cellCount?: () => number
   activeCell?: () => number
   activateCell?: (index: number) => void
   widgetAt?: (index: number) => ChartWidget | null

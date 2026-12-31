@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, toRefs,
 import { prepareStudy } from '../stores/editorDocuments'
 import StudyOverview from './StudyOverview.vue'
 import { studyLines } from './studyLines'
+import { chartBar, copyBar, isClosed, revealBars } from '../application/chart'
 import { studyLocation } from './studyLocation'
 import { hitFillSideArrow, studyFillMarkers, type StudyFillMark } from './studyFillMarkers'
 import { pluginKey, type Chart } from '@tradecanvas/chart'
@@ -205,9 +206,10 @@ function capture(prior?: StudyRequest) {
     const end = (Math.floor(asOfMs / interval) - offset.value) * interval
     history = { start: end - count.value * interval, end }
   }
+  if (!history && host?.hasCurrentBars?.(tab.cell) === false) throw new Error('等待当前品种与周期的行情')
   const bars = history ? [] : chart.getData().slice(-301)
-    .map(b => ({ time: normalizeBarTime(b.time), open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume }))
-    .filter(b => b.time + interval <= asOfMs).slice(-300)
+    .map(copyBar)
+    .filter(b => isClosed(b.time, interval, asOfMs)).slice(-300)
   if (!prior) {
     if (!Number.isFinite(draft.initialCash) || draft.initialCash <= 0) throw new Error('初始资金必须大于 0')
     if ([draft.feePercent, draft.slipPercent].some(n => !Number.isFinite(n) || n < 0 || n >= 100))
@@ -393,10 +395,6 @@ function monitorSource() {
   monitor = window.setInterval(current, 1000)
   current()
 }
-function chartBar(chart: Chart, time: number) {
-  const want = normalizeBarTime(time)
-  return chart.getData().find(bar => normalizeBarTime(bar.time) === want)
-}
 function tradeFillTimes(time: number) {
   const id = tradeByTime.value.get(time) ?? tradeByTime.value.get(normalizeBarTime(time))
   if (id === undefined || !report.value) return [time]
@@ -412,26 +410,11 @@ function chartPriceRange(chart: Chart) {
   return range && Number.isFinite(range.min) && Number.isFinite(range.max) ? range : undefined
 }
 function revealTimes(chart: Chart, times: number[]) {
-  const data = chart.getData()
-  const indexes = times
-    .map(time => data.findIndex(bar => normalizeBarTime(bar.time) === normalizeBarTime(time)))
-    .filter(index => index >= 0)
-  if (!indexes.length) return
-  const i0 = Math.min(...indexes)
-  const i1 = Math.max(...indexes)
-  const mid = data[Math.round((i0 + i1) / 2)]
   try {
-    const visible = chart.getVisibleTimeRange()
-    const from = visible ? data.findIndex(bar => normalizeBarTime(bar.time) === normalizeBarTime(visible.from)) : -1
-    const to = visible ? data.findIndex(bar => normalizeBarTime(bar.time) === normalizeBarTime(visible.to)) : -1
-    const room = from >= 0 && to >= 0 ? Math.abs(to - from) + 1 : 0
-    if (room > 0 && i1 - i0 + 3 > room && typeof chart.setVisibleRange === 'function') {
-      const pad = Math.max(2, Math.ceil((i1 - i0 + 1) * 0.25))
-      chart.setVisibleRange(data[Math.max(0, i0 - pad)].time, data[Math.min(data.length - 1, i1 + pad)].time)
-    } else {
-      chart.goToTime(mid.time)
-    }
-  } catch { /* closed chart */ }
+    // A paired fill can lie outside the loaded history. Still reveal the clicked fill.
+    const loaded = times.length > 1 ? times.filter(time => chartBar(chart, time)) : times
+    if (!revealBars(chart, loaded)) return
+  } catch { return }
   const marks = report.value?.markers.filter(fill =>
     times.some(time => normalizeBarTime(time) === normalizeBarTime(fill.time))
   ) ?? []

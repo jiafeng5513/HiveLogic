@@ -24,7 +24,7 @@ if (!process.versions.electron) {
     }
     const reading = process.argv.includes('--research') ? 'research' : process.argv.includes('--structure') ? 'structure' : process.argv.includes('--reading') ? 'reading' : null
     for (const phase of process.argv.includes('--center') ? ['center'] : exercises ? ['practice', 'reopen'] : reading ? [reading] : onboarding ? ['onboarding'] : lab ? ['lab'] : workbench ? ['workbench'] : ['read', 'resume']) {
-      const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, phase, ...process.argv.filter(arg => ['--breakout', '--pine'].includes(arg))],
+      const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, phase, ...process.argv.filter(arg => ['--breakout', '--pine', '--application'].includes(arg))],
         { stdio: 'inherit', timeout: reading || lab ? 240000 : 45000 })
       assert.equal(child.status, 0, phase)
       assert.ok(fs.existsSync(join(root, phase + '.passed')), phase + ' did not finish')
@@ -208,6 +208,8 @@ app.on('browser-window-created', (_, win) => {
             const cases = fs.readFileSync(join(root, 'cases.json'), 'utf8')
             console.log(await win.webContents.executeJavaScript('window.checkResearch(' + cases + ')'))
           }
+        } else if (process.argv.includes('--application')) {
+          console.log(await win.webContents.executeJavaScript('window.checkApplication()'))
         } else if (process.argv.includes('--pine')) {
           console.log(await win.webContents.executeJavaScript('window.checkPineSamples()'))
         } else if (process.argv.includes('--breakout')) {

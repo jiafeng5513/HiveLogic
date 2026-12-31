@@ -1,3 +1,4 @@
+import { cellMarket } from '../application/chart'
 import { ref, shallowRef } from 'vue'
 import type { StrategyDescription, StudyProgress, StrategyValues } from '@shared/ipc'
 
@@ -52,13 +53,8 @@ export function activeSource(): StudySource | undefined {
   const tab = tabsStore.activeTab.value
   if (tab?.kind !== 'chart') return
   const host = chartHosts.get(tab.id)
-  const widget = host?.getActiveWidget?.()
-  const { symbol, timeframe, product, exchange } = tab
-  return {
-    workspace: workspaceStore.workspacePath.value, tabId: tab.id, cell: host?.activeCell?.() ?? 0,
-    symbol: widget?.getSymbol() || host?.getActiveChart?.()?.getSymbol() || symbol,
-    timeframe: String(widget?.getTimeframe() || timeframe), product, exchange
-  }
+  const cell = host?.activeCell?.() ?? 0
+  return { workspace: workspaceStore.workspacePath.value, tabId: tab.id, cell, ...cellMarket(tab, host, cell) }
 }
 
 // Never overwrite a different market in a reused cell to reveal a frozen result.

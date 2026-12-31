@@ -6,7 +6,8 @@ import { getLivePythonPlugins } from '../src/renderer/src/python/orchestrator'
 import { languageStatus } from '../src/renderer/src/stores/language'
 import { modified } from '../src/renderer/src/stores/editorDocuments'
 import trainingBars from '../../courses/candlestick-basics/data/train.json'
-import { activeConfig, requestStudy } from '../src/renderer/src/stores/study'
+import { openApplication } from '../src/renderer/src/application/workbench'
+import { activeConfig, requestStudy, activeSource } from '../src/renderer/src/stores/study'
 import { dockLayout } from '../src/renderer/src/stores/dockLayout'
 import { Chart, overlayScale, pluginKey } from '@tradecanvas/chart'
 import { editor, Uri } from 'monaco-editor'
@@ -346,13 +347,7 @@ window.checkBreakout = async () => {
   const tab = tabs.openChartTab('BTCUSDT', { paneMode: 'single', focus: true })
   const chart = await wait('chart', () => chartHosts.get(tab)?.getActiveChart?.() ?? chartHosts.get(tab)?.getActiveWidget?.()?.getChart())
   await wait('sdk', async () => (await window.api.pythonGetStatus()).env.gateOpen)
-  const closes = Array(80).fill(100)
-  closes.fill(110, 3, 9).fill(110, 49, 55)
-  closes[8] = 111
-  closes[60] = closes[79] = 110
-  const bars = closes.map((close, i) => ({
-    time: Date.UTC(2024, 0, 1, i), open: close, high: close + 1, low: close - 1, close, volume: 10
-  }))
+  const bars = breakoutBars()
   chart.setData(bars)
   chart.fitContent()
   requestStudy('breakout.py')
@@ -422,4 +417,77 @@ window.checkPineSamples = async () => {
     if (!rows[i].innerText.includes(side) || !rows[i].innerText.includes('成交价 ' + price)) throw Error(rows[i].innerText)
   }
   return 'S1 Pine OK: stochastic long/short signals without fills, Vegas buy1 entry and exit'
+}
+
+function breakoutBars() {
+  const closes = Array(80).fill(100)
+  closes.fill(110, 3, 9).fill(110, 49, 55)
+  closes[8] = 111
+  closes[60] = closes[79] = 110
+  return closes.map((close, i) => ({
+    time: Date.UTC(2024, 0, 1, i), open: close, high: close + 1, low: close - 1, close, volume: 10
+  }))
+}
+
+window.checkApplication = async () => {
+  await wait('workspace', () => ws.state.current && tabs.state.workspacePath)
+  const id = tabs.openChartTab('BTCUSDT', { paneMode: 'grid', gridLayout: '1x2', forceNew: true, focus: true })
+  const host = await wait('grid', () => chartHosts.get(id)?.cellCount() === 2 && chartHosts.get(id))
+  const [first, second] = [0, 1].map(i => host.widgetAt(i).getChart())
+  const bars = breakoutBars()
+  first.setData(bars)
+  second.setData(bars.map(b => ({ ...b, volume: 20 })))
+  host.activateCell(0)
+  first.setVisibleRange(bars[0].time, bars[12].time)
+  second.fitContent()
+  await wait('offscreen', () => first.getVisibleTimeRange()?.to < bars[60].time)
+  const api = openApplication(['read', 'locate'])
+  const started = performance.now()
+  const call = (name, args = {}) => {
+    const res = api.call(name, args)
+    if (!res.ok) throw Error(name + ' ' + JSON.stringify(res.error))
+    return res.data
+  }
+  const check = (ok, message) => { if (!ok) throw Error(message) }
+  const active = () => call('app_context').activeChartRef
+  const chartRef = active()
+  const list = call('chart_list').charts
+  const cell = list.find(c => c.chartRef === chartRef)
+  check(cell.cell === activeSource().cell && cell.market.symbol === activeSource().symbol, 'GUI market mismatch')
+  const snap = call('market_bars', { chartRef })
+  check(snap.total === 80 && snap.bars.every((bar, i) => bar.time === bars[i].time &&
+    bar.close === bars[i].close && bar.volume === 10 && bar.closed), 'wrong series')
+  const request = { chartRef, snapshotRef: snap.snapshotRef, expectedRevision: snap.revision,
+    timeMs: bars[60].time, requestId: 'locate-61' }
+  host.activateCell(1)
+  await wait('second cell', () => activeSource().cell === 1)
+  check(active() !== chartRef && call('market_bars', { chartRef: active() }).bars[0].volume === 20, 'cell alias')
+  check(api.call('chart_locate', request).error?.code === 'NOT_READY', 'focus stolen')
+  host.activateCell(0)
+  await wait('first cell', () => active() === chartRef)
+  const other = JSON.stringify(second.getVisibleTimeRange())
+  const before = JSON.stringify(first.getVisibleTimeRange())
+  check(api.call('chart_locate', { ...request, timeMs: request.timeMs + 1 }).error?.code === 'BAR_NOT_LOADED',
+    'missing time accepted')
+  check(JSON.stringify(first.getVisibleTimeRange()) === before, 'clamped missing time')
+  let cursor
+  const read = ({ payload }) => { cursor = payload }
+  first.on('crosshairSync', read)
+  try {
+    const result = call('chart_locate', request)
+    check(cursor?.barIndex === 60 && cursor.bar?.time === request.timeMs && cursor.bar.close === 110 &&
+      result.matchedTimeMs === cursor.bar.time && result.close === 110, 'wrong cursor ' + JSON.stringify(cursor))
+    await wait('visible', () => first.getVisibleTimeRange().to >= request.timeMs &&
+      first.getVisibleTimeRange().from <= request.timeMs)
+    check(JSON.stringify(second.getVisibleTimeRange()) === other, 'other viewport changed')
+    first.setData(bars.map((b, i) => i === 60 ? { ...b, close: 109 } : b))
+    check(call('market_bars', { snapshotRef: snap.snapshotRef }).bars[60].close === 110, 'snapshot mutated')
+    check(api.call('chart_locate', { ...request, requestId: 'revised' }).error?.code === 'DATA_CHANGED', 'revision ignored')
+  } finally {
+    first.off('crosshairSync', read)
+    api.close()
+  }
+  check(api.call('chart_list', {}).error?.code === 'PERMISSION_DENIED', 'closed session accepted')
+  return 'Application OK: two cells, 80 bars, cursor #61, missing time, revised close, session closed in ' +
+    Math.round(performance.now() - started) + ' ms'
 }

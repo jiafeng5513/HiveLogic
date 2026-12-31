@@ -1,6 +1,7 @@
 import { computed, ref, shallowRef, watch, type Ref } from 'vue'
 import type { Chart, CrosshairMovePayload } from '@tradecanvas/chart'
 import { STUDY_PAGE_SIZE as size, type StudyDecision, type StudyPage, type StudyReport } from '@shared/ipc'
+import { chartBar } from '../application/chart'
 import { normalizeBarTime } from '../python/seriesCache'
 
 export function useDecisionReview(
@@ -97,7 +98,7 @@ export function useDecisionReview(
   watch([chart, enabled, selected, locked], ([host, active, time, fixed]) => {
     clearLine()
     if (!active || !host || !fixed || time === undefined) return
-    const bar = host.getData().find(b => normalizeBarTime(b.time) === time)
+    const bar = chartBar(host, time)
     if (bar) {
       host.setCrosshairTime(bar.time)
       mirrored = host

@@ -19,12 +19,14 @@ test('parameter drafts survive polling and logs until committed or cancelled', a
     updateIndicator(id, next) { params = next; writes.push(next) }
   }
   const fixtures = {
+    workspace: 'export const workspaceStore = { state: { activeIndicatorPath: null } }',
     tabs: "export const tabsStore = { state: { activeTabId: '1' } }",
     chartHosts: 'export const chartHosts = { get: () => ({ getActiveChart: () => window.chart }) }',
     layout: `import { reactive } from 'vue'
       export const layoutStore = { state: reactive({ logs: [] }), appendLog(s) { this.state.logs.push(s) } }
       window.log = () => layoutStore.appendLog('tick')`,
     orchestrator: `export function schedulePythonRecalculate() {}
+      export const indicatorScriptId = path => path
       export const getLivePythonPlugins = () => new Map([['breakout', { descriptor: {
         inputs: {period: {kind:'int', min:1, max:100}, title: {kind:'text'}}
       }}]])`
