@@ -95,8 +95,14 @@ test('bottom dock preserves the running study, selection and preferred height', 
     return chart
   }
   window.chart = bindFillChart({
-    on(event, callback) { assert.equal(event, 'crosshairMove'); crosshair.add(callback) },
-    off(event, callback) { assert.equal(event, 'crosshairMove'); crosshair.delete(callback) },
+    on(event, callback) {
+      if (event === 'crosshairMove') crosshair.add(callback)
+      else assert.ok(['symbolChange','timeframeChange'].includes(event))
+    },
+    off(event, callback) {
+      if (event === 'crosshairMove') crosshair.delete(callback)
+      else assert.ok(['symbolChange','timeframeChange'].includes(event))
+    },
     setCrosshairTime(time) { mirrored = time },
     setCrosshairPosition() {},
     formatPrice: price => String(price),

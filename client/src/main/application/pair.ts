@@ -15,7 +15,8 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
   const profile = randomUUID()
   const token = randomUUID()
   const dir = directory(profile)
-  const state: PairState = { profile, connected: false, locate: false, open: false, annotate: false, indicators: false, expires: Date.now() + lifetime, recent: [] }
+  const state: PairState = { profile, connected: false, locate: false, open: false, annotate: false, indicators: false,
+    reports: false, disk: false, draft: false, diagnostics: false, expires: Date.now() + lifetime, recent: [] }
   const peers = new Set<Socket>()
   let closed = false
   let busy = false
@@ -78,6 +79,7 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
       if (receipt.args !== key) return reject('REQUEST_CONFLICT')
       return send(receipt.reply, 'REPLAY')
     }
+    if (name === 'study_locate' && !state.reports) return reject('PERMISSION_DENIED')
     if (permission !== 'read' && !state[permission]) return reject('PERMISSION_DENIED')
     if (requestId && receipts.size >= 1024) return reject('LIMIT_EXCEEDED')
     const deadline = Math.min(state.expires, start + timeout)
@@ -92,7 +94,7 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
       const data = tool.output.parse(result.data)
       if ('permissions' in data) {
         data.permissions = ['read']
-        for (const key of ['locate','open','annotate','indicators'] as const)
+        for (const key of ['locate','open','annotate','indicators','reports','disk','draft','diagnostics'] as const)
           if (state[key]) data.permissions.push(key)
       }
       const reply = { ok: true, data, requestId: result.requestId }
@@ -125,7 +127,7 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
       notify(state)
     } catch { close() }
   })
-  return { profile, close, grant(key: 'locate' | 'open' | 'annotate' | 'indicators' = 'locate') {
+  return { profile, close, grant(key: 'locate' | 'open' | 'annotate' | 'indicators' | 'reports' | 'disk' | 'draft' | 'diagnostics' = 'locate') {
     if (closed || busy || state[key] || Date.now() >= state.expires) return false
     state[key] = true
     notify(state)

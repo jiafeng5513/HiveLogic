@@ -637,3 +637,87 @@ window.prepareTools = async () => {
   }
   return code.split(' ')[1]
 }
+
+import { reports as sharedReports } from '../src/renderer/src/application/reports'
+import { byFile } from '../src/renderer/src/stores/problems'
+import { layoutStore } from '../src/renderer/src/stores/layout'
+
+window.prepareContext = async real => {
+  await wait('workspace', () => ws.state.strategies.length && ws.state.indicators.length && ws.state.pythonStatus === 'running')
+  const start = Date.UTC(2024,0,1)
+  const hour = 3600000
+  async function run(bars) {
+    const id = tabs.openChartTab('BTCUSDT', { forceNew: true, focus: true })
+    const chart = await wait('mounted', () => chartHosts.get(id)?.getActiveChart?.())
+    chart.setData(bars)
+    chart.fitContent()
+    requestStudy('breakout.py')
+    await wait('report ' + bars.length, () => [...sharedReports.values()].find(e => e.chart === chart))
+    return { id, chart }
+  }
+  const full = await run(breakoutBars())
+  const pin = await wait('pin', () => button('固定'))
+  pin.click()
+  await wait('pinned', () => [...sharedReports.values()].some(e => e.pinned()))
+  const closes = [98,99,97,100,102,104,98,100,...Array(11).fill(100),110]
+  const short = await run(closes.map((close,i) => {
+    const open = ({5:100,7:110})[i] ?? close
+    return { time:start + i*hour, open, high:Math.max(open,close)+1, low:Math.min(open,close)-1, close, volume:100 }
+  }))
+  const path = ws.state.indicators.find(i => i.name === 'demo.py').path
+  ws.openEditorFile(path)
+  const model = await wait('editor', () => editor.getModel(Uri.file(path)))
+  const disk = model.getValue()
+  const variable = 'missing_' + Math.floor(Math.random()*100000)
+  const length = 22 + Math.floor(Math.random()*30)
+  const text = '# unsaved-probe\n' + disk.replace('Int(20,', 'Int(' + length + ',') +
+    '\nprobe = ' + variable + '\napi_key = "should-not-leak"\n'
+  model.setValue(text)
+  const view = await wait('editor view', () => editor.getEditors().find(e => e.getModel() === model))
+  view.setSelection({startLineNumber:1,startColumn:1,endLineNumber:2,endColumn:1})
+  await wait('language diagnostics', () => byFile.get(path)?.some(p => p.message.includes(variable)))
+  layoutStore.appendLog('probe at ' + path, { file: path, line: 1 })
+  layoutStore.appendLog('x'.repeat(1500), { file: path, line: 2 })
+  layoutStore.appendLog('api_key=should-not-leak', { file: path, line: 3 })
+  const ctl = name => document.querySelector('[data-mcp="' + name + '"]')
+  ctl('open').click()
+  ctl('pair').click()
+  const code = await wait('pair', () => ctl('grant')?.closest('dialog').querySelector('code').textContent)
+  const log = ctl('grant').closest('dialog').querySelector('pre')
+  const trace = new MutationObserver(() => console.log('[research] ' + log.textContent.split('\n').at(-1)))
+  trace.observe(log, { childList:true, characterData:true, subtree:true })
+  const boxes = document.querySelectorAll('[data-mcp="report"]')
+  if (boxes.length !== 2) throw Error('expected two reports, got ' + boxes.length)
+  for (const box of boxes) {
+    box.click()
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+  await wait('selected', () => !ctl('reports').disabled)
+  for (const name of ['reports','disk',real ? 'draft' : 'selection','diagnostics','grant']) {
+    if (!ctl(name)) throw Error('missing control ' + name)
+    ctl(name).click()
+    await wait(name, () => ctl(name).disabled)
+  }
+  ctl('hide').click()
+  const hits = []
+  const wanted = real ? [5,6] : [5,6,4,50,61,80]
+  for (const {chart} of [full,short]) chart.on('crosshairSync', ({payload}) => {
+    if (!payload.bar) return
+    hits.push((payload.bar.time-start)/hour + 1)
+    // The test controller supplies one separate grant per expected location.
+    if (hits.length < wanted.length) void wait('consumed', () => !ctl('grant').disabled)
+      .then(() => ctl('grant').click())
+  })
+  window.switchReport = () => tabs.setActive(full.id)
+  window.mcpEvidence = async () => {
+    await wait('closed', () => ctl('pair'))
+    trace.disconnect()
+    if (JSON.stringify(hits) !== JSON.stringify(wanted)) throw Error('cursor mismatch ' + hits)
+    if (real && (!modified(path) || model.getValue() !== text || await window.api.readTextFile(path) !== disk))
+      throw Error('draft or disk modified')
+    console.log('[research] independent hits ' + hits)
+    return { signalMs:start+4*hour, fillMs:start+5*hour, repeatStatus:'already_long', lastStatus:'no_next_open',
+      disk:20, draft:length, undefinedName:variable }
+  }
+  return code.split(' ')[1]
+}

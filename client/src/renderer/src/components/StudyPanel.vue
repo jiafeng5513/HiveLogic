@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, toRefs, watch } from 'vue'
+import { registerReport, reports } from '../application/reports'
 import { prepareStudy } from '../stores/editorDocuments'
 import StudyOverview from './StudyOverview.vue'
 import { studyLines } from './studyLines'
@@ -90,7 +91,8 @@ const pageSize = STUDY_PAGE_SIZE
 const page = shallowRef<StudyPage>()
 const pageError = ref('')
 const reviewing = computed(() => view.value === 'decisions' && props.active)
-const review = useDecisionReview(report, reviewing, pageIndex, page)
+const review = useDecisionReview(report, reviewing, pageIndex, page,
+  () => props.source.timeframe === '1h' ? 3600000 : 900000)
 const { chart: target, table: decisionTable, filters, comparisons, outcomeFilter, selected, locked, excluded } = review
 const overviewTime = ref<number>()
 watch([view, report], () => { overviewTime.value = undefined })
@@ -573,7 +575,10 @@ async function run(configureOnly = false) {
       schema.value = undefined
       throw new Error('策略版本已变更，请重新运行')
     }
-    if (resultId.value) window.api.releaseStudy(resultId.value)
+    if (resultId.value) {
+      reports.get(resultId.value)?.dispose()
+      window.api.releaseStudy(resultId.value)
+    }
     detach()
     stale.value = false
     error.value = ''
@@ -585,6 +590,7 @@ async function run(configureOnly = false) {
     snapshot.value = request
     resultId.value = id
     report.value = result
+    registerReport({ id, chart, report: result, request, pinned: () => props.frozen, stale: () => stale.value || previous.value })
     runningId.value = ''
     status.value = '已完成'
     emit('ready', true)
@@ -629,7 +635,10 @@ void run(props.configureOnly)
 onBeforeUnmount(() => {
   cancel()
   detach()
-  if (resultId.value) window.api.releaseStudy(resultId.value)
+  if (resultId.value) {
+    reports.get(resultId.value)?.dispose()
+    window.api.releaseStudy(resultId.value)
+  }
 })
 </script>
 

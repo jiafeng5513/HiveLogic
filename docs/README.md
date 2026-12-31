@@ -60,6 +60,6 @@
 | [计划 17](./implementation/17-多窗口与多屏工作区.md) | 多窗口与多屏工作区（初步规划） |
 | [计划 18](./implementation/18-交互式教材与教学工作台.md) | 交互式教材与教学工作台。已支持历史与模拟图表、进度、附件和创作预览，Mac 整机断网已通过，MacBook 触控板体验正常，待独立用户走查 |
 | [计划 19](./implementation/19-三册教材初学者体验优化.md) | 学习中心、分步练习和三册回归 |
-| [计划 20](./implementation/20-HiveLogic应用接口与MCP.md) | [20.3 图表操作与指标读取](./implementation/20.3-图表操作与指标读取验收.md) 已通过真实 Codex 验收，下一步做研究证据与上下文引用 |
+| [计划 20](./implementation/20-HiveLogic应用接口与MCP.md) | [20.4 报告定位与上下文引用](./implementation/20.4-研究证据与上下文引用验收.md) 已通过真实 Codex 验收，下一步做授权下的编程与验证 |
 
 新文档：调研/边界进 `strategy/`；正在落地的共识、进度与子系统计划进 `implementation/`。交叉引用用相对路径。

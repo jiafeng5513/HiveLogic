@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { onUnmounted, ref, watch } from 'vue'
+import { reports } from '../application/reports'
+import { currentDocument } from '../application/documents'
 import { tools } from '../../../shared/application/contract'
 import type { PairState } from '../../../shared/application/bridge'
 import { openApplication } from '../application/workbench'
@@ -11,6 +13,15 @@ const state = ref<PairState | null>(null)
 const error = ref('')
 let session: ReturnType<typeof openApplication> | undefined
 const starting = ref(false)
+const selected = ref<string[]>([])
+const file = ref('')
+const hasSelection = ref(false)
+function show() {
+  const doc = currentDocument()
+  file.value = doc?.relative ?? ''
+  hasSelection.value = !!doc?.selected
+  panel.value?.showModal()
+}
 const stop = bridge.listen(next => {
   if (!next || next.profile !== state.value?.profile) {
     session?.close()
@@ -19,7 +30,9 @@ const stop = bridge.listen(next => {
       void bridge.control('revoke', next.profile)
       return
     }
-    if (next) session = openApplication(['read', 'locate', 'open', 'annotate', 'indicators'])
+    selected.value = []
+    if (next) session = openApplication(['read', 'locate', 'open', 'annotate', 'indicators',
+      'reports', 'disk', 'draft', 'diagnostics'])
     starting.value = false
   }
   state.value = next
@@ -28,10 +41,23 @@ const stop = bridge.listen(next => {
   if (!session || state.value?.profile !== request.profile || Date.now() >= request.deadline ||
       (permission !== 'read' && !state.value[permission]))
     return { ok: false, error: { code: 'PERMISSION_DENIED', message: '配对已失效', retryable: false } }
-  return session.call(request.name, request.args)
+  return session.dispatch(request)
 })
-async function control(action: 'pair' | 'grant' | 'open' | 'annotate' | 'indicators' | 'revoke') {
+async function control(action: Parameters<typeof bridge.control>[0] | 'selection') {
   error.value = ''
+  if (action === 'reports') session?.reports.share(selected.value)
+  if (action === 'disk' || action === 'draft' || action === 'selection' || action === 'diagnostics') {
+    if (!state.value || !session || currentDocument()?.relative !== file.value) return
+    const owner = session
+    try {
+      await owner.documents.attach(state.value.profile, action)
+      if (owner !== session) return
+    } catch {
+      error.value = '文件、选区或版本不可用，请核对文件后重新配对。'
+      return
+    }
+    if (action === 'selection') action = 'draft'
+  }
   if (action === 'pair') starting.value = true
   if (action === 'revoke') {
     session?.close()
@@ -54,7 +80,7 @@ onUnmounted(() => { reset(); stop() })
 </script>
 
 <template>
-  <button class="entry" data-mcp="open" @click="panel?.showModal()">MCP · {{ !state ? '关闭' : state.open || state.annotate || state.locate ? '可操作' : state.connected ? '只读' : '等待配对' }}</button>
+  <button class="entry" data-mcp="open" @click="show">MCP · {{ !state ? '关闭' : state.open || state.annotate || state.locate ? '可操作' : state.connected ? '只读' : '等待配对' }}</button>
   <Teleport to="body">
     <dialog ref="panel" aria-label="HiveLogic 本机配对">
       <h3>HiveLogic · 本机 MCP 配对</h3>
@@ -68,7 +94,24 @@ onUnmounted(() => { reset(); stop() })
         <button data-mcp="open-chart" :disabled="state.open" @click="control('open')">允许开图一次（联网并自动运行已启用脚本）</button>
         <button data-mcp="annotate" :disabled="state.annotate" @click="control('annotate')">允许本次会话标注</button>
         <button data-mcp="indicators" :disabled="state.indicators" @click="control('indicators')">允许读取指标参数与数值</button>
-        <p>灰色按钮表示已授权。断开时清除任务标注，保留新开的标签。</p>
+        <fieldset v-if="reports.size">
+          <legend>仅共享勾选的报告</legend>
+          <label v-for="[id, entry] of reports" :key="id">
+            <input v-model="selected" data-mcp="report" type="checkbox" :value="id" :disabled="state.reports" />
+            {{ entry.report.strategy }} · {{ entry.request.symbol }} · {{ entry.report.decisionCount }} 根决策
+            {{ entry.pinned() ? ' · 已固定' : '' }} · {{ entry.ref.slice(0, 6) }}
+          </label>
+          <button data-mcp="reports" :disabled="state.reports || !selected.length" @click="control('reports')">共享所选报告</button>
+        </fieldset>
+        <fieldset v-if="file">
+          <legend>共享当前文档快照 · {{ file }}</legend>
+          <p>会发送给配对客户端。草稿与仅选区二选一，诊断包含该文件关联的日志。请先检查敏感内容。</p>
+          <button data-mcp="disk" :disabled="state.disk" @click="control('disk')">磁盘文件</button>
+          <button data-mcp="draft" :disabled="state.draft" @click="control('draft')">完整草稿</button>
+          <button v-if="hasSelection" data-mcp="selection" :disabled="state.draft" @click="control('selection')">仅选区</button>
+          <button data-mcp="diagnostics" :disabled="state.diagnostics" @click="control('diagnostics')">诊断与日志</button>
+        </fieldset>
+        <p>断开时清除任务标注，保留新开的标签。已发送的内容无法撤回。</p>
         <button data-mcp="revoke" @click="control('revoke')">撤销并断开</button>
       </template>
       <button v-else :disabled="starting" data-mcp="pair" @click="control('pair')">开启只读配对 · 5 分钟</button>
@@ -80,7 +123,9 @@ onUnmounted(() => { reset(); stop() })
 
 <style scoped>
 .entry { background: transparent; color: inherit; border: none; font: inherit; cursor: pointer; white-space: nowrap }
-dialog { margin: auto; width: min(440px, 88vw); padding: 22px; border-radius: 10px; border: 1px solid #627089; background: #192231; color: #e3eaf6; font: 14px/1.6 system-ui }
+dialog { max-height: 88vh; overflow-y: auto; margin: auto; width: min(440px, 88vw); padding: 22px; border-radius: 10px; border: 1px solid #627089; background: #192231; color: #e3eaf6; font: 14px/1.6 system-ui }
+fieldset { margin: 10px 0; padding: 8px; border: 1px solid #47576b; border-radius: 6px; overflow-wrap: anywhere }
+label { display: block }
 dialog::backdrop { background: #10142188 }
 p, h3 { margin: 0 0 12px }
 code, pre { user-select: text; font-size: 12px; color: #afcef7; overflow: auto; max-height: 140px }

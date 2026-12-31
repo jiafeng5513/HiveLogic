@@ -13,7 +13,7 @@ async function call(name, args = {}) {
   return r
 }
 try {
-  assert.equal((await client.listTools()).tools.length, 9)
+  assert.equal((await client.listTools()).tools.length, 15)
   const { activeChartRef: chartRef, permissions } = (await call('app_context')).data
   assert.deepEqual(permissions, ['read'])
   assert.equal((await call('chart_list')).data.charts.find(c => c.active).chartRef, chartRef)

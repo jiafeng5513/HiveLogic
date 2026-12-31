@@ -138,11 +138,28 @@ export class ApplicationSession {
     throw new ApplicationError('STALE_REF', '图格已关闭或变更，请重新查询')
   }
 
+  identify(chart: Chart) {
+    if (this.closed) return
+    this.list()
+    return [...this.bindings.values()].find(b => b.chart === chart && !b.expired)?.info
+  }
+
+  locateReport(input: Input<'study_locate'>, chart: Chart, saved: SnapshotBar) {
+    if (this.closed || !this.grants.has('reports') || !this.grants.has('locate'))
+      throw new ApplicationError('PERMISSION_DENIED', '未授权报告定位')
+    if (this.identify(chart)?.chartRef !== input.chartRef) throw new ApplicationError('STALE_REF', '报告来源图格已变化')
+    return this.reveal(input.chartRef, input.expectedRevision, saved.time, saved)
+  }
+
   private locate(input: Input<'chart_locate'>): Output<'chart_locate'> {
     const { chartRef, snapshotRef, timeMs, expectedRevision } = input
+    return this.reveal(chartRef, expectedRevision, timeMs, this.snapshots.find(snapshotRef, chartRef, timeMs))
+  }
+
+  private reveal(chartRef: string, expectedRevision: number, timeMs: number, saved: SnapshotBar) {
     const { chart, info } = this.resolve(chartRef)
     if (!info.active) throw new ApplicationError('NOT_READY', '请先激活目标图格')
-    const saved = this.snapshots.find(snapshotRef, chartRef, timeMs)
+
     if (info.revision !== expectedRevision) throw new ApplicationError('VERSION_CONFLICT', '图格版本不一致')
     const bar = chartBar(chart, timeMs)
     if (!bar) throw new ApplicationError('BAR_NOT_LOADED', '目标 K 线尚未加载')
@@ -236,6 +253,7 @@ export class ApplicationSession {
         return this.snapshots.capture(info, chart.getData(), input, this.now())
       }
       case 'chart_locate': return this.locate(tools.chart_locate.input.parse(args))
+      default: throw new ApplicationError('NOT_READY', '需要工作台上下文')
     }
   }
 

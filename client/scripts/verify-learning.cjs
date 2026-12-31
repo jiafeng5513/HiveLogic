@@ -25,7 +25,7 @@ if (!process.versions.electron) {
     }
     const reading = process.argv.includes('--research') ? 'research' : process.argv.includes('--structure') ? 'structure' : process.argv.includes('--reading') ? 'reading' : null
     for (const phase of process.argv.includes('--center') ? ['center'] : exercises ? ['practice', 'reopen'] : reading ? [reading] : onboarding ? ['onboarding'] : lab ? ['lab'] : workbench ? ['workbench'] : ['read', 'resume']) {
-      const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, phase, ...process.argv.filter(arg => ['--breakout', '--pine', '--application', '--mcp', '--codex', '--cutoff', '--tools'].includes(arg))],
+      const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, phase, ...process.argv.filter(arg => ['--breakout', '--pine', '--application', '--mcp', '--codex', '--cutoff', '--tools', '--context'].includes(arg))],
         { stdio: 'inherit', timeout: process.argv.includes('--codex') ? 610000 : reading || lab ? 240000 : 45000 })
       assert.equal(child.status, 0, phase)
       assert.ok(fs.existsSync(join(root, phase + '.passed')), phase + ' did not finish')
@@ -112,12 +112,14 @@ if (lab || phase === 'workbench') {
     }
   }
   fs.cpSync(book, copy, { recursive: true })
-  if (onboarding) {
+  if (onboarding || process.argv.includes('--context')) {
     // app.getAppPath() is isolated too. Use the same Pyright entry point as development.
     const server = join(root, 'client/node_modules/pyright')
     fs.mkdirSync(server, { recursive: true })
     fs.writeFileSync(join(server, 'langserver.index.js'),
       'require(' + JSON.stringify(require.resolve('pyright/langserver.index.js')) + ')')
+  }
+  if (onboarding) {
     for (const id of ['candles-reading', 'price-structure', 'candlestick-basics']) {
       fs.cpSync(resolve('../courses', id), join(root, 'courses', id), { recursive: true })
       fs.cpSync(resolve('../courses', id), join(workspace, 'courses', id), { recursive: true })

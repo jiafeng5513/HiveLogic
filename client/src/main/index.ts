@@ -294,7 +294,7 @@ function createWindow(): void {
 
   mainWindow.webContents.setBackgroundThrottling(false)
   const owner = mainWindow.webContents
-  if (is.dev && process.platform === 'darwin') installBridge(owner)
+  if (is.dev && process.platform === 'darwin') installBridge(owner, root => watchedIndicatorsDir === resolve(root, 'indicators'))
   // Electron cannot await beforeunload. Ask this window to drain its own
   // exercise queue before retrying the native close (including Cmd+Q).
   let ready = false, pending = false, approved = false, quitting = false

@@ -31,11 +31,12 @@ import {
 import type { Bridge, Request, PairState } from '../shared/application/bridge'
 
 const bridge: Bridge = {
+  readSource: (profile, root, path) => ipcRenderer.invoke('hl:source', profile, root, path),
   control: (action, profile) => ipcRenderer.invoke('hl:control', action, profile),
   listen(onState, run) {
     const state = (_: unknown, value: PairState | null) => onState(value)
-    const request = (_: unknown, value: Request) => {
-      ipcRenderer.send('hl:reply', { id: value.id, profile: value.profile, result: run(value) })
+    const request = async (_: unknown, value: Request) => {
+      ipcRenderer.send('hl:reply', { id: value.id, profile: value.profile, result: await run(value) })
     }
     ipcRenderer.on('hl:state', state).on('hl:request', request)
     return () => {

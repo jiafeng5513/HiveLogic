@@ -53,7 +53,7 @@ test('stdio discovery, single use, denied writes, grant, replay, redaction and d
       activeChartRef: 'a', permissions: ['read', 'locate'] } }
   })
   const client = await f.connect()
-  assert.deepEqual((await client.listTools()).tools.map(t => t.name), ['app_context','chart_list','market_bars','chart_open','drawing_apply','drawing_clear','indicator_list','indicator_values','chart_locate'])
+  assert.deepEqual((await client.listTools()).tools.map(t => t.name), ['app_context','chart_list','market_bars','chart_open','drawing_apply','drawing_clear','indicator_list','indicator_values','study_list','study_query','study_locate','workspace_read','editor_context','diagnostics_list','chart_locate'])
   assert.equal(existsSync(f.dir + '/ticket'), false)
   const retry = spawnSync(process.execPath, f.args, { encoding: 'utf8', timeout: 2500 })
   assert.equal(retry.status, 1)
@@ -63,6 +63,12 @@ test('stdio discovery, single use, denied writes, grant, replay, redaction and d
   const args = { requestId: 'private', chartRef: 'a', timeMs: 10, expectedRevision: 1, snapshotRef: 's' }
   assert.equal((await call('chart_locate', args)).error.code, 'PERMISSION_DENIED')
   assert.equal((await call('market_bars', { path: 'x' })).error.code, 'INVALID_ARGUMENT')
+  const report = { reportRef: 'private', version: 'v1' }
+  for (const [name, input] of [
+    ['study_list', {}], ['study_query', { ...report, table: 'decisions' }],
+    ['study_locate', { ...report, chartRef: 'a', expectedRevision: 1, requestId: 'move', signalTimeMs: 10, target: 'signal' }],
+    ['workspace_read', {}], ['editor_context', {}], ['diagnostics_list', {}]
+  ]) assert.equal((await call(name, input)).error.code, 'PERMISSION_DENIED', name)
   assert.ok(f.server.grant())
   assert.deepEqual((await call('app_context')).data.permissions, ['read', 'locate'])
   assert.ok((await call('chart_locate', args)).ok)
@@ -130,7 +136,7 @@ test('a leaked alias does not redeem a second client, even with the consumed tic
   await once(s, 'connect')
   s.write(JSON.stringify({ token: f.token, version: '0.1' }) + '\n')
   await once(s, 'close')
-  assert.equal((await client.listTools()).tools.length, 9)
+  assert.equal((await client.listTools()).tools.length, 15)
 })
 
 test('stale pairing files and unsafe permissions cannot revive an abandoned instance', t => {

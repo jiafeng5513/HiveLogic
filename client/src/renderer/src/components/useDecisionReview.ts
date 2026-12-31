@@ -1,12 +1,13 @@
 import { computed, ref, shallowRef, watch, type Ref } from 'vue'
 import type { Chart, CrosshairMovePayload } from '@tradecanvas/chart'
 import { STUDY_PAGE_SIZE as size, type StudyDecision, type StudyPage, type StudyReport } from '@shared/ipc'
+import { comparisonsFor, matchDecisions } from '../application/decisions'
 import { chartBar } from '../application/chart'
 import { normalizeBarTime } from '../python/seriesCache'
 
 export function useDecisionReview(
   report: Ref<StudyReport | undefined>, enabled: Ref<boolean>, pageIndex: Ref<number>,
-  page: Ref<StudyPage | undefined>
+  page: Ref<StudyPage | undefined>, interval: () => number
 ) {
   const chart = shallowRef<Chart>()
   const table = ref<HTMLTableElement>()
@@ -15,28 +16,9 @@ export function useDecisionReview(
   const locked = ref(false)
   const excluded = ref(false)
   const outcomeFilter = ref('')
-  // Compare the unfiltered replay, never the next five matches or the live chart.
-  const comparisons = computed(() => {
-    const rows = report.value?.decisionIndex
-    if (!rows?.length) return
-    const byTime = new Map<number, { label: string; close: number; later?: number }>()
-    for (const [i, { time, close }] of rows.entries()) {
-      // Older SDKs omit closes. Never infer missing values from the live chart.
-      if (close === undefined) return
-      const later = rows[i + 5]?.close
-      const label = later === undefined ? '后续不足' : later > close ? '上涨' : later < close ? '下跌' : '持平'
-      byTime.set(time, { label, close, later })
-    }
-    return byTime
-  })
-  const matches = computed(() => {
-    const rows: number[] = []
-    report.value?.decisionIndex.forEach(({ states, time }, i) => {
-      if (outcomeFilter.value && comparisons.value?.get(time)?.label !== outcomeFilter.value) return
-      if (filters.value.every((test, column) => !test || states[column] === test)) rows.push(i)
-    })
-    return rows
-  })
+  const comparisons = computed(() => comparisonsFor(report.value?.decisionIndex ?? [], interval()))
+  const matches = computed(() => matchDecisions(report.value?.decisionIndex ?? [], filters.value,
+    comparisons.value, outcomeFilter.value))
   const positions = computed(() => {
     const index = new Map<number, number>()
     const data = report.value

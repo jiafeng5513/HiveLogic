@@ -10,9 +10,14 @@ export type PairState = {
   open: boolean
   annotate: boolean
   indicators: boolean
+  reports: boolean
+  disk: boolean
+  draft: boolean
+  diagnostics: boolean
   recent: string[]
 }
 export interface Bridge {
-  control(action: 'pair' | 'grant' | 'open' | 'annotate' | 'indicators' | 'revoke', profile: string): Promise<boolean>
-  listen(onState: (state: PairState | null) => void, run: (request: Request) => Result<Tool>): () => void
+  readSource(profile: string, root: string, path: string): Promise<{ text: string; version: string } | null>
+  control(action: 'pair' | 'grant' | 'open' | 'annotate' | 'indicators' | 'reports' | 'draft' | 'disk' | 'diagnostics' | 'revoke', profile: string): Promise<boolean>
+  listen(onState: (state: PairState | null) => void, run: (request: Request) => Result<Tool> | Promise<Result<Tool>>): () => void
 }

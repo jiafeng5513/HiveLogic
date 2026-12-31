@@ -20,6 +20,10 @@ interface Document {
 }
 const documents = new Map<string, Document>()
 export const previewTabs = shallowReactive(new Set<string>())
+export function documentSnapshot(path: string) {
+  const doc = documents.get(id(path))
+  return doc && { model: doc.model, disk: doc.disk, modified: modified(path) }
+}
 export function openText(path: string) {
   return documents.get(id(path))?.model.getValue()
 }

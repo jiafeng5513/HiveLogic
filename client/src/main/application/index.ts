@@ -1,9 +1,10 @@
 import type { WebContents, IpcMainEvent, IpcMainInvokeEvent } from 'electron'
 import type { Reply } from '../../shared/application/bridge'
 import type { Result, Tool } from '../../shared/application/contract'
+import { readSource } from './readSource'
 import { pair } from './pair'
 
-export function installBridge(owner: WebContents) {
+export function installBridge(owner: WebContents, activeRoot: (root: string) => boolean) {
   let current: ReturnType<typeof pair> | undefined
   let pending: { id: string; resolve(result: Result<Tool>): void; reject(): void } | undefined
   // A navigation must not grant a different document a pairing channel.
@@ -22,6 +23,10 @@ export function installBridge(owner: WebContents) {
     if (!valid(e) || !current || current.profile !== reply?.profile || pending?.id !== reply.id) return
     pending?.resolve(reply.result)
     pending = undefined
+  })
+  owner.ipc.handle('hl:source', (e, profile, root, path) => {
+    if (!valid(e) || !current || current.profile !== profile) return null
+    try { return activeRoot(root) ? readSource(root, path) : null } catch { return null }
   })
   owner.ipc.handle('hl:control', (e, action, profile) => {
     if (!valid(e)) return false
@@ -44,6 +49,7 @@ export function installBridge(owner: WebContents) {
     if (!current || current.profile !== profile) return false
     if (action === 'grant') return current.grant()
     if (action === 'open' || action === 'annotate' || action === 'indicators') return current.grant(action)
+    if (action === 'reports' || action === 'disk' || action === 'draft' || action === 'diagnostics') return current.grant(action)
     if (action !== 'revoke') return false
     revoke()
     return true

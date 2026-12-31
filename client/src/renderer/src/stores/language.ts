@@ -7,6 +7,10 @@ import type { LanguageOperation, LanguageStatus } from '../../../shared/language
 export const languageStatus = shallowRef<LanguageStatus>()
 export const paths = shallowReactive(new Map<editor.ITextModel, string>())
 const revisions = new Map<string, number>()
+const published = new Map<string, number>()
+export function diagnosticsCurrent(path: string) {
+  return published.has(path) && published.get(path) === revisions.get(path)
+}
 let revision = 0
 export const checkLevel = shallowRef<CheckLevel>('basic')
 export function invalidateLanguageQueries() { revision++ }
@@ -19,6 +23,7 @@ export function installDiagnostics() {
   })
   window.api.onDiagnostics(data => {
     if (data.root !== root || revisions.get(data.path) !== data.revision) return
+    if (data.revision !== undefined) published.set(data.path, data.revision)
     const selected = selectedProblem.value
     if (selected?.path === data.path) {
       selectedProblem.value = data.problems.find(p => p.line === selected.line &&
@@ -29,6 +34,7 @@ export function installDiagnostics() {
   })
 }
 function clearProblems() {
+  published.clear()
   byFile.clear()
   selectedProblem.value = undefined
 }
@@ -67,7 +73,7 @@ function sync(path: string, model?: editor.ITextModel) {
   if (!root || !/\.pyi?$/i.test(path)) return
   revision++
   if (model) revisions.set(path, revision)
-  else revisions.delete(path)
+  else { revisions.delete(path); published.delete(path) }
   void send({ kind: 'sync', path, text: model?.getValue() ?? null, revision: revisions.get(path) })
 }
 
