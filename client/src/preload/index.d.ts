@@ -27,6 +27,7 @@ import type {
 } from '../shared/ipc'
 
 export type HiveLogicApi = {
+  bridge: import('../shared/application/bridge').Bridge
   onExerciseFlush: (flush: () => Promise<boolean>) => () => void
   language: (root: string, op: LanguageOperation) => Promise<LanguageResult>
   onDiagnostics: (callback: (data: import('../shared/language').Diagnostics) => void) => void

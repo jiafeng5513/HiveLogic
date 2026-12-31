@@ -5,6 +5,7 @@ const { tmpdir } = require('node:os')
 const fs = require('node:fs')
 const assert = require('node:assert/strict')
 if (!process.versions.electron) {
+  process.env.HL_TEST_NODE = process.execPath
   const root = fs.mkdtempSync(join(tmpdir(), 'hive-learning-'))
   try {
     if (process.argv.includes('--desktop')) {
@@ -24,8 +25,8 @@ if (!process.versions.electron) {
     }
     const reading = process.argv.includes('--research') ? 'research' : process.argv.includes('--structure') ? 'structure' : process.argv.includes('--reading') ? 'reading' : null
     for (const phase of process.argv.includes('--center') ? ['center'] : exercises ? ['practice', 'reopen'] : reading ? [reading] : onboarding ? ['onboarding'] : lab ? ['lab'] : workbench ? ['workbench'] : ['read', 'resume']) {
-      const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, phase, ...process.argv.filter(arg => ['--breakout', '--pine', '--application'].includes(arg))],
-        { stdio: 'inherit', timeout: reading || lab ? 240000 : 45000 })
+      const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, phase, ...process.argv.filter(arg => ['--breakout', '--pine', '--application', '--mcp', '--codex', '--cutoff'].includes(arg))],
+        { stdio: 'inherit', timeout: process.argv.includes('--codex') ? 610000 : reading || lab ? 240000 : 45000 })
       assert.equal(child.status, 0, phase)
       assert.ok(fs.existsSync(join(root, phase + '.passed')), phase + ' did not finish')
     }
@@ -208,6 +209,8 @@ app.on('browser-window-created', (_, win) => {
             const cases = fs.readFileSync(join(root, 'cases.json'), 'utf8')
             console.log(await win.webContents.executeJavaScript('window.checkResearch(' + cases + ')'))
           }
+        } else if (process.argv.includes('--mcp')) {
+          await require('./mcp-check.cjs')(win, root, process.argv.includes('--codex'))
         } else if (process.argv.includes('--application')) {
           console.log(await win.webContents.executeJavaScript('window.checkApplication()'))
         } else if (process.argv.includes('--pine')) {
@@ -256,7 +259,7 @@ app.on('browser-window-created', (_, win) => {
 setTimeout(() => {
   console.error('Learning test timeout', phase)
   app.quit()
-}, visual || lab ? 225000 : 38000).unref()
+}, process.argv.includes('--codex') ? 600000 : visual || lab ? 225000 : 38000).unref()
 require('../out/main/index.js')
 
 async function exercise(phase, experiments) {

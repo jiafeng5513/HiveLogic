@@ -491,3 +491,56 @@ window.checkApplication = async () => {
   return 'Application OK: two cells, 80 bars, cursor #61, missing time, revised close, session closed in ' +
     Math.round(performance.now() - started) + ' ms'
 }
+
+window.prepareMcp = async (cell, grant, cutoff) => {
+  await wait('workspace', () => ws.state.current && tabs.state.workspacePath)
+  const id = tabs.openChartTab('BTCUSDT', { paneMode: 'grid', gridLayout: '1x2', forceNew: true, focus: true })
+  const host = await wait('grid', () => chartHosts.get(id)?.cellCount() === 2 && chartHosts.get(id))
+  const target = host.widgetAt(cell).getChart()
+  const other = host.widgetAt(1-cell).getChart()
+  const shift = cell ? (50 + Math.floor(Math.random() * 300)) * 86400000 : 0
+  const bars = breakoutBars().map(b => ({ ...b, time: b.time + shift }))
+  target.setData(cutoff ? bars.slice(0, 61) : bars)
+  other.setData(breakoutBars().slice(0, 40))
+  host.activateCell(cell)
+  target.setVisibleRange(bars[0].time, bars[12].time)
+  other.fitContent()
+  await wait('offscreen', () => target.getVisibleTimeRange()?.to < bars[60].time && activeSource().cell === cell)
+  await new Promise(resolve => setTimeout(resolve, 800))
+  const untouched = JSON.stringify(other.getVisibleTimeRange())
+  const before = JSON.stringify(target.getVisibleTimeRange())
+  const button = name => document.querySelector('[data-mcp="' + name + '"]')
+  await wait('MCP button', () => button('open'))
+  button('open').click()
+  await wait('ready for pairing', () => button('pair'))
+  button('pair').click()
+  const code = await wait('profile', () => button('grant')?.closest('dialog').querySelector('code').textContent)
+  const log = button('grant').closest('dialog').querySelector('pre')
+  const trace = new MutationObserver(() => console.log('[research] ' + log.textContent.split('\n').slice(-1)[0] + ' ' + log.textContent.split('\n')[0]))
+  trace.observe(log, { subtree: true, childList: true, characterData: true })
+  let hit, hits = 0
+  target.on('crosshairSync', ({payload}) => {
+    if (payload.bar) { hit = payload.bar; hits++ }
+  })
+  window.grantMcp = () => {
+    if (JSON.stringify(target.getVisibleTimeRange()) !== before) throw Error('moved before grant')
+    button('grant').click()
+  }
+  if (grant) window.grantMcp()
+  button('hide').click()
+  window.mcpEvidence = async () => {
+    await wait('closed', () => button('pair'))
+    trace.disconnect()
+    const range = target.getVisibleTimeRange()
+    if (cutoff) {
+      if (hits || JSON.stringify(range) !== before || JSON.stringify(other.getVisibleTimeRange()) !== untouched)
+        throw Error('Read-only query moved a chart')
+      return bars[60].time
+    }
+    if (hits !== 1 || hit?.time !== bars[60].time || hit.close !== 110 ||
+        range.to < hit.time || range.from > hit.time || JSON.stringify(other.getVisibleTimeRange()) !== untouched)
+      throw Error('MCP cursor or viewport mismatch: ' + JSON.stringify({hits,hit,range,untouched, after: other.getVisibleTimeRange()}))
+    return hit.time
+  }
+  return code.split(' ')[1]
+}

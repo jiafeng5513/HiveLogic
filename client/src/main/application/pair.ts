@@ -1,0 +1,131 @@
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer, type Socket } from 'node:net'
+import { z } from 'zod'
+import { tools, version, type Tool, type Result } from '../../shared/application/contract'
+import type { PairState, Request } from '../../shared/application/bridge'
+import { directory, limit, receive } from '../../shared/application/socket'
+
+const hello = z.strictObject({ version: z.literal(version), token: z.uuid() })
+const invoke = z.strictObject({ name: z.enum(Object.keys(tools) as [Tool, ...Tool[]]), args: z.unknown(), protocol: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() })
+const failure = (code: string) => ({ ok: false, error: { code, message: code, retryable: false } })
+
+export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
+  notify: (state: PairState | null) => void, lifetime = 300000, timeout = 5000) {
+  const profile = randomUUID()
+  const token = randomUUID()
+  const dir = directory(profile)
+  const state: PairState = { profile, connected: false, locate: false, expires: Date.now() + lifetime, recent: [] }
+  const peers = new Set<Socket>()
+  let closed = false
+  let busy = false
+  let client: Socket | undefined
+  const receipts = new Map<string, { args: string; reply: unknown }>()
+  const server = createServer(socket => {
+    if (closed || peers.size >= 4) return void socket.destroy()
+    peers.add(socket)
+    socket.on('error', () => socket.destroy())
+    socket.once('close', () => {
+      peers.delete(socket)
+      if (client === socket) close()
+    })
+    socket.setTimeout(timeout, () => socket.destroy())
+    receive(socket, 4096, frame => {
+      if (closed || Date.now() >= state.expires) return close()
+      if (socket !== client) {
+        const auth = hello.safeParse(frame)
+        if (client || !auth.success || auth.data.token !== token) return void socket.destroy()
+        client = socket
+        state.connected = true
+        socket.setTimeout(0)
+        rmSync(dir + '/ticket', { force: true })
+        notify(state)
+        socket.write('{"paired":true}\n')
+        return
+      }
+      const call = invoke.safeParse(frame)
+      if (!call.success || busy) return close()
+      if (!state.recent.length && call.data.protocol) state.recent.push('MCP ' + call.data.protocol)
+      busy = true
+      void run(call.data.name, call.data.args).catch(close).finally(() => { busy = false })
+    })
+  })
+
+  async function run(name: Tool, raw: unknown) {
+    const start = Date.now()
+    const tool = tools[name]
+    const parsed = tool.input.safeParse(raw)
+    function send(result: unknown, outcome: string) {
+      if (closed || Date.now() >= state.expires) return close()
+      let line = JSON.stringify(result)
+      if (Buffer.byteLength(line) > limit) {
+        outcome = 'LIMIT_EXCEEDED'
+        line = JSON.stringify(failure(outcome))
+      }
+      state.recent = [...state.recent.slice(-15), [name, outcome, Date.now() - start + 'ms',
+        Buffer.byteLength(line) + 'B'].join(' ')]
+      notify(state)
+      client?.write(line + '\n')
+    }
+    function reject(code: string) { send(failure(code), code) }
+    if (!parsed.success) return reject('INVALID_ARGUMENT')
+    const args = parsed.data
+    const locate = tool.permission === 'locate'
+    const key = JSON.stringify(args)
+    const requestId = 'requestId' in args ? args.requestId : undefined
+    const receipt = requestId && receipts.get(requestId)
+    if (receipt) {
+      if (receipt.args !== key) return reject('REQUEST_CONFLICT')
+      return send(receipt.reply, 'REPLAY')
+    }
+    if (locate && !state.locate) return reject('PERMISSION_DENIED')
+    const deadline = Math.min(state.expires, start + timeout)
+    let timer: NodeJS.Timeout | undefined
+    try {
+      const result = await Promise.race([
+        dispatch({ id: randomUUID(), profile, deadline, name, args }),
+        new Promise<never>((_, fail) => { timer = setTimeout(fail, deadline - start) })
+      ])
+      if (closed) return
+      if (!result.ok) return send(result, result.error.code)
+      const data = tool.output.parse(result.data)
+      if ('permissions' in data) data.permissions = state.locate ? ['read', 'locate'] : ['read']
+      const reply = { ok: true, data, requestId: result.requestId }
+      if (locate) {
+        state.locate = false
+        if (requestId) receipts.set(requestId, { args: key, reply })
+      }
+      send(reply, 'OK')
+    } catch {
+      reject('TIMEOUT')
+      close()
+    } finally { clearTimeout(timer) }
+  }
+
+  function close() {
+    if (closed) return
+    closed = true
+    clearTimeout(expiry)
+    receipts.clear()
+    server.close()
+    for (const peer of peers) peer.destroy()
+    rmSync(dir, { recursive: true, force: true })
+    notify(null)
+  }
+  mkdirSync(dir, { mode: 0o700 })
+  const expiry = setTimeout(close, lifetime)
+  server.on('error', close)
+  server.listen(dir + '/bridge', () => {
+    if (closed) return
+    try {
+      writeFileSync(dir + '/ticket', JSON.stringify({ token, expires: state.expires }), { mode: 0o600, flag: 'wx' })
+      notify(state)
+    } catch { close() }
+  })
+  return { profile, close, grant() {
+    if (closed || busy || state.locate || Date.now() >= state.expires) return false
+    state.locate = true
+    notify(state)
+    return true
+  } }
+}

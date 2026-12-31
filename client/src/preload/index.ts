@@ -28,7 +28,24 @@ import {
   type WorkspaceTreeNode
 } from '../shared/ipc'
 
+import type { Bridge, Request, PairState } from '../shared/application/bridge'
+
+const bridge: Bridge = {
+  control: (action, profile) => ipcRenderer.invoke('hl:control', action, profile),
+  listen(onState, run) {
+    const state = (_: unknown, value: PairState | null) => onState(value)
+    const request = (_: unknown, value: Request) => {
+      ipcRenderer.send('hl:reply', { id: value.id, profile: value.profile, result: run(value) })
+    }
+    ipcRenderer.on('hl:state', state).on('hl:request', request)
+    return () => {
+      ipcRenderer.off('hl:state', state).off('hl:request', request)
+    }
+  }
+}
+
 const api = {
+  bridge,
   onExerciseFlush: (flush: () => Promise<boolean>) => {
     const listener = async () => {
       let ok = false

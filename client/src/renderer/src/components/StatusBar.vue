@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import McpPair from './McpPair.vue'
+const showBridge = import.meta.env.DEV && window.electron.process.platform === 'darwin'
 import { showProblems } from '../composables/problemNavigation'
 import { counts, problems } from '../stores/problems'
 import { languageStatus, retryLanguage } from '../stores/language'
@@ -50,6 +52,7 @@ function openPythonSettings(): void {
 
 <template>
   <footer class="statusbar">
+    <McpPair v-if="showBridge" />
     <span class="item">版本 {{ appVersion }}</span>
     <button
       type="button"

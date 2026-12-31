@@ -1,0 +1,90 @@
+import { createConnection } from 'node:net'
+import { once } from 'node:events'
+import { Server } from '@modelcontextprotocol/sdk/server/index.js'
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import { ListToolsRequestSchema, CallToolRequestSchema, type Tool as McpTool } from '@modelcontextprotocol/sdk/types.js'
+import { z } from 'zod'
+import { version, tools, type Tool } from '../shared/application/contract'
+import { directory, limit, readTicket, receive } from '../shared/application/socket'
+
+const help: Record<Tool, string> = {
+  app_context: 'Get activeChartRef and current permissions. No arguments.',
+  chart_list: 'List mounted chart cells with market, active flag, chartRef and revision.',
+  market_bars: 'Read loaded OHLCV by chartRef. UTC opening time in ms, [fromMs,toMs), closedOnly defaults true. Page with snapshotRef and cursor only. gapsBeforeMs lists bars after gaps.',
+  chart_locate: 'Reveal an exact opening time on the active chart. Use chartRef, snapshotRef, expectedRevision from snapshot revision, timeMs and a unique requestId. Requires one locate grant.'
+}
+const names = Object.keys(tools) as Tool[]
+function schema(name: Tool): McpTool['inputSchema'] {
+  const source = z.toJSONSchema(tools[name].input, { target: 'draft-7' })
+  // MCP requires an object at the root, including when two argument shapes are valid.
+  if (source.anyOf) {
+    const properties = Object.assign({}, ...source.anyOf.map(s => s.properties))
+    return { type: 'object', properties, anyOf: source.anyOf, additionalProperties: false }
+  }
+  return source as McpTool['inputSchema']
+}
+
+async function main() {
+  const profile = process.argv[2] === '--profile' ? process.argv[3] : ''
+  const token = readTicket(profile)
+  const socket = createConnection(directory(profile) + '/bridge')
+  const server = new Server({ name: 'hivelogic', version }, { capabilities: { tools: {} } })
+  const transport = new StdioServerTransport()
+  let protocol: string | undefined
+  const send = transport.send.bind(transport)
+  transport.send = message => {
+    if ('result' in message && typeof message.result.protocolVersion === 'string')
+      protocol = message.result.protocolVersion
+    return send(message)
+  }
+  let pending: ((reply: Record<string, unknown>) => void) | undefined
+  let timer: NodeJS.Timeout
+  function exchange(value: unknown) {
+    return new Promise<Record<string, unknown>>(resolve => {
+      pending = resolve
+      timer = setTimeout(() => socket.destroy(), 6500)
+      socket.write(JSON.stringify(value) + '\n')
+    })
+  }
+  socket.on('error', () => socket.destroy())
+  socket.on('close', () => process.exit(0))
+  receive(socket, limit, reply => {
+    if (!pending) return void socket.destroy()
+    const resolve = pending
+    pending = undefined
+    clearTimeout(timer)
+    if (typeof reply !== 'object' || !reply || Array.isArray(reply)) return void socket.destroy()
+    resolve(reply as Record<string, unknown>)
+  })
+  socket.setTimeout(5000, () => socket.destroy())
+  await once(socket, 'connect')
+  if (!(await exchange({ token, version })).paired) return void socket.destroy()
+  socket.setTimeout(0)
+  server.onclose = () => socket.destroy()
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: names.map(name => ({ name, description: help[name], inputSchema: schema(name),
+      annotations: { readOnlyHint: tools[name].permission === 'read', destructiveHint: false, openWorldHint: false } }))
+  }))
+  let queue = Promise.resolve()
+  server.setRequestHandler(CallToolRequestSchema, async ({ params }, { signal }) => {
+    const task = queue.then(async () => {
+      const name = params.name as Tool
+      if (signal.aborted || !names.includes(name) || !tools[name].input.safeParse(params.arguments ?? {}).success)
+        return { ok: false, error: { code: 'INVALID_ARGUMENT', message: 'Invalid tool arguments', retryable: false } }
+      const abort = () => socket.destroy()
+      signal.addEventListener('abort', abort, { once: true })
+      try { return await exchange({ name, protocol, args: params.arguments ?? {} }) }
+      finally { signal.removeEventListener('abort', abort) }
+    })
+    queue = task.then(() => {}, () => {})
+    const result = await task
+    return { isError: !result.ok, structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] }
+  })
+  process.stdin.on('end', () => socket.destroy())
+  await server.connect(transport)
+}
+
+main().catch(() => {
+  console.error('HiveLogic pairing unavailable. Open a new pairing in the target workspace.')
+  process.exit(1)
+})

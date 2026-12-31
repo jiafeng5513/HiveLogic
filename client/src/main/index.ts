@@ -1,3 +1,4 @@
+import { installBridge } from './application'
 import { addCourse, catalogue, extractExample, saveProgress, readCourseDirectory, readLesson, removeCourse, idOf } from './courses'
 import type { CourseRequest } from '../shared/courses'
 import { exerciseSummary, exerciseRequest, previewReveal, startExercise } from './exercises'
@@ -293,6 +294,7 @@ function createWindow(): void {
 
   mainWindow.webContents.setBackgroundThrottling(false)
   const owner = mainWindow.webContents
+  if (is.dev && process.platform === 'darwin') installBridge(owner)
   // Electron cannot await beforeunload. Ask this window to drain its own
   // exercise queue before retrying the native close (including Cmd+Q).
   let ready = false, pending = false, approved = false, quitting = false

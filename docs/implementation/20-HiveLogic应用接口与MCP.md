@@ -1,6 +1,6 @@
 # 计划 20 · HiveLogic Application API 与 MCP
 
-**2026-12-31 · 20.1 已验收，20.2 待实施。** 依据[战略共识](../strategy/6-人与智能体共用的研究工作台.md)。已确定应用接口独立建设、原生结构化调用优先、Codex 通过 MCP 先行验证。下文的目录、工具名、传输、限额和拆分是首版工程建议，按实测修订。[20.1 能力清单、架构决策与回归记录](./20.1-应用接口契约与验收.md)列出了已实现的入口。MCP 命令待 20.2 实现。
+**2026-12-31 · 20.1、20.2 已验收，20.3 待实施。** 依据[战略共识](../strategy/6-人与智能体共用的研究工作台.md)。已确定应用接口独立建设、原生结构化调用优先、Codex 通过 MCP 先行验证。下文的目录、工具名、传输、限额和拆分是首版工程建议，按实测修订。[20.1 能力清单、架构决策与回归记录](./20.1-应用接口契约与验收.md)列出了已实现的入口。[20.2 配对与真实 Codex 验收](./20.2-MCP本地桥接与验收.md)记录了实测调用和复验命令。
 
 ## 1. 交付目标
 
@@ -52,18 +52,18 @@ Codex ── MCP / stdio ── 本地 Node 适配进程
 4. 先用无模型测试客户端验证发现、调用与关闭，再给真实 Codex 注册服务。独立进程的 stdout 只输出协议消息，诊断进 stderr 并脱敏。工具列表按契约版本固定，每次调用重新鉴权。能力摘要另列当前可用范围。
 5. Codex 验收时只允许使用 HiveLogic MCP 完成业务操作，禁止从仓库读取固定答案、通过终端改文件、执行页面脚本或代替客户端取行情。测试控制端单独准备样本并收集证据。更换未知时间起点或图格顺序再跑一次，防止记住固定位置。
 
-拟定开发联调步骤，路径按构建产物替换。在独立测试配置中执行，避免改动日常 Codex 配置。
+已验证的隔离入口如下。在客户端目录分步执行。后面三条启动 Electron，按根目录 AGENTS.md 单独申请沙箱外执行。真实会话使用本机已登录的 Codex CLI，配置只在本次进程生效。
 
 ```sh
 cd client
 npm run typecheck
 npm run build
 npm run build:mcp
-# 另行在沙箱外启动隔离 Electron 实例并开启 dev-s1 配对
-codex mcp add hivelogic-dev -- node "$PWD/out/mcp/index.cjs" --profile dev-s1
-codex mcp list
-# 在能发现该服务的 Codex 会话中完成验收后，撤销配对并移除注册
-codex mcp remove hivelogic-dev
+npm run test:mcp
+
+npm run verify:mcp
+npm run verify:mcp -- --codex
+npm run verify:mcp -- --codex --cutoff
 ```
 
 实现时记录实测 Codex、Node、MCP SDK 和协商协议版本，按[Codex MCP 配置](https://developers.openai.com/codex/mcp/)、[MCP 传输规范](https://modelcontextprotocol.io/specification/latest/basic/transports)与[工具规范](https://modelcontextprotocol.io/specification/latest/server/tools)验证实际支持的交集。工具输入声明 schema，返回结构化结果并提供等价的简短文本摘要。协议错误与业务失败分别处理。日志和截图不得含配对秘密。
@@ -84,8 +84,8 @@ codex mcp remove hivelogic-dev
 
 | 阶段 | 工具 | 主要输入 → 可核验结果 |
 | --- | --- | --- |
-| 20.2 | `app_context` | 可选 windowRef → 实例、工作区别名、活动对象、能力及限制 |
-| 20.2 | `chart_list` | 工作区内范围 → chartRef、图格、市场、挂载状态、可见范围及修订 |
+| 20.2 | `app_context` | 空对象 → 契约版本、实例、工作区代次、活动图格、当前权限 |
+| 20.2 | `chart_list` | 空对象 → 配对工作区内 chartRef、图格、市场、挂载状态、可见范围及修订 |
 | 20.2 | `market_bars` | chartRef 或 snapshotRef、范围、closedOnly、游标 → 行情、覆盖、截止时间、快照 |
 | 20.2 | `chart_locate` | chartRef、snapshotRef、timeMs、expectedRevision → 实际命中时间、收盘、可见区、是否固定 |
 | 20.3 | `chart_open`、`drawing_apply`、`drawing_clear` | 明确市场或锚点、所属任务 → 图格、标注 ID、坐标及清理数量 |
@@ -158,10 +158,10 @@ codex mcp remove hivelogic-dev
 
 ### 20.2　首个真实 Codex 闭环
 
-- [ ] 在 HiveLogic 未绑定任何模型的环境中交付配对与授权界面、stdio 适配器和首批四个工具。先只读，再给一次定位权限。验证关闭、错误版本、连接超时、断线、重放及日志脱敏。
-- [ ] 先跑协议客户端，再用真实 Codex 完成第 1 节任务。核对第 61 根确认价 110、此前三根最高 101、第 66 根收盘 100。换图格或时间起点后再做一次，其他图格不动。
-- [ ] 截至第 61 根时尚无完整后续，不能声称已下跌。给出不存在的时间时图表不移动。未授权定位时仍能提供只读证据。
-- [ ] 记录工具调用顺序、失败与重试、耗时、返回大小、额外询问和人工接管次数。此阶段须有真实 Codex 的证据，模拟调用不能代签。复盘后决定工具粒度，再扩大范围。
+- [x] 在 HiveLogic 未绑定任何模型的环境中交付配对与授权界面、stdio 适配器和首批四个工具。先只读，再给一次定位权限。验证关闭、错误版本、连接超时、断线、重放及日志脱敏。
+- [x] 先跑协议客户端，再用真实 Codex 完成第 1 节任务。核对第 61 根确认价 110、此前三根最高 101、第 66 根收盘 100。换图格或时间起点后再做一次，其他图格不动。
+- [x] 截至第 61 根时尚无完整后续，不能声称已下跌。给出不存在的时间时图表不移动。未授权定位时仍能提供只读证据。
+- [x] 记录工具调用顺序、失败与重试、耗时、返回大小、额外询问和人工接管次数。此阶段须有真实 Codex 的证据，模拟调用不能代签。复盘后决定工具粒度，再扩大范围。
 
 ### 20.3　图表操作与指标读取
 
@@ -195,7 +195,7 @@ codex mcp remove hivelogic-dev
 | 普通单测 | `npm run test:application` | schema、授权、时间边界、冲突、快照和幂等，使用测试时钟 |
 | 本机传输 | `npm run test:application-transport` | 私有 Unix 套接字、Node 子进程、撤销与重放 |
 | 协议联调 | `npm run test:mcp` | 真实 stdio 子进程接模拟应用端，检查发现、错误、取消及关闭，不启 Electron |
-| 应用联调 | `npm run verify:application` | 20.1 使用临时 Electron 工作区、内存调用者与独立图表观察器。20.2 再接 MCP 客户端 |
+| 应用联调 | `npm run verify:application` | 20.1 使用临时 Electron 工作区、内存调用者与独立图表观察器。20.2 另用 `npm run verify:mcp` 接入独立 MCP 客户端 |
 | 回归 | 现有 `npm run verify:breakout`、`npm run verify:pine`、`npm run verify:workbench` | 保留 GUI 单独可用的证据。涉及编辑器和教学时追加对应回归 |
 | 真实用户路径 | Codex 对话及脱敏工具记录 | 执行第 1 节三条任务，禁止用脚本冒充真实模型验收 |
 
@@ -206,7 +206,7 @@ codex mcp remove hivelogic-dev
 | 阶段 | 当前状态 | 首个待交付证据 |
 | --- | --- | --- |
 | 20.1 | 已通过 | [双图格分离、80 根快照、第 61 根定位与撤销试验](./20.1-应用接口契约与验收.md) |
-| 20.2 | 未开始 | Codex 仅通过 MCP 找出并定位首个反例 |
+| 20.2 | 已通过 | [真实 Codex 两次定位反例，另验只读与后续不足](./20.2-MCP本地桥接与验收.md) |
 | 20.3～20.6 | 未开始 | 按上文各阶段记录 |
 
 **第一组提交建议**　先用固定 80 根样本写图格身份、快照与精确定位测试。第二步提取现有 GUI 共享服务并跑回归。第三步打通本机只读桥接与授权，再允许定位。每一步能独立停用或回退。
