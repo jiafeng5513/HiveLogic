@@ -129,12 +129,16 @@ export async function drawingProbe(charts) {
   await frames()
   check(original === readout(), 'resize changed anchors')
   const before = at(4, 102)
-  for (let i = 0; i < 3; i++) {
+  const spacing = at(5).x - before.x
+  // Emulated DPR can amplify wheel deltas. Stop before the ray leaves the plot.
+  for (let i = 0; i < 3 && at(5).x - at(4).x < spacing * 1.3; i++) {
     await window.api.mouse({ type: 'mouseWheel', ...before, modifiers: 2, deltaX: 0, deltaY: -120 })
+    await frames()
   }
-  await frames()
+  check(at(5).x - at(4).x > spacing, 'practice zoom')
   const zoomed = at(4, 102)
   const blank = at(4, 110)
+  check(plot.contains(document.elementFromPoint(blank.x, blank.y)), 'pan start outside plot')
   await draw(blank, { ...blank, x: blank.x + 28 })
   // TradeCanvas keeps panning after a quick drag. Wait for the plotted bar
   // to settle before clicking it, rather than targeting a stale screen x.

@@ -77,6 +77,17 @@ app.whenReady().then(async () => {
     await win.loadFile(join(root, 'index.html'))
     const debug = win.webContents.debugger
     debug.attach('1.3')
+    const requestedDpr = Number(process.env.HIVE_COURSE_DPR)
+    if (process.env.HIVE_COURSE_DPR) {
+      assert.ok(Number.isFinite(requestedDpr) && requestedDpr > 0, 'Invalid HIVE_COURSE_DPR')
+      // macOS can keep the native Retina scale despite force-device-scale-factor.
+      if (await win.webContents.executeJavaScript('devicePixelRatio') !== requestedDpr) {
+        console.log('Emulating course DPR', requestedDpr)
+        await debug.sendCommand('Emulation.setDeviceMetricsOverride', {
+          width: 0, height: 0, mobile: false, deviceScaleFactor: requestedDpr
+        })
+      }
+    }
     ipcMain.handle('snapshot', async () => {
       if (process.env.HIVE_COURSE_SNAPSHOT === '1') {
         require('node:fs').mkdirSync(resolve('release'), { recursive: true })
@@ -106,6 +117,7 @@ app.whenReady().then(async () => {
     result.gcHeapMiB = [baseline, await heap()]
     result.listeners = [before, await listeners()]
     console.log(JSON.stringify({ ...result, requests }))
+    if (requestedDpr) assert.equal(result.practice.devicePixelRatio, requestedDpr)
     assert.equal(result.reader, true)
     assert.equal(result.full, true)
     assert.deepEqual(requests, [])

@@ -15,7 +15,7 @@ const { exerciseSummary, exerciseRequest, startExercise, previewReveal } = await
 const { createWriter } = await load('src/renderer/src/learning/exerciseSession.ts')
 const templates = resolve('../courses')
 const id = 'candlestick-basics'
-const { snapAnchor, translate, safeText, measurement, validShape, drawingHistory } =
+const { snapAnchor, translate, safeText, measurement, measurementLabelX, validShape, drawingHistory } =
   await load('src/renderer/src/learning/drawings.ts')
 
 test('lesson snapping clamps to actual bars, compares screen distances and keeps the raw field', () => {
@@ -30,6 +30,16 @@ test('lesson snapping clamps to actual bars, compares screen distances and keeps
     assert.deepEqual(snapAnchor([flat, bar], scale, point, snap), { time: bar.time, price: bar[snap], snap })
   }
   assert.deepEqual(snapAnchor([flat, bar], scale, { x: -4, y: 10 }, 'free'), { time: 0, price: Math.sqrt(10) })
+})
+
+test('measurement captions clear the last candle on narrow charts and stay inside the plot', () => {
+  for (const width of [137, 153]) {
+    const x = measurementLabelX(0, 314, 258, width)
+    assert.ok(x >= 0 && x + width <= 258 - 16)
+  }
+  assert.equal(measurementLabelX(10, 330, 50, 140), 66)
+  assert.equal(measurementLabelX(10, 210, 100, 160), 50)
+  assert.equal(measurementLabelX(10, 210, 120, 160), 10)
 })
 
 test('measurement and translation use bar indices across gaps, moving all points without distortion', () => {

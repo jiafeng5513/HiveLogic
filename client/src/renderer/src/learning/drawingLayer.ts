@@ -1,5 +1,5 @@
 import { overlayScale, type ChartPlugin, type FrameScale } from '@tradecanvas/chart'
-import { measurement, type Anchor, type Drawing, type Point } from './drawings'
+import { measurement, measurementLabelX, type Anchor, type Drawing, type Point } from './drawings'
 
 type Segment = [Point, Point]
 type Box = Point & { width: number; height: number }
@@ -90,7 +90,9 @@ export function drawingLayer(index: Map<number, number>, scene: () => Scene) {
         const anchor = handles[handles.length - 1]
         if (label && contains(box, anchor)) {
           const width = Math.min(box.width, ctx.measureText(label).width + 12)
-          const x = Math.max(box.x, Math.min(anchor.x + 5, box.x + box.width - width))
+          const x = item.kind === 'measure'
+            ? measurementLabelX(box.x, box.x + box.width, anchor.x, width)
+            : Math.max(box.x, Math.min(anchor.x + 5, box.x + box.width - width))
           const top = Math.max(box.y, Math.min(anchor.y - 26, box.y + box.height - 22))
           let y = top
           const occupied = (row: number) => captions.some(c =>

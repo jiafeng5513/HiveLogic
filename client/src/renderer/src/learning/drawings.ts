@@ -25,6 +25,15 @@ export function describePoint(p: Anchor) {
   return `${stamp} UTC · ${snaps[p.snap ?? 'free']} ${p.price}`
 }
 
+// Keep the measured candle visible when a label would overlap the price axis.
+export function measurementLabelX(left: number, right: number, anchor: number, width: number) {
+  const gap = 16
+  if (anchor + gap + width <= right) return anchor + gap
+  if (anchor - gap - width >= left) return anchor - gap - width
+  // Neither side fits. Pin to the edge with more room.
+  return anchor - left >= right - anchor ? left : right - width
+}
+
 export function measurement([a, b]: Anchor[], index: Map<number, number>) {
   const gap = Math.abs(index.get(a.time)! - index.get(b.time)!)
   const difference = b.price - a.price
