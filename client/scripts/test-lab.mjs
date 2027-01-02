@@ -92,3 +92,19 @@ test('approved SDK jobs, timeout, cancellation and termination',async t=>{
   for(let i=0;!f.ended && i<100;i++) await new Promise(resolve=>setTimeout(resolve,20))
   assert.equal(f.status,'cancelled')
 })
+
+test('unavailable temporary storage does not strand a queued job or block the next run', async t => {
+  const jobs = new Jobs(python)
+  t.after(()=>jobs.close())
+  const key = process.platform === 'win32' ? 'TEMP' : 'TMPDIR'
+  const previous = process.env[key]
+  try {
+    process.env[key] = join(dir,'missing-parent')
+    assert.throws(()=>jobs.start(args,page),{code:'NOT_READY'})
+  } finally {
+    if (previous === undefined) delete process.env[key]
+    else process.env[key] = previous
+  }
+  const run = jobs.start(args,page).data
+  assert.equal((await finish(jobs,run.runId)).data.status,'succeeded')
+})

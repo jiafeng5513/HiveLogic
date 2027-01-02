@@ -797,3 +797,82 @@ window.prepareLab = async real => {
   }
   return code.split(' ')[1]
 }
+
+// Reuse the same two live charts for every connection. Count only the
+// listeners installed after both charts and the editor have settled.
+window.prepareStability = async () => {
+  await wait('workspace', () => ws.state.pythonStatus === 'running' && ws.state.indicators.some(i=>i.name==='demo.py'))
+  const path = ws.state.indicators.find(i=>i.name==='demo.py').path
+  ws.openEditorFile(path)
+  const model = await wait('editor',()=>editor.getModel(Uri.file(path)))
+  const original = model.getValue()
+  const id = tabs.openChartTab('BTCUSDT', { paneMode:'grid', gridLayout:'1x2', forceNew:true, focus:true })
+  const host = await wait('grid',()=>chartHosts.get(id)?.cellCount()===2 && chartHosts.get(id))
+  const charts = [0,1].map(i=>host.widgetAt(i).getChart())
+  const bars = breakoutBars()
+  for(const [i,chart] of charts.entries()) {
+    chart.setData(bars.map(b=>({...b,volume:10+i})))
+    chart.setVisibleRange(bars[40].time,bars[70].time)
+  }
+  const ctl = key=>document.querySelector('[data-mcp="'+key+'"]')
+  const choose = async cell=>{
+    host.activateCell(cell)
+    await wait('active cell',()=>activeSource().cell===cell)
+  }
+  await choose(0)
+  await new Promise(resolve=>setTimeout(resolve,800))
+  const listeners = []
+  for(const chart of charts) {
+    for(const method of ['on','off']) {
+      const original = chart[method].bind(chart)
+      chart[method] = (event,fn,...args)=>{
+        if(['symbolChange','timeframeChange','crosshairSync'].includes(event)){
+          if(method==='on') listeners.push({chart,event,fn})
+          else {
+            const index = listeners.findIndex(l=>l.chart===chart && l.event===event && l.fn===fn)
+            if(index>=0) listeners.splice(index,1)
+          }
+        }
+        return original(event,fn,...args)
+      }
+    }
+  }
+  const layers = ()=>charts.map(c=>c.plugins.list().filter(p=>pluginKey(p).includes('task-notes-')).length)
+  window.stability = {
+    async pair(cell) {
+      ws.openEditorFile(path)
+      await wait('current file',()=>ws.state.activeEditorPath===path)
+      ctl('open').click()
+      ctl('pair').click()
+      const code = await wait('profile',()=>ctl('grant')?.closest('dialog').querySelector('code').textContent)
+      tabs.setActive(id)
+      await choose(cell)
+      return code.split(' ')[1]
+    },
+    async grant(cell) {
+      for(const name of ['disk','write','annotate','execute']) {
+        if(!ctl(name) || ctl(name).disabled) throw Error('missing or retained grant '+name)
+        ctl(name).click()
+        await wait('grant '+name,()=>ctl(name).disabled)
+      }
+      await choose(cell)
+    },
+    live:()=>({layers:layers(),listeners:listeners.length}),
+    revoke:()=>ctl('revoke').click(),
+    async closed() {
+      await wait('connection release',()=>ctl('pair') && !ctl('revoke'))
+      ctl('hide').click()
+      if(model.isDisposed() || model.getValue()!==original || ws.state.pythonStatus!=='running')
+        throw Error('original editor or Python service disturbed')
+      return {layers:layers(),listeners:listeners.length,canvases:document.querySelectorAll('canvas').length}
+    },
+    async normal() {
+      await choose(0)
+      const before = JSON.stringify(charts[1].getVisibleTimeRange())
+      charts[0].setVisibleRange(bars[4].time,bars[16].time)
+      await wait('manual range',()=>charts[0].getVisibleTimeRange()?.to<bars[40].time)
+      await choose(1)
+      return before===JSON.stringify(charts[1].getVisibleTimeRange()) && !ctl('revoke') && !listeners.length
+    }
+  }
+}

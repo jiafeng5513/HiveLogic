@@ -81,11 +81,15 @@ export class Jobs {
       scriptVersion: hash(script), dataVersion: hash(JSON.stringify(page.bars)),
       changeId: indicator ? args.changeId : undefined, logs: ['queued'] }
     const entry: Entry = { run }
-    this.entries.set(runId,entry)
-    const dir = mkdtempSync(join(tmpdir(),'hl-run-'))
-    const clean = () => rmSync(dir,{force:true,recursive:true,maxRetries:3})
+    // Publish the job only after creating its private directory and starting
+    // the child. A setup failure must not consume a slot or strand the queue.
+    let dir: string | undefined
+    const clean = () => {
+      if (dir) rmSync(dir,{force:true,recursive:true,maxRetries:3})
+    }
     let child
     try {
+      dir = mkdtempSync(join(tmpdir(),'hl-run-'))
       const folder = join(dir, indicator ? 'indicators' : 'strategies')
       mkdirSync(folder)
       writeFileSync(join(folder, indicator ? 'demo.py' : 'breakout.py'),script,{ flag:'wx',mode:0o600 })
@@ -94,10 +98,10 @@ export class Jobs {
         env:{ SystemRoot:process.env.SystemRoot, TEMP:dir, TMP:dir, TMPDIR:dir, PATH:process.env.PATH }
       })
     } catch {
-      clean()
-      this.entries.delete(runId)
-      throw new ApplicationError('NOT_READY','运行进程启动失败')
+      try { clean() } catch { console.warn('Temporary MCP run cleanup failed') }
+      throw new ApplicationError('NOT_READY','无法创建运行目录或启动进程，请检查临时目录和解释器')
     }
+    this.entries.set(runId,entry)
     entry.child = child
     const timer = setTimeout(() => this.stop(entry,'timed_out'), this.timeout)
     let buffer = '', bytes = 0

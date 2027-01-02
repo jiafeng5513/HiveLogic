@@ -120,7 +120,9 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
     receipts.clear()
     server.close()
     for (const peer of peers) peer.destroy()
-    rmSync(dir, { recursive: true, force: true })
+    // A locked ticket must never prevent revocation or stop job teardown.
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 2 }) }
+    catch { console.warn('Temporary MCP pairing cleanup failed') }
     notify(null)
   }
   mkdirSync(dir, { mode: 0o700 })
