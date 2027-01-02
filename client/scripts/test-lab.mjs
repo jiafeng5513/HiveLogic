@@ -1,6 +1,6 @@
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { build } from 'esbuild'
@@ -42,6 +42,22 @@ test('copy preview, version checks, recovery point, tamper and cleanup', t => {
   copies.close()
   assert.ok(!existsSync(copies.base))
 })
+
+test('macOS system temp alias permits a copy but a redirected workspace does not',
+  { skip: process.platform !== 'darwin' }, t => {
+    const root = mkdtempSync('/tmp/hl-copy-test-')
+    t.after(() => rmSync(root, {recursive:true, force:true}))
+    const copies = new Copies()
+    t.after(() => copies.close())
+    const workspace = join(root, 'workspace')
+    mkdirSync(join(workspace, 'indicators'), {recursive:true})
+    writeFileSync(join(workspace, path), 'bad')
+    const preview = base => copies.preview(base, path, hash('bad'), 'bad', 'good')
+    const p = preview(workspace)
+    symlinkSync(root, join(root, 'link'))
+    assert.throws(() => preview(join(root, 'link', 'workspace')), {code:'PERMISSION_DENIED'})
+    assert.equal(copies.commit(p.changeId, p.version, false).phase, 'applied')
+  })
 
 const { Jobs } = require(join(dir,'jobs.js'))
 const { demo } = require(join(dir,'reviewed.js'))

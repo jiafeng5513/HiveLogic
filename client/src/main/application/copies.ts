@@ -8,18 +8,27 @@ import { readSource } from './readSource'
 export const hash = (text: string) => createHash('sha256').update(text).digest('hex')
 const conflict = (message: string): never => { throw new ApplicationError('VERSION_CONFLICT', message) }
 
+// macOS exposes /var and /tmp through system links. Reject any further redirection.
+function isDirectDirectory(path: string) {
+  if (!lstatSync(path).isDirectory()) return false
+  const absolute = resolve(path)
+  const actual = realpathSync(absolute)
+  return actual === absolute || (process.platform === 'darwin' &&
+    /^\/(var|tmp)\//.test(absolute) && actual === '/private' + absolute)
+}
+
 export class Copies {
   private readonly base = mkdtempSync(join(tmpdir(), 'hl-copy-'))
   private readonly changes = new Map<string, { path: string; root: string; version: string; next: string; phase: 'preview'|'applied'|'reverted' }>()
   private closed = false
 
   private check(dir: string) {
-    if (this.closed || [this.base, dir].some(p => !lstatSync(p).isDirectory() || realpathSync(p) !== resolve(p)))
+    if (this.closed || [this.base, dir].some(p => !isDirectDirectory(p)))
       conflict('副本目录已改变')
   }
 
   private source(root: string, path: string, version: string) {
-    if (!path.startsWith('indicators/') || realpathSync(root) !== resolve(root) || !lstatSync(root).isDirectory())
+    if (!path.startsWith('indicators/') || !isDirectDirectory(root))
       throw new ApplicationError('PERMISSION_DENIED', '仅允许已共享的指标')
     const source = readSource(root, path)
     if (source.version !== version) conflict('源文件已变更，请重新共享')
