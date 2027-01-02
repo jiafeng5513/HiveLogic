@@ -1,7 +1,7 @@
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
@@ -92,7 +92,17 @@ test('disk versions, traversal, links and file size limits', () => {
   const old = readSource(dir,path)
   writeFileSync(join(dir,path),'other')
   assert.notEqual(readSource(dir,path).version,old.version)
-  symlinkSync(join(dir,path),join(dir,'indicators/link.py'))
+  if (process.platform === 'win32') {
+    // File symlinks require SeCreateSymbolicLinkPrivilege. Exercise both a
+    // real reparse point on the path and a multiply linked regular file.
+    mkdirSync(join(dir,'other'))
+    writeFileSync(join(dir,'other/demo.py'),'outside')
+    symlinkSync(join(dir,'other'),join(dir,'indicators/alias'),'junction')
+    assert.throws(() => readSource(dir,'indicators/alias/demo.py'))
+    linkSync(join(dir,path),join(dir,'indicators/link.py'))
+    assert.throws(() => readSource(dir,path))
+    rmSync(join(dir,'indicators/link.py'))
+  } else symlinkSync(join(dir,path),join(dir,'indicators/link.py'))
   for (const bad of ['../demo.py','indicators/../demo.py','indicators/link.py','indicators/.env','/tmp/x.py'])
     assert.throws(() => readSource(dir,bad))
   writeFileSync(join(dir,path),'x'.repeat(1048577))

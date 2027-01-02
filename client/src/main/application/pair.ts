@@ -4,7 +4,7 @@ import { createServer, type Socket } from 'node:net'
 import { z } from 'zod'
 import { tools, version, type Tool, type Result } from '../../shared/application/contract'
 import type { PairState, Request } from '../../shared/application/bridge'
-import { directory, limit, receive } from '../../shared/application/socket'
+import { directory, endpoint, limit, receive, windowsAcl } from '../../shared/application/socket'
 
 const hello = z.strictObject({ version: z.literal(version), token: z.uuid() })
 const invoke = z.strictObject({ name: z.enum(Object.keys(tools) as [Tool, ...Tool[]]), args: z.unknown(), protocol: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() })
@@ -15,8 +15,9 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
   const profile = randomUUID()
   const token = randomUUID()
   const dir = directory(profile)
+  const pipe = process.platform === 'win32' ? randomUUID() : undefined
   const state: PairState = { profile, connected: false, locate: false, open: false, annotate: false, indicators: false,
-    reports: false, disk: false, draft: false, diagnostics: false, expires: Date.now() + lifetime, recent: [] }
+    reports: false, disk: false, draft: false, diagnostics: false, write: false, execute: false, expires: Date.now() + lifetime, recent: [] }
   const peers = new Set<Socket>()
   let closed = false
   let busy = false
@@ -32,6 +33,7 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
     })
     socket.setTimeout(timeout, () => socket.destroy())
     receive(socket, 4096, frame => {
+      if (!expiry) return void socket.destroy()
       if (closed || Date.now() >= state.expires) return close()
       if (socket !== client) {
         const auth = hello.safeParse(frame)
@@ -39,7 +41,7 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
         client = socket
         state.connected = true
         socket.setTimeout(0)
-        rmSync(dir + '/ticket', { force: true })
+        try { rmSync(dir + '/ticket') } catch { return close() }
         notify(state)
         socket.write('{"paired":true}\n')
         return
@@ -56,7 +58,7 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
     const start = Date.now()
     const tool = tools[name]
     const parsed = tool.input.safeParse(raw)
-    function send(result: unknown, outcome: string) {
+    function send(result: unknown, outcome: string, reference = '') {
       if (closed || Date.now() >= state.expires) return close()
       let line = JSON.stringify(result)
       if (Buffer.byteLength(line) > limit) {
@@ -64,7 +66,7 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
         line = JSON.stringify(failure(outcome))
       }
       state.recent = [...state.recent.slice(-15), [name, outcome, Date.now() - start + 'ms',
-        Buffer.byteLength(line) + 'B'].join(' ')]
+        Buffer.byteLength(line) + 'B', reference].filter(Boolean).join(' ')]
       notify(state)
       client?.write(line + '\n')
     }
@@ -79,6 +81,8 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
       if (receipt.args !== key) return reject('REQUEST_CONFLICT')
       return send(receipt.reply, 'REPLAY')
     }
+    if (name === 'workspace_patch' && 'action' in args && args.action === 'apply' && !state.write)
+      return reject('PERMISSION_DENIED')
     if (name === 'study_locate' && !state.reports) return reject('PERMISSION_DENIED')
     if (permission !== 'read' && !state[permission]) return reject('PERMISSION_DENIED')
     if (requestId && receipts.size >= 1024) return reject('LIMIT_EXCEEDED')
@@ -94,13 +98,15 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
       const data = tool.output.parse(result.data)
       if ('permissions' in data) {
         data.permissions = ['read']
-        for (const key of ['locate','open','annotate','indicators','reports','disk','draft','diagnostics'] as const)
+        for (const key of ['locate','open','annotate','indicators','reports','disk','draft','diagnostics','write','execute'] as const)
           if (state[key]) data.permissions.push(key)
       }
       const reply = { ok: true, data, requestId: result.requestId }
       if (permission === 'locate' || permission === 'open') state[permission] = false
       if (requestId) receipts.set(requestId, { args: key, reply })
-      send(reply, 'OK')
+      const reference = 'runId' in data ? 'run ' + data.runId + ' ' + data.status
+        : 'changeId' in data ? 'copy ' + data.changeId + ' ' + data.phase : ''
+      send(reply, 'OK', reference)
     } catch {
       reject('TIMEOUT')
       close()
@@ -114,21 +120,25 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
     receipts.clear()
     server.close()
     for (const peer of peers) peer.destroy()
-    rmSync(dir, { recursive: true, force: true })
+    // A locked ticket must never prevent revocation or stop job teardown.
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 2 }) }
+    catch { console.warn('Temporary MCP pairing cleanup failed') }
     notify(null)
   }
   mkdirSync(dir, { mode: 0o700 })
-  const expiry = setTimeout(close, lifetime)
+  let expiry: NodeJS.Timeout | undefined
   server.on('error', close)
-  server.listen(dir + '/bridge', () => {
+  async function publish() {
+    if (pipe) await windowsAcl(dir, true, pipe)
     if (closed) return
-    try {
-      writeFileSync(dir + '/ticket', JSON.stringify({ token, expires: state.expires }), { mode: 0o600, flag: 'wx' })
-      notify(state)
-    } catch { close() }
-  })
-  return { profile, close, grant(key: 'locate' | 'open' | 'annotate' | 'indicators' | 'reports' | 'disk' | 'draft' | 'diagnostics' = 'locate') {
-    if (closed || busy || state[key] || Date.now() >= state.expires) return false
+    state.expires = Date.now() + lifetime
+    expiry = setTimeout(close, lifetime)
+    writeFileSync(dir + '/ticket', JSON.stringify({ token, expires: state.expires, pipe }), { mode: 0o600, flag: 'wx' })
+    notify(state)
+  }
+  server.listen(endpoint(profile, pipe), () => { void publish().catch(close) })
+  return { profile, close, grant(key: 'locate' | 'open' | 'annotate' | 'indicators' | 'reports' | 'disk' | 'draft' | 'diagnostics' | 'write' | 'execute' = 'locate') {
+    if (!expiry || closed || busy || state[key] || Date.now() >= state.expires) return false
     state[key] = true
     notify(state)
     return true

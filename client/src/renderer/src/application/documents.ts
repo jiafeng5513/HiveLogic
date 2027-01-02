@@ -83,6 +83,13 @@ export class DocumentAccess {
     this.diskVersion = disk.version
   }
 
+  async editable(profile: string) {
+    const disk = await this.read(profile, 'workspace_read')
+    if (!('redacted' in disk) || disk.truncated || disk.redacted || !this.doc?.relative.startsWith('indicators/'))
+      throw new ApplicationError('PERMISSION_DENIED', '只允许完整、未脱敏的共享指标')
+    return { path: this.doc.relative, version: this.diskVersion }
+  }
+
   async read(profile: string, name: 'editor_context' | 'workspace_read' | 'diagnostics_list', path?: string, ref?: string) {
     const doc = this.doc
     const result = name === 'workspace_read' ? this.disk : name === 'editor_context' ? this.draft : this.diagnostics

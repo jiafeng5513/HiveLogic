@@ -5,9 +5,15 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { ListToolsRequestSchema, CallToolRequestSchema, type Tool as McpTool } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { version, tools, type Tool } from '../shared/application/contract'
-import { directory, limit, readTicket, receive } from '../shared/application/socket'
+import { limit, readTicket, receive } from '../shared/application/socket'
 
 const help: Record<Tool, string> = {
+  workspace_patch: 'Preview a unique exact find/replace on the shared disk indicator with version=diskVersion, then apply using changeId and original version with a NEW requestId. Only the temporary copy changes. Never touches editor or original.',
+  change_revert: 'Restore temporary copy by changeId and current applied version, with a new requestId. Does not affect the original.',
+  indicator_run: 'Run the approved fixed Demo SMA after applying the correction. Use changeId, chartRef, expectedRevision and closed snapshotRef from market_bars. Poll run_get for plotted result.',
+  study_run: 'Start the built-in long-only breakout study on a closed market_bars snapshot (at most 300 bars). Poll run_get for final report.',
+  run_get: 'Poll a runId for progress, bounded logs and report or SMA chart layer. Stop polling on succeeded, failed, cancelled or timed_out.',
+  run_cancel: 'Stop only this session run by runId and a new requestId. Poll run_get until terminal status.',
   app_context: 'Get activeChartRef and current permissions. No arguments.',
   chart_list: 'List mounted chart cells with market, active flag, chartRef and revision.',
   market_bars: 'Read loaded OHLCV by chartRef. UTC opening time in ms, [fromMs,toMs), closedOnly defaults true. Page with snapshotRef and cursor only. gapsBeforeMs lists bars after gaps.',
@@ -30,6 +36,7 @@ function schema(name: Tool): McpTool['inputSchema'] {
   // MCP requires an object at the root, including when two argument shapes are valid.
   if (source.anyOf) {
     const properties = Object.assign({}, ...source.anyOf.map(s => s.properties))
+    if (name === 'workspace_patch') properties.action = { type: 'string', enum: ['preview','apply'] }
     return { type: 'object', properties, anyOf: source.anyOf, additionalProperties: false }
   }
   return source as McpTool['inputSchema']
@@ -37,8 +44,8 @@ function schema(name: Tool): McpTool['inputSchema'] {
 
 async function main() {
   const profile = process.argv[2] === '--profile' ? process.argv[3] : ''
-  const token = readTicket(profile)
-  const socket = createConnection(directory(profile) + '/bridge')
+  const { token, path } = await readTicket(profile)
+  const socket = createConnection(path)
   const server = new Server({ name: 'hivelogic', version }, { capabilities: { tools: {} } })
   const transport = new StdioServerTransport()
   let protocol: string | undefined
@@ -58,7 +65,8 @@ async function main() {
     })
   }
   socket.on('error', () => socket.destroy())
-  socket.on('close', () => process.exit(0))
+  let paired = false
+  socket.on('close', () => process.exit(paired ? 0 : 1))
   receive(socket, limit, reply => {
     if (!pending) return void socket.destroy()
     const resolve = pending
@@ -70,6 +78,7 @@ async function main() {
   socket.setTimeout(5000, () => socket.destroy())
   await once(socket, 'connect')
   if (!(await exchange({ token, version })).paired) return void socket.destroy()
+  paired = true
   socket.setTimeout(0)
   server.onclose = () => socket.destroy()
   server.setRequestHandler(ListToolsRequestSchema, async () => ({

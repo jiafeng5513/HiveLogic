@@ -52,9 +52,9 @@ function fixture(t, grants = ['read', 'locate'], services = {}) {
   return { f, api, call, list, ref, take, locate, chart: cells[0] }
 }
 
-test('fifteen schemas export JSON, reject unknown fields, and do not expose chart internals', t => {
+test('twenty-one schemas export JSON, reject unknown fields, and do not expose chart internals', t => {
   const { call, ref } = fixture(t)
-  assert.equal(Object.keys(tools).length, 15)
+  assert.equal(Object.keys(tools).length, 21)
   for (const tool of Object.values(tools)) {
     assert.ok(z.toJSONSchema(tool.input))
     assert.ok(z.toJSONSchema(tool.output))

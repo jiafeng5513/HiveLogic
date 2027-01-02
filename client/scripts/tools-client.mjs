@@ -42,7 +42,6 @@ try {
     anchors: [{ timeMs: anchors[0].timeMs, price: 176 }, { timeMs: anchors[1].timeMs, price: 180 }] }]
   const result = await call('drawing_apply', { ...base, requestId: 'mark', drawings })
   assert.deepEqual(result.drawings.map(({kind,anchors}) => ({kind,anchors})), drawings)
-  await sleep(350)
   assert.equal((await call('drawing_clear', { ...base, taskId: 'b', requestId: 'other' })).removed, 0)
   assert.equal((await call('drawing_clear', { ...base, requestId: 'clear' })).removed, 2)
   assert.equal((await call('drawing_clear', { ...base, requestId: 'repeat' })).removed, 0)

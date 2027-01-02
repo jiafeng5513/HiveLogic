@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import McpPair from './McpPair.vue'
-const showBridge = import.meta.env.DEV && window.electron.process.platform === 'darwin'
+const showBridge = import.meta.env.DEV && ['darwin', 'win32'].includes(window.electron.process.platform)
 import { showProblems } from '../composables/problemNavigation'
 import { counts, problems } from '../stores/problems'
 import { languageStatus, retryLanguage } from '../stores/language'
