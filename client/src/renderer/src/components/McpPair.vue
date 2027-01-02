@@ -33,7 +33,7 @@ const stop = bridge.listen(next => {
     }
     selected.value = []
     if (next) session = openApplication(['read', 'locate', 'open', 'annotate', 'indicators',
-      'reports', 'disk', 'draft', 'diagnostics'])
+      'reports', 'disk', 'draft', 'diagnostics', 'write', 'execute'])
     starting.value = false
   }
   state.value = next
@@ -81,14 +81,14 @@ onUnmounted(() => { reset(); stop() })
 </script>
 
 <template>
-  <button class="entry" data-mcp="open" @click="show">MCP · {{ !state ? '关闭' : state.open || state.annotate || state.locate ? '可操作' : state.connected ? '只读' : '等待配对' }}</button>
+  <button class="entry" data-mcp="open" @click="show">MCP · {{ !state ? '关闭' : state.write || state.execute || state.open || state.annotate || state.locate ? '可操作' : state.connected ? '只读' : '等待配对' }}</button>
   <Teleport to="body">
     <dialog ref="panel" aria-label="HiveLogic 本机配对">
       <h3>HiveLogic · 本机 MCP 配对</h3>
       <p>工作区 {{ workspaceStore.state.current?.path.split(/[\\/]/).pop() }} · 当前窗口所有已加载图格和行情</p>
       <p>同一系统账户的其他进程也可能读取配对文件。请仅在可信设备上开启。配对不验证对方是否为 Codex。</p>
       <template v-if="state">
-        <p>{{ state.connected ? '已连接' : '等待连接' }} · {{ state.open || state.annotate || state.locate ? '已授权操作' : '只读' }} · {{ new Date(state.expires).toLocaleTimeString() }} 到期</p>
+        <p>{{ state.connected ? '已连接' : '等待连接' }} · {{ state.write || state.execute || state.open || state.annotate || state.locate ? '已授权操作' : '只读' }} · {{ new Date(state.expires).toLocaleTimeString() }} 到期</p>
         <code>--profile {{ state.profile }}</code>
         <pre>{{ state.recent.join('\n') }}</pre>
         <button data-mcp="grant" :disabled="state.locate" @click="control('grant')">允许一次定位</button>
@@ -111,6 +111,13 @@ onUnmounted(() => { reset(); stop() })
           <button data-mcp="draft" :disabled="state.draft" @click="control('draft')">完整草稿</button>
           <button v-if="hasSelection" data-mcp="selection" :disabled="state.draft" @click="control('selection')">仅选区</button>
           <button data-mcp="diagnostics" :disabled="state.diagnostics" @click="control('diagnostics')">诊断与日志</button>
+        </fieldset>
+        <fieldset>
+          <legend>临时副本实验 · 仅限本次配对</legend>
+          <p>共享指标磁盘文件后可预览。允许写入后可多次修改、恢复临时副本，不覆盖原文件和草稿。</p>
+          <button data-mcp="write" :disabled="!state.disk || state.write" @click="control('write')">{{ state.write ? '已允许副本写入' : '允许写入临时副本' }}</button>
+          <p>使用本机 Python 权限执行预审的 Demo SMA 与固定突破策略。进程未沙箱化。最多 16 次，每次 300 根、15 秒。断开将停止作业并清除副本和结果。</p>
+          <button data-mcp="execute" :disabled="state.execute" @click="control('execute')">{{ state.execute ? '已允许固定脚本运行' : '允许本机运行两份预审脚本' }}</button>
         </fieldset>
         <p>断开时清除任务标注，保留新开的标签。已发送的内容无法撤回。</p>
         <button data-mcp="revoke" @click="control('revoke')">撤销并断开</button>

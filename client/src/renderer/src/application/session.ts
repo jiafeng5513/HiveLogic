@@ -21,6 +21,7 @@ type Binding = {
   host: ChartHostApi
   chart: Chart
   info: ChartInfo
+  results: Map<string, { painted: Promise<boolean>; remove(): void }>
   layers: Map<string, { remove(): boolean; count: number }[]>
   expired: boolean
   dispose(): void
@@ -71,8 +72,10 @@ export class ApplicationSession {
         try { layer.remove() } catch { /* host already destroyed */ }
       }
       binding.layers.clear()
+      for (const item of binding.results.values()) item.remove()
+      binding.results.clear()
     }
-    const binding: Binding = { host, chart, info, layers: new Map(), expired: false, dispose() {
+    const binding: Binding = { host, chart, info, results: new Map(), layers: new Map(), expired: false, dispose() {
       expire()
       chart.off('symbolChange', expire)
       chart.off('timeframeChange', expire)
@@ -136,6 +139,20 @@ export class ApplicationSession {
       return binding
     }
     throw new ApplicationError('STALE_REF', '图格已关闭或变更，请重新查询')
+  }
+
+  labTarget(target: {chartRef: string; expectedRevision: number; snapshotRef: string}) {
+    const binding = this.resolve(target.chartRef)
+    const page = this.snapshots.page(target.snapshotRef)
+    if (page.chartRef !== target.chartRef || binding.info.revision !== target.expectedRevision ||
+        page.revision !== target.expectedRevision)
+      throw new ApplicationError('VERSION_CONFLICT', '快照与目标图格不匹配')
+    const bars = new Map(binding.chart.getData().map(b => [normalizeBarTime(b.time), b]))
+    for (const row of page.bars) {
+      const actual = bars.get(row.time)
+      if (!actual || !sameBar(actual, row)) throw new ApplicationError('DATA_CHANGED', '行情已变化，请重新取样')
+    }
+    return { binding, page }
   }
 
   identify(chart: Chart) {

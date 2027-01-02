@@ -18,7 +18,7 @@ const bar = z.strictObject({
   time: ms, open: z.number(), high: z.number(), low: z.number(), close: z.number(),
   volume: z.number().nonnegative(), closed: z.boolean()
 })
-const permission = z.enum(['read','locate','open','annotate','indicators','reports','disk','draft','diagnostics'])
+const permission = z.enum(['read','locate','open','annotate','indicators','reports','disk','draft','diagnostics','write','execute'])
 const anchor = z.strictObject({ timeMs: ms, price: z.number().positive() })
 const drawing = z.strictObject({ kind: z.enum(['line','rectangle']), anchors: z.array(anchor).length(2) })
 const write = { chartRef: ref, expectedRevision: revision, taskId: ref, requestId: ref }
@@ -49,7 +49,45 @@ const textSource = {
   text: z.string().max(16384), truncated: z.boolean(), redacted: z.boolean()
 }
 const selectedPath = z.strictObject({ path: z.string().min(1).max(512).optional() })
+const mutation = { requestId: ref }
+const target = { chartRef: ref, expectedRevision: revision, snapshotRef: ref }
+const change = z.strictObject({
+  changeId: ref, version: ref, path: z.string().max(512), scope: z.literal('isolated-copy'),
+  phase: z.enum(['preview','applied','reverted']), diff: z.string().optional(),
+  proposedVersion: ref.optional(), restoreVersion: ref.optional()
+})
+const run = z.strictObject({
+  runId: ref, requestId: ref, kind: z.enum(['indicator','study']),
+  status: z.enum(['queued','running','cancelling','cancelled','timed_out','failed','succeeded']),
+  ...target, started: ms, ended: ms.optional(), progress: ms, total: ms,
+  scriptVersion: ref, dataVersion: ref, python: ref.optional(), sdk: ref.optional(),
+  parameter: z.int(), logs: z.array(z.string().max(200)).max(12),
+  changeId: ref.optional(), last: z.number().optional(), timeMs: ms.optional(),
+  rendered: z.boolean().optional(), report: z.strictObject({
+    decisions: ms, fills: ms, equity: ref, firstSignalMs: ms.nullable(), firstFillMs: ms.nullable()
+  }).optional()
+})
 export const tools = {
+  workspace_patch: {
+    permission: 'disk',
+    input: z.union([
+      z.strictObject({ ...mutation, action: z.literal('preview'), version: ref,
+        find: z.string().min(1).max(2048), replace: z.string().max(2048) }),
+      z.strictObject({ ...mutation, action: z.literal('apply'), version: ref, changeId: ref })
+    ]), output: change
+  },
+  change_revert: {
+    permission: 'write', input: z.strictObject({ ...mutation, changeId: ref, version: ref }), output: change
+  },
+  indicator_run: {
+    permission: 'execute', input: z.strictObject({ ...mutation, ...target, changeId: ref,
+      length: z.int().min(1).max(100).default(20) }), output: run
+  },
+  study_run: {
+    permission: 'execute', input: z.strictObject({ ...mutation, ...target, period: z.int().min(1).max(50).default(3) }), output: run
+  },
+  run_get: { permission: 'execute', input: z.strictObject({ runId: ref }), output: run },
+  run_cancel: { permission: 'execute', input: z.strictObject({ ...mutation, runId: ref }), output: run },
   app_context: {
     permission: 'read', input: z.strictObject({}),
     output: z.strictObject({ version: z.literal(version), instanceId: ref, workspaceEpoch: revision, activeChartRef: ref.nullable(),

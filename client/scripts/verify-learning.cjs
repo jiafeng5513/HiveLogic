@@ -25,7 +25,7 @@ if (!process.versions.electron) {
     }
     const reading = process.argv.includes('--research') ? 'research' : process.argv.includes('--structure') ? 'structure' : process.argv.includes('--reading') ? 'reading' : null
     for (const phase of process.argv.includes('--center') ? ['center'] : exercises ? ['practice', 'reopen'] : reading ? [reading] : onboarding ? ['onboarding'] : lab ? ['lab'] : workbench ? ['workbench'] : ['read', 'resume']) {
-      const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, phase, ...process.argv.filter(arg => ['--breakout', '--pine', '--application', '--mcp', '--codex', '--cutoff', '--tools', '--context'].includes(arg))],
+      const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, phase, ...process.argv.filter(arg => ['--breakout', '--pine', '--application', '--mcp', '--codex', '--cutoff', '--tools', '--context', '--lab'].includes(arg))],
         { stdio: 'inherit', timeout: process.argv.includes('--codex') ? 610000 : reading || lab ? 240000 : 45000 })
       assert.equal(child.status, 0, phase)
       assert.ok(fs.existsSync(join(root, phase + '.passed')), phase + ' did not finish')
@@ -112,7 +112,12 @@ if (lab || phase === 'workbench') {
     }
   }
   fs.cpSync(book, copy, { recursive: true })
-  if (onboarding || process.argv.includes('--context')) {
+  if (process.argv.includes('--lab')) {
+    fs.mkdirSync(join(workspace, 'indicators'), {recursive:true})
+    const source = fs.readFileSync(resolve('../workspace/indicators/demo.py'),'utf8')
+    fs.writeFileSync(join(workspace,'indicators/broken.py'), source.replace('average = sma(', 'average = smx('))
+  }
+  if (onboarding || process.argv.includes('--context') || process.argv.includes('--lab')) {
     // app.getAppPath() is isolated too. Use the same Pyright entry point as development.
     const server = join(root, 'client/node_modules/pyright')
     fs.mkdirSync(server, { recursive: true })

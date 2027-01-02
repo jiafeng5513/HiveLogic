@@ -57,7 +57,7 @@ test('stdio discovery, single use, denied writes, grant, replay, redaction and d
       activeChartRef: 'a', permissions: ['read', 'locate'] } }
   })
   const client = await f.connect()
-  assert.deepEqual((await client.listTools()).tools.map(t => t.name), ['app_context','chart_list','market_bars','chart_open','drawing_apply','drawing_clear','indicator_list','indicator_values','study_list','study_query','study_locate','workspace_read','editor_context','diagnostics_list','chart_locate'])
+  assert.deepEqual((await client.listTools()).tools.map(t => t.name), ['workspace_patch','change_revert','indicator_run','study_run','run_get','run_cancel','app_context','chart_list','market_bars','chart_open','drawing_apply','drawing_clear','indicator_list','indicator_values','study_list','study_query','study_locate','workspace_read','editor_context','diagnostics_list','chart_locate'])
   assert.equal(existsSync(f.dir + '/ticket'), false)
   const retry = spawnSync(process.execPath, f.args, { encoding: 'utf8', timeout: 8000 })
   assert.equal(retry.status, 1)
@@ -73,6 +73,13 @@ test('stdio discovery, single use, denied writes, grant, replay, redaction and d
     ['study_locate', { ...report, chartRef: 'a', expectedRevision: 1, requestId: 'move', signalTimeMs: 10, target: 'signal' }],
     ['workspace_read', {}], ['editor_context', {}], ['diagnostics_list', {}]
   ]) assert.equal((await call(name, input)).error.code, 'PERMISSION_DENIED', name)
+  const patch = { requestId:'p', action:'preview', version:'v',find:'bad',replace:'good' }
+  const apply = { requestId:'a', action:'apply', version:'v',changeId:'x' }
+  const target = { requestId:'run', chartRef:'c', snapshotRef:'s', expectedRevision:1 }
+  for (const [name, args] of [['workspace_patch', patch], ['workspace_patch',apply],
+    ['change_revert',{requestId:'r',version:'v',changeId:'x'}], ['study_run',target],
+    ['indicator_run',{...target,changeId:'x'}],['run_get',{runId:'x'}],['run_cancel',{runId:'x',requestId:'q'}]])
+    assert.equal((await call(name,args)).error.code,'PERMISSION_DENIED',name)
   assert.ok(f.server.grant())
   assert.deepEqual((await call('app_context')).data.permissions, ['read', 'locate'])
   assert.ok((await call('chart_locate', args)).ok)
@@ -165,7 +172,7 @@ test('a leaked alias does not redeem a second client, even with the consumed tic
   await once(s, 'connect')
   s.write(JSON.stringify({ token: f.token, version: '0.1' }) + '\n')
   await once(s, 'close')
-  assert.equal((await client.listTools()).tools.length, 15)
+  assert.equal((await client.listTools()).tools.length, 21)
 })
 
 test('stale pairing files and unsafe permissions cannot revive an abandoned instance', async t => {
@@ -190,6 +197,26 @@ test('stale pairing files and unsafe permissions cannot revive an abandoned inst
     assert.equal(result.status, 1)
     assert.ok(!result.stdout && !result.stderr.includes(token) && !result.stderr.includes(dir))
   }
+})
+
+test('sharing disk does not grant copy writes, and copy writes cannot start Python', async t => {
+  const sent = []
+  const f = await setup(t, async ({name,args}) => {
+    sent.push(name)
+    return {ok:true,data:{changeId:'x',version:'v',scope:'isolated-copy',path:'indicators/a.py',
+      phase:args.action === 'preview' ? 'preview' : 'applied'}}
+  })
+  const client = await f.connect()
+  const call = async(name,args) => (await client.callTool({name,arguments:args})).structuredContent
+  const patch = {action:'apply',changeId:'x',version:'v',requestId:'app'}
+  const run = {chartRef:'a',expectedRevision:1,snapshotRef:'s',changeId:'x',length:20,requestId:'run'}
+  assert.ok(f.server.grant('disk'))
+  assert.ok((await call('workspace_patch',{action:'preview',find:'bad',replace:'ok',version:'v',requestId:'p'})).ok)
+  assert.equal((await call('workspace_patch',patch)).error.code,'PERMISSION_DENIED')
+  assert.ok(f.server.grant('write'))
+  assert.ok((await call('workspace_patch',patch)).ok)
+  assert.equal((await call('indicator_run',run)).error.code,'PERMISSION_DENIED')
+  assert.deepEqual(sent,['workspace_patch','workspace_patch'])
 })
 
 test('new tools cannot use a locate grant or cause side effects outside their own grants', async t => {

@@ -724,3 +724,76 @@ window.prepareContext = async real => {
   }
   return code.split(' ')[1]
 }
+
+// A real editor model, a private draft and a chart with a shifted time origin.
+window.prepareLab = async real => {
+  await wait('workspace', () => ws.state.indicators.some(i => i.name === 'broken.py') && ws.state.pythonStatus === 'running')
+  const id = tabs.openChartTab('BTCUSDT', {forceNew:true, focus:true})
+  const chart = await wait('lab chart', () => chartHosts.get(id)?.getActiveChart?.())
+  const start = Date.UTC(2024,0,1) + Math.floor(Math.random()*200)*86400000
+  const bars = Array.from({length:80},(_,i)=>{
+    const close = i === 60 || i === 79 ? 110 : 100
+    return {time:start+i*3600000,open:close,high:close+1,low:close-1,close,volume:5}
+  })
+  chart.setData(bars)
+  chart.fitContent()
+  let frames = 0, last = false
+  const register = chart.plugins.register.bind(chart.plugins)
+  chart.plugins.register = (p,...args) => {
+    if (pluginKey(p).includes('lab-sma-')) {
+      const render = p.plugin.render
+      p.plugin.render = (ctx,frame) => {
+        const scale = overlayScale(frame)
+        const line = ctx.lineTo
+        ctx.lineTo = function(x,y) {
+          if (Math.abs(x-scale.indexToX(79))<0.01 && Math.abs(y-scale.priceToY(101))<0.01) last = true
+          return line.call(this,x,y)
+        }
+        try { render(ctx,frame); frames++ } finally { ctx.lineTo = line }
+      }
+    }
+    return register(p,...args)
+  }
+  const path = ws.state.indicators.find(i=>i.name==='broken.py').path
+  ws.openEditorFile(path)
+  const model = await wait('lab model',()=>editor.getModel(Uri.file(path)))
+  const draft = model.getValue()+'\n# unsaved-probe\n'
+  model.setValue(draft)
+  const view = await wait('lab view',()=>editor.getEditors().find(e=>e.getModel()===model))
+  view.setPosition({lineNumber:4,column:2})
+  await wait('lab diagnostics',()=>byFile.get(path)?.some(p=>p.message.includes('smx')))
+  const ctl = name=>document.querySelector('[data-mcp="'+name+'"]')
+  ctl('open').click()
+  ctl('pair').click()
+  const code = await wait('lab pair',()=>ctl('grant')?.closest('dialog').querySelector('code').textContent)
+  const log = ctl('grant').closest('dialog').querySelector('pre')
+  let cancelled = false, restored = false
+  const trace = new MutationObserver(()=>{
+    const lines = log.textContent.split('\n')
+    cancelled ||= lines.some(line => /^run_get OK .* cancelled$/.test(line))
+    restored ||= lines.some(line => /^change_revert OK .* reverted$/.test(line))
+    console.log('[research] '+lines.at(-1))
+  })
+  trace.observe(log,{childList:true,characterData:true,subtree:true})
+  for(const name of ['disk','diagnostics','write','execute']){
+    ctl(name).click()
+    await wait('grant '+name,()=>ctl(name).disabled)
+  }
+  ctl('hide').click()
+  tabs.setActive(id)
+  window.editLab = ()=>model.setValue(draft+'# later')
+  window.mcpEvidence = async ()=>{
+    await wait('lab closed',()=>ctl('pair'))
+    trace.disconnect()
+    if(!cancelled || !restored) throw Error('missing run or recovery receipt '+JSON.stringify({cancelled,restored}))
+    if(!frames || !last || chart.plugins.list().some(p=>pluginKey(p).includes('lab-sma-')))
+      throw Error('lab layer '+JSON.stringify({frames,last}))
+    ws.openEditorFile(path)
+    const active = await wait('restore view',()=>editor.getEditors().find(e=>e.getModel()===model))
+    if(model.getValue() !== (real?draft:draft+'# later') || (real && active.getPosition().lineNumber!==4))
+      throw Error('draft or cursor changed')
+    console.log('[research] verified SMA final point, clean layers, original draft, frames '+frames)
+    return {typo:'smx',sma:101,rendered:true,cancelled,decisions:77,fills:2,equity:'999.000',restored}
+  }
+  return code.split(' ')[1]
+}

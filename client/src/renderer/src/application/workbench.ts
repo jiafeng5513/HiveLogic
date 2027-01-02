@@ -2,7 +2,7 @@ import { ReportAccess } from './reports'
 import { DocumentAccess } from './documents'
 import { tools, type Result, type Tool } from '../../../shared/application/contract'
 import type { Request } from '../../../shared/application/bridge'
-import { mountTaskLayer } from './taskLayer'
+import { mountSeries, mountTaskLayer } from './taskLayer'
 import { indicatorEvidence } from '../python/orchestrator'
 import { watch } from 'vue'
 import { ApplicationError, type Permission } from '../../../shared/application/contract'
@@ -43,13 +43,40 @@ export function openApplication(permissions: Permission[] = ['read']) {
   const reports = new ReportAccess(session, workspace.path)
   const documents = new DocumentAccess()
   let closed = false
-  async function dispatch({ name, args, profile, deadline }: Request): Promise<Result<Tool>> {
+  async function dispatch({ id, name, args, profile, deadline }: Request): Promise<Result<Tool>> {
     try {
       if (closed || !permissions.includes('read') || !permissions.includes(tools[name].permission) ||
           (name === 'study_locate' && !permissions.includes('reports')))
         throw new ApplicationError('PERMISSION_DENIED', '未授权')
       let data: unknown
       switch (name) {
+        case 'workspace_patch':
+        case 'change_revert':
+        case 'study_run':
+        case 'indicator_run':
+        case 'run_cancel':
+        case 'run_get': {
+          const doc = name === 'workspace_patch' || name === 'change_revert' || name === 'indicator_run'
+            ? await documents.editable(profile) : undefined
+          const page = name === 'indicator_run' || name === 'study_run'
+            ? session.labTarget(tools[name].input.parse(args)).page : undefined
+          if (closed || Date.now() >= deadline) throw new ApplicationError('STALE_REF', '授权已过期')
+          const result = await window.api.bridge.lab(id, profile, workspace!.path, doc?.path ?? '', doc?.version ?? '', page)
+          if (!result.ok) return result
+          data = result.data
+          if (name === 'run_get' && result.series && !closed) {
+            const run = tools.run_get.output.parse(data)
+            const { binding, page } = session.labTarget(run)
+            let layer = binding.results.get(run.runId)
+            if (!layer) {
+              layer = mountSeries(binding.chart, page.bars, result.series)
+              binding.results.set(run.runId, layer)
+            }
+            run.rendered = await layer.painted
+            data = run
+          }
+          break
+        }
         case 'drawing_apply': {
           if (Date.now() >= deadline) throw new ApplicationError('STALE_REF', '请求已过期')
           const batch: { frame?: Promise<boolean> } = {}

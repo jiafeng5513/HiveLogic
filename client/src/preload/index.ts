@@ -31,6 +31,7 @@ import {
 import type { Bridge, Request, PairState } from '../shared/application/bridge'
 
 const bridge: Bridge = {
+  lab: (...args) => ipcRenderer.invoke('hl:lab', ...args),
   readSource: (profile, root, path) => ipcRenderer.invoke('hl:source', profile, root, path),
   control: (action, profile) => ipcRenderer.invoke('hl:control', action, profile),
   listen(onState, run) {
