@@ -81,7 +81,7 @@ function showAbout(): void {
 
 /**
  * TradingView-style application menu:
- * - macOS: slim OS menu bar (HiveLogic / Window) — no business items, no Edit.
+ * - macOS needs native editing roles for Command shortcuts in text fields.
  * - Windows/Linux: no application menu (frameless + in-app chrome).
  */
 export function installAppMenu(): void {
@@ -106,6 +106,7 @@ export function installAppMenu(): void {
           { role: 'quit' }
         ]
       },
+      { role: 'editMenu' },
       {
         label: 'Window',
         submenu: [
@@ -122,4 +123,21 @@ export function installAppMenu(): void {
 
   // Win/Linux: content flush to top; no File/Edit shell menu.
   Menu.setApplicationMenu(null)
+}
+
+// Let the OS paste directly into the focused control, including password fields.
+// Custom context menus that prevent the DOM event keep their existing behavior.
+export function installTextMenu(win: BrowserWindow): void {
+  win.webContents.on('context-menu', (_event, params) => {
+    if (!params.isEditable) return
+    const { canCut, canCopy, canPaste, canSelectAll } = params.editFlags
+    const zh = app.getLocale().toLowerCase().startsWith('zh')
+    Menu.buildFromTemplate([
+      { role: 'cut', label: zh ? '剪切' : 'Cut', enabled: canCut },
+      { role: 'copy', label: zh ? '复制' : 'Copy', enabled: canCopy },
+      { role: 'paste', label: zh ? '粘贴' : 'Paste', enabled: canPaste },
+      { type: 'separator' },
+      { role: 'selectAll', label: zh ? '全选' : 'Select All', enabled: canSelectAll }
+    ]).popup({ window: win })
+  })
 }

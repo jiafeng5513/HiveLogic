@@ -876,3 +876,89 @@ window.prepareStability = async () => {
     }
   }
 }
+
+window.checkProviders = async () => {
+  await wait('ready', () => ws.state.current && tabs.state.workspacePath)
+  tabs.openSettingsTab()
+  const pane = await wait('settings',()=>[...document.querySelectorAll('.nav-title')].find(x=>x.textContent==='模型与供应商'))
+  pane.click()
+  const input = (selector,text) => {
+    const el = document.querySelector('.providers '+selector)
+    if (el.type === 'password') {
+      // Exercise the paste input path without touching the system clipboard.
+      el.focus()
+      el.setRangeText(text,0,el.value.length,'end')
+      el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertFromPaste',data:null}))
+    } else {
+      el.value = text
+      el.dispatchEvent(new Event('input',{bubbles:true}))
+    }
+  }
+  const click = async title => (await wait(title,()=>button(title))).click()
+  const state = () => window.api.models({op:'list'})
+  await wait('form',()=>document.querySelector('.providers form'))
+  // The first connection requires no custom name.
+  input('input[maxlength="128"]','test-model')
+  input('[type=password]','dummy-connection-only')
+  await click('保存连接')
+  await wait('saved provider visible',()=>document.querySelector('.providers .accounts strong')?.textContent === 'DeepSeek')
+  await click('验证并获取模型')
+  await wait('model list',()=>document.querySelector('.providers .account datalist option'))
+  if (document.querySelector('.providers [type=password]').value) throw Error('key not cleared')
+  await click('测试流式回答')
+  await wait('answer',async()=>(await state()).connections[0]?.check?.answer)
+  await click('测试工具往返')
+  await wait('tool check',async()=>(await state()).connections[0]?.check?.tools)
+  const select = document.querySelector('.providers > label:last-child select')
+  select.selectedIndex = 1
+  select.dispatchEvent(new Event('change',{bubbles:true}))
+  const success = await wait('default',async()=>{const s=await state();return s.defaults.tools && s})
+  if (JSON.stringify(success).includes('dummy-connection-only')) throw Error('credential exposure')
+  input('[type=password]','rotated-connection-only')
+  await click('更新密钥')
+  await wait('cleared',async()=>!(await state()).defaults.tools)
+  await click('停用连接')
+  await click('启用连接')
+  await click('＋ 添加供应商')
+  const provider = await wait('provider chooser',()=>document.querySelector('.providers .add select'))
+  provider.value = 'kimiCode'
+  provider.dispatchEvent(new Event('change',{bubbles:true}))
+  await wait('code origin',()=>document.querySelector('.providers').textContent.includes('https://api.kimi.com/coding/v1'))
+  input('[type=password]','mock-code')
+  await click('保存连接')
+  const headers = () => [...document.querySelectorAll('.providers .account-header')]
+  const open = i => headers()[i]?.getAttribute('aria-expanded') === 'true'
+  const visible = () => [...document.querySelectorAll('.providers .details')].filter(el => el.getClientRects().length)
+  await wait('second provider expanded',()=>headers().length === 2 && open(1) && !open(0))
+  if (visible().length !== 1 || visible()[0].previousElementSibling !== headers()[1]) throw Error('detached controls')
+  // Another caller in the same client completes verification while settings stay open.
+  const code = (await state()).connections[1]
+  await window.api.models({op:'probe',id:code.id,mode:'tools'})
+  await wait('live result',()=>headers()[1].innerText.includes('工具已验证') &&
+    visible()[0].querySelectorAll('.results span').length === 3 &&
+    [...visible()[0].querySelectorAll('.results span')].every(s=>s.innerText.includes('已通过')))
+  await wait('coding only', async()=>(await state()).connections[1]?.check?.tools)
+  await wait('coding default',()=>document.querySelectorAll('.providers > label select')[1].options.length === 2)
+  if ([...document.querySelectorAll('.providers > label select')].map(x=>x.options.length).join() !== '1,2,1')
+    throw Error('Kimi Code role mismatch')
+  await click('移除连接')
+  input('.account:nth-child(2) [type=password]', 'discard-on-close')
+  headers()[0].click()
+  await wait('switch to first',()=>open(0) && !open(1) && visible()[0]?.previousElementSibling === headers()[0])
+  if (visible()[0].querySelector('input[list]').value !== 'test-model' || button('确认从本机移除')) throw Error('shared row state')
+  headers()[0].click()
+  await wait('collapse all',()=>!visible().length && !open(0) && !open(1))
+  if (!select.getClientRects().length) throw Error('defaults hidden on collapse')
+  headers()[1].click()
+  await wait('reopen second',()=>open(1))
+  if (visible()[0].querySelector('[type=password]').value || button('确认从本机移除') ||
+      !headers()[1].innerText.includes('工具已验证')) throw Error('stale key, removal or status')
+  await click('移除连接')
+  await click('确认从本机移除')
+  await wait('only DeepSeek left',()=>headers().length === 1 && !visible().length && headers()[0].innerText.includes('DeepSeek'))
+  headers()[0].click()
+  await click('移除连接')
+  await click('确认从本机移除')
+  await wait('empty',async()=>!(await state()).connections.length)
+  return 'Providers OK · mock streaming and tool round trip, rotate, disable, remove · secure=' + success.secure
+}

@@ -1,3 +1,5 @@
+import { pathToFileURL } from 'node:url'
+import { installModels } from './agent'
 import { installBridge } from './application'
 import { addCourse, catalogue, extractExample, saveProgress, readCourseDirectory, readLesson, removeCourse, idOf } from './courses'
 import type { CourseRequest } from '../shared/courses'
@@ -66,7 +68,7 @@ import type {
   PythonDiscoverExistingRequest,
   PythonListVersionsRequest
 } from '../shared/ipc'
-import { installAppMenu } from './appMenu'
+import { installAppMenu, installTextMenu } from './appMenu'
 import appIconPath from '../../resources/icon.png?asset'
 
 const DEMO_INDICATOR = `"""Demo SMA — sample for the Python indicator runtime."""
@@ -294,6 +296,7 @@ function createWindow(): void {
 
   mainWindow.webContents.setBackgroundThrottling(false)
   const owner = mainWindow.webContents
+  installTextMenu(mainWindow)
   if (is.dev && ['darwin', 'win32'].includes(process.platform)) installBridge(owner, root => watchedIndicatorsDir === resolve(root, 'indicators'))
   // Electron cannot await beforeunload. Ask this window to drain its own
   // exercise queue before retrying the native close (including Cmd+Q).
@@ -384,6 +387,7 @@ function createWindow(): void {
   })
 
   const rendererUrl = process.env['ELECTRON_RENDERER_URL']
+  if (is.dev) installModels(owner, rendererUrl || pathToFileURL(join(__dirname, '../renderer/index.html')).href)
   broadcastAppLog('main', `is.dev=${is.dev} rendererUrl=${rendererUrl}`, 'info')
 
   if (is.dev && rendererUrl) {

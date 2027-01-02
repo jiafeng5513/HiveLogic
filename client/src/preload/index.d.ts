@@ -27,6 +27,8 @@ import type {
 } from '../shared/ipc'
 
 export type HiveLogicApi = {
+  onModelProbe: (listener: (state: import('../shared/agent/providers').State) => void) => () => void
+  models: import('../shared/agent/providers').ModelSettings
   bridge: import('../shared/application/bridge').Bridge
   onExerciseFlush: (flush: () => Promise<boolean>) => () => void
   language: (root: string, op: LanguageOperation) => Promise<LanguageResult>

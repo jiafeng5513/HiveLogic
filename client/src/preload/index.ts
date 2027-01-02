@@ -46,7 +46,22 @@ const bridge: Bridge = {
   }
 }
 
+type ModelListener = (state: import('../shared/agent/providers').State) => void
+const modelListeners = new Set<ModelListener>()
+const models: import('../shared/agent/providers').ModelSettings = async request => {
+  const state = await ipcRenderer.invoke('hl:models', request)
+  // A failed probe can also revoke previously verified capabilities.
+  if (request.op === 'probe') {
+    for (const listener of modelListeners) listener(state)
+  }
+  return state
+}
 const api = {
+  models,
+  onModelProbe(listener: ModelListener) {
+    modelListeners.add(listener)
+    return () => { modelListeners.delete(listener) }
+  },
   bridge,
   onExerciseFlush: (flush: () => Promise<boolean>) => {
     const listener = async () => {

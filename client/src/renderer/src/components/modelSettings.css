@@ -1,0 +1,11 @@
+a { color: var(--text-strong); text-underline-offset: 3px }
+h2 { font-size: 15px; font-weight: 600; margin: 0 0 10px; overflow-wrap: anywhere }
+p { color: var(--text-muted); margin: 8px 0 12px; overflow-wrap: anywhere }
+label,.row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px }
+label { justify-content: space-between }
+input,select,button { font: inherit; background: var(--bg-elevated); color: inherit; border: 1px solid var(--border-soft); border-radius: 5px; padding: 6px 10px; max-width: 100%; box-sizing: border-box }
+input,select { width: min(380px,100%) }
+button:not(:disabled) { cursor: pointer }
+button:not(:disabled):hover { border-color: var(--text-muted) }
+:disabled { opacity: .55 }
+[role=status] { color: var(--text-strong); min-height: 1.6em }

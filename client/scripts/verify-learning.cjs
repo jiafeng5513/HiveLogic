@@ -24,8 +24,8 @@ if (!process.versions.electron) {
       assert.equal(build.status, 0, 'build test renderer')
     }
     const reading = process.argv.includes('--research') ? 'research' : process.argv.includes('--structure') ? 'structure' : process.argv.includes('--reading') ? 'reading' : null
-    for (const phase of process.argv.includes('--center') ? ['center'] : exercises ? ['practice', 'reopen'] : reading ? [reading] : onboarding ? ['onboarding'] : lab ? ['lab'] : workbench ? ['workbench'] : ['read', 'resume']) {
-      const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, phase, ...process.argv.filter(arg => ['--breakout', '--pine', '--application', '--mcp', '--codex', '--cutoff', '--tools', '--context', '--lab', '--stability'].includes(arg))],
+    for (const phase of process.argv.includes('--center') ? ['center'] : exercises ? ['practice', 'reopen'] : reading ? [reading] : onboarding ? ['onboarding'] : lab ? ['lab'] : process.argv.includes('--providers') ? ['workbench','provider-reopen'] : workbench ? ['workbench'] : ['read', 'resume']) {
+      const child = require('node:child_process').spawnSync(require('electron'), [__filename, root, phase, ...process.argv.filter(arg => ['--breakout', '--pine', '--application', '--mcp', '--codex', '--cutoff', '--tools', '--context', '--lab', '--providers', '--stability'].includes(arg))],
         { stdio: 'inherit', timeout: process.argv.includes('--codex') ? 610000 : reading || lab || process.argv.includes('--stability') ? 240000 : 45000 })
       assert.equal(child.status, 0, phase)
       assert.ok(fs.existsSync(join(root, phase + '.passed')), phase + ' did not finish')
@@ -35,7 +35,9 @@ if (!process.versions.electron) {
 }
 
 const { app, session, dialog, shell } = require('electron')
-const [, , root, phase] = process.argv
+const [, , root, phaseName] = process.argv
+const recheck = phaseName === 'provider-reopen'
+const phase = recheck ? 'workbench' : phaseName
 const workspace = join(root, 'workspace')
 const otherWorkspace = join(root, 'other-workspace')
 const visual = ['center', 'reading', 'structure', 'research'].includes(phase)
@@ -56,7 +58,7 @@ const book = join(root, 'courses', id)
 const copy = join(workspace, 'courses', id)
 const profile = join(root, 'profile')
 for (const path of [workspace, otherWorkspace, profile, join(root, 'client')]) fs.mkdirSync(path, { recursive: true })
-if (phase !== 'resume' && phase !== 'reopen') {
+if (!recheck && phase !== 'resume' && phase !== 'reopen') {
   for (const dir of [workspace, otherWorkspace]) {
     fs.mkdirSync(join(dir, '.hivelogic'))
     for (const name of ['local.json', 'workspace.json']) fs.writeFileSync(join(dir, '.hivelogic', name), '{}')
@@ -97,6 +99,16 @@ process.env.HIVELOGIC_SDK_ROOT = root
 fs.writeFileSync(join(root, 'pyproject.toml'), '')
 delete process.env.HIVELOGIC_PYTHON
 delete process.env.ELECTRON_RENDERER_URL
+if (process.argv.includes('--providers')) {
+  process.env.ELECTRON_RENDERER_URL = require('node:url').pathToFileURL(join(root,'renderer','index.html')).href
+  const local = require('./provider-fixture.cjs')
+  const original = global.fetch
+  global.fetch = (url, init) => {
+    if (!String(url).startsWith('https:')) return original(url,init)
+    if (recheck && init.headers.Authorization !== 'Bearer restart-fixture') throw Error('credential mismatch')
+    return local(url,init)
+  }
+}
 if (lab || phase === 'workbench') {
   process.env.HIVELOGIC_SDK_ROOT = resolve('../sdk')
   process.env.HIVELOGIC_PYTHON_PORT = String(40000 + process.pid % 20000)
@@ -219,6 +231,52 @@ app.on('browser-window-created', (_, win) => {
             const cases = fs.readFileSync(join(root, 'cases.json'), 'utf8')
             console.log(await win.webContents.executeJavaScript('window.checkResearch(' + cases + ')'))
           }
+        } else if (process.argv.includes('--providers')) {
+          const js = code => win.webContents.executeJavaScript(code)
+          const file = join(profile,'model-connections.json')
+          if (!recheck) {
+            const { Menu } = require('electron')
+            if (process.platform === 'darwin') {
+              const items = Menu.getApplicationMenu().items.flatMap(item => item.submenu?.items ?? [])
+              assert.ok(items.some(item => item.role === 'paste'), 'macOS must register native paste')
+            }
+            const popup = Menu.prototype.popup
+            let paste
+            try {
+              Menu.prototype.popup = function() { paste = this.items.find(item => item.role === 'paste') }
+              win.webContents.emit('context-menu', {}, {isEditable:false})
+              assert.equal(paste, undefined)
+              win.webContents.emit('context-menu', {}, {isEditable:true, editFlags:{canPaste:true}})
+              assert.ok(paste?.enabled, 'editable field needs paste')
+            } finally { Menu.prototype.popup = popup }
+            console.log(await js('window.checkProviders()'))
+            const state = await js("window.api.models({op:'add',provider:'deepseek',name:'restart',key:'restart-fixture',model:'test-model'})")
+            assert.equal(state.error,undefined)
+            const id = JSON.stringify(state.connections[0].id)
+            const verified = await js("window.api.models({op:'probe',mode:'tools',id:" + id + "})")
+            assert.equal(verified.error,undefined)
+            const data = fs.readFileSync(file,'utf8')
+            if (state.secure) assert.deepEqual(JSON.parse(data).rows[0].check, verified.connections[0].check)
+            assert.ok(!data.includes('restart-fixture'))
+            assert.equal(JSON.parse(data).rows.length, Number(state.secure))
+          } else {
+            const state = await js("window.api.models({op:'list'})")
+            assert.equal(state.error,undefined)
+            assert.equal(state.connections.length,Number(state.secure))
+            if (state.secure) {
+              const id = JSON.stringify(state.connections[0].id)
+              const check = state.connections[0].check
+              assert.ok(check?.authenticated && check.answer && check.tools && check.at)
+              assert.deepEqual(check, JSON.parse(fs.readFileSync(file,'utf8')).rows[0].check)
+              const result = await js("window.api.models({op:'probe',mode:'answer',id:" + id + "})")
+              assert.ok(result.connections[0].check?.answer)
+              await js("window.api.models({op:'remove',id:" + id + "})")
+            }
+            const stored = JSON.parse(fs.readFileSync(file,'utf8'))
+            assert.deepEqual(stored.rows,[])
+            assert.deepEqual(stored.defaults,{})
+            console.log('Provider restart and cleanup OK')
+          }
         } else if (process.argv.includes('--stability')) {
           await require('./stability.cjs')(win, root)
         } else if (process.argv.includes('--mcp')) {
@@ -231,7 +289,7 @@ app.on('browser-window-created', (_, win) => {
           console.log(await win.webContents.executeJavaScript('window.checkBreakout()'))
         } else console.log(await win.webContents.executeJavaScript('window.checkWorkbench()'))
         if (!lab) assert.ok(!fs.readFileSync(join(workspace, 'indicators', 'demo.py'), 'utf8').includes('unsaved-probe'))
-        fs.writeFileSync(join(root, phase + '.passed'), '')
+        fs.writeFileSync(join(root, phaseName + '.passed'), '')
         win.destroy()
         app.quit()
         return

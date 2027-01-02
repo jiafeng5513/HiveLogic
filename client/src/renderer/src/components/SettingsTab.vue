@@ -5,6 +5,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { modes, saveSettings, setDelay } from '../stores/editorDocuments'
 import { dockLayout, locations, setPreference, type ViewKind } from '../stores/dockLayout'
 import { workspaceStore } from '../stores/workspace'
+import ModelSettings from './ModelSettings.vue'
 import ShortcutsPane from './ShortcutsPane.vue'
 import { formatShortcut } from '../stores/shortcuts'
 import type {
@@ -15,7 +16,7 @@ import type {
   PythonSdkProgressPayload
 } from '../../../shared/ipc'
 
-type SectionId = 'editor' | 'workspace' | 'python' | 'appearance' | 'shortcuts'
+type SectionId = 'models' | 'editor' | 'workspace' | 'python' | 'appearance' | 'shortcuts'
 type AddMode = 'new' | 'existing'
 type NewKind = 'venv' | 'conda' | 'uv'
 type ExistingKind = 'python' | 'venv' | 'conda' | 'uv'
@@ -23,6 +24,7 @@ type ExistingKind = 'python' | 'venv' | 'conda' | 'uv'
 const SECTIONS: { id: SectionId; title: string; hint: string }[] = [
   { id: 'workspace', title: '工作区', hint: '目录与视图打开位置' },
   { id: 'python', title: 'Python 环境', hint: '解释器与 hivelogic' },
+  ...(import.meta.env.DEV ? [{ id: 'models' as const, title: '模型与供应商', hint: '连接、测试与默认模型' }] : []),
   { id: 'editor', title: '编辑器', hint: '文件保存' },
   { id: 'appearance', title: '外观', hint: '即将提供' },
   { id: 'shortcuts', title: '快捷键', hint: '查看与修改' }
@@ -915,6 +917,7 @@ onUnmounted(() => {
         <p v-if="message && !progressRunning" class="msg">{{ message }}</p>
       </div>
 
+      <ModelSettings v-if="activeSection === 'models'" />
       <div v-show="activeSection === 'appearance'" class="pane-body">
         <p class="lead muted">主题与强调色即将提供。</p>
       </div>

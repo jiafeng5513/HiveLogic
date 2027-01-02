@@ -61,6 +61,6 @@
 | [计划 18](./implementation/18-交互式教材与教学工作台.md) | 交互式教材与教学工作台。已支持历史与模拟图表、进度、附件和创作预览，Mac 整机断网已通过，MacBook 触控板体验正常，待独立用户走查 |
 | [计划 19](./implementation/19-三册教材初学者体验优化.md) | 学习中心、分步练习和三册回归 |
 | [计划 20](./implementation/20-HiveLogic应用接口与MCP.md) | 20.1～20.6 已验收，见[双平台稳定性记录](./implementation/20.6-稳定性验收.md)和[21 个工具的开发者交接](./implementation/20.6-MCP开发者交接.md) |
-| [计划 21](./implementation/21-原生AI助手与研究技能.md) | 原生 AI 助手与研究技能，21.1～21.8 待实施 |
+| [计划 21](./implementation/21-原生AI助手与研究技能.md) | 原生 AI 助手与研究技能，[21.1 模型设置](./implementation/21.1-模型与供应商设置验收.md)已实测 DeepSeek 和 Kimi Code，Kimi 开放平台待验 |
 
 新文档：调研/边界进 `strategy/`；正在落地的共识、进度与子系统计划进 `implementation/`。交叉引用用相对路径。
