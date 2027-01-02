@@ -23,6 +23,7 @@ function show() {
   panel.value?.showModal()
 }
 const stop = bridge.listen(next => {
+  if (!next && starting.value) error.value = '无法建立本机配对，请检查本机通道和用户目录权限后重试。'
   if (!next || next.profile !== state.value?.profile) {
     session?.close()
     session = undefined
@@ -84,7 +85,7 @@ onUnmounted(() => { reset(); stop() })
   <Teleport to="body">
     <dialog ref="panel" aria-label="HiveLogic 本机配对">
       <h3>HiveLogic · 本机 MCP 配对</h3>
-      <p>工作区 {{ workspaceStore.state.current?.path.split('/').pop() }} · 当前窗口所有已加载图格和行情</p>
+      <p>工作区 {{ workspaceStore.state.current?.path.split(/[\\/]/).pop() }} · 当前窗口所有已加载图格和行情</p>
       <p>同一系统账户的其他进程也可能读取配对文件。请仅在可信设备上开启。配对不验证对方是否为 Codex。</p>
       <template v-if="state">
         <p>{{ state.connected ? '已连接' : '等待连接' }} · {{ state.open || state.annotate || state.locate ? '已授权操作' : '只读' }} · {{ new Date(state.expires).toLocaleTimeString() }} 到期</p>

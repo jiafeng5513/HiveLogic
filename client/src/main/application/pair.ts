@@ -4,7 +4,7 @@ import { createServer, type Socket } from 'node:net'
 import { z } from 'zod'
 import { tools, version, type Tool, type Result } from '../../shared/application/contract'
 import type { PairState, Request } from '../../shared/application/bridge'
-import { directory, limit, receive } from '../../shared/application/socket'
+import { directory, endpoint, limit, receive, windowsAcl } from '../../shared/application/socket'
 
 const hello = z.strictObject({ version: z.literal(version), token: z.uuid() })
 const invoke = z.strictObject({ name: z.enum(Object.keys(tools) as [Tool, ...Tool[]]), args: z.unknown(), protocol: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() })
@@ -15,6 +15,7 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
   const profile = randomUUID()
   const token = randomUUID()
   const dir = directory(profile)
+  const pipe = process.platform === 'win32' ? randomUUID() : undefined
   const state: PairState = { profile, connected: false, locate: false, open: false, annotate: false, indicators: false,
     reports: false, disk: false, draft: false, diagnostics: false, expires: Date.now() + lifetime, recent: [] }
   const peers = new Set<Socket>()
@@ -32,6 +33,7 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
     })
     socket.setTimeout(timeout, () => socket.destroy())
     receive(socket, 4096, frame => {
+      if (!expiry) return void socket.destroy()
       if (closed || Date.now() >= state.expires) return close()
       if (socket !== client) {
         const auth = hello.safeParse(frame)
@@ -39,7 +41,7 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
         client = socket
         state.connected = true
         socket.setTimeout(0)
-        rmSync(dir + '/ticket', { force: true })
+        try { rmSync(dir + '/ticket') } catch { return close() }
         notify(state)
         socket.write('{"paired":true}\n')
         return
@@ -118,17 +120,19 @@ export function pair(dispatch: (request: Request) => Promise<Result<Tool>>,
     notify(null)
   }
   mkdirSync(dir, { mode: 0o700 })
-  const expiry = setTimeout(close, lifetime)
+  let expiry: NodeJS.Timeout | undefined
   server.on('error', close)
-  server.listen(dir + '/bridge', () => {
+  async function publish() {
+    if (pipe) await windowsAcl(dir, true, pipe)
     if (closed) return
-    try {
-      writeFileSync(dir + '/ticket', JSON.stringify({ token, expires: state.expires }), { mode: 0o600, flag: 'wx' })
-      notify(state)
-    } catch { close() }
-  })
+    state.expires = Date.now() + lifetime
+    expiry = setTimeout(close, lifetime)
+    writeFileSync(dir + '/ticket', JSON.stringify({ token, expires: state.expires, pipe }), { mode: 0o600, flag: 'wx' })
+    notify(state)
+  }
+  server.listen(endpoint(profile, pipe), () => { void publish().catch(close) })
   return { profile, close, grant(key: 'locate' | 'open' | 'annotate' | 'indicators' | 'reports' | 'disk' | 'draft' | 'diagnostics' = 'locate') {
-    if (closed || busy || state[key] || Date.now() >= state.expires) return false
+    if (!expiry || closed || busy || state[key] || Date.now() >= state.expires) return false
     state[key] = true
     notify(state)
     return true

@@ -20,13 +20,21 @@ export function openApplication(permissions: Permission[] = ['read']) {
   const workspace = workspaceStore.state.current
   if (!workspace) throw new Error('请先打开工作区')
   if (!epochs.has(workspace)) epochs.set(workspace, ++workspaceEpoch)
+  // Mount happens synchronously in session.call. Capture only that call's
+  // frame, so a follow-up clear cannot overtake the first canvas paint.
+  let pending: { frame?: Promise<boolean> } | undefined
   const session = new ApplicationSession({
     open: market => {
       if (tabsStore.state.aliveChartIds.length >= tabsStore.MAX_ALIVE_CHARTS)
         throw new ApplicationError('LIMIT_EXCEEDED', '新开图表会挤出已挂载图表，请先关闭一个图表')
       return tabsStore.openChartTab(market.symbol, { ...market, forceNew: true, focus: true })
     },
-    mount: mountTaskLayer,
+    mount(chart, drawings) {
+      if (!pending) return mountTaskLayer(chart, drawings)
+      let painted!: (value: boolean) => void
+      pending.frame = new Promise(resolve => { painted = resolve })
+      return mountTaskLayer(chart, drawings, painted)
+    },
     evidence: indicatorEvidence,
     tabs: () => tabsStore.chartTabs.value,
     activeTab: () => tabsStore.state.activeTabId,
@@ -42,6 +50,18 @@ export function openApplication(permissions: Permission[] = ['read']) {
         throw new ApplicationError('PERMISSION_DENIED', '未授权')
       let data: unknown
       switch (name) {
+        case 'drawing_apply': {
+          if (Date.now() >= deadline) throw new ApplicationError('STALE_REF', '请求已过期')
+          const batch: { frame?: Promise<boolean> } = {}
+          pending = batch
+          let result
+          try { result = session.call(name, args) }
+          finally { pending = undefined }
+          // A replay or a rejected request did not mount a new layer.
+          if (result.ok && batch.frame && !await batch.frame)
+            throw new ApplicationError('STALE_REF', '图层已移除')
+          return result
+        }
         case 'market_bars': {
           const input = tools.market_bars.input.parse(args)
           if (!('snapshotRef' in input) || !input.snapshotRef.startsWith('report-')) return session.call(name, input)

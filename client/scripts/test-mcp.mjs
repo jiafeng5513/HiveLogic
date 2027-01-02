@@ -13,6 +13,9 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
 const bundle = await build({ entryPoints: ['src/main/application/pair.ts'], bundle: true, write: false,
   platform: 'node', format: 'esm' })
+const transport = await build({ entryPoints: ['src/shared/application/socket.ts'], bundle: true, write: false,
+  platform: 'node', format: 'esm' })
+const { directory, endpoint, windowsAcl, readTicket } = await import('data:text/javascript;base64,' + Buffer.from(transport.outputFiles[0].contents).toString('base64'))
 const { pair } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'))
 const out = mkdtempSync(join(tmpdir(), 'hl-mcp-test-'))
 after(() => rmSync(out, { recursive: true, force: true }))
@@ -28,9 +31,10 @@ async function setup(t, dispatch, lifetime, timeout) {
     else end()
   }, lifetime, timeout)
   t.after(server.close)
-  await started
-  const dir = '/tmp/hl-' + server.profile
-  const token = JSON.parse(readFileSync(dir + '/ticket', 'utf8')).token
+  await Promise.race([started, ended])
+  assert.ok(state, 'pairing failed before ready')
+  const dir = directory(server.profile)
+  const { token, pipe } = JSON.parse(readFileSync(dir + '/ticket', 'utf8'))
   const args = [entry, '--profile', server.profile]
   async function connect() {
     const client = new Client({ name: 'probe', version: '1' })
@@ -38,7 +42,7 @@ async function setup(t, dispatch, lifetime, timeout) {
     await client.connect(new StdioClientTransport({ command: process.execPath, args }))
     return client
   }
-  return { server, dir, token, connect, args, ended, state: () => state }
+  return { server, dir, path: endpoint(server.profile, pipe), token, connect, args, ended, state: () => state }
 }
 
 test('stdio discovery, single use, denied writes, grant, replay, redaction and disconnect', async t => {
@@ -55,7 +59,7 @@ test('stdio discovery, single use, denied writes, grant, replay, redaction and d
   const client = await f.connect()
   assert.deepEqual((await client.listTools()).tools.map(t => t.name), ['app_context','chart_list','market_bars','chart_open','drawing_apply','drawing_clear','indicator_list','indicator_values','study_list','study_query','study_locate','workspace_read','editor_context','diagnostics_list','chart_locate'])
   assert.equal(existsSync(f.dir + '/ticket'), false)
-  const retry = spawnSync(process.execPath, f.args, { encoding: 'utf8', timeout: 2500 })
+  const retry = spawnSync(process.execPath, f.args, { encoding: 'utf8', timeout: 8000 })
   assert.equal(retry.status, 1)
   assert.ok(!retry.stderr.includes(f.token) && !retry.stderr.includes(f.dir) && !retry.stdout)
   const call = (name, args = {}) => client.callTool({ name, arguments: args }).then(r => r.structuredContent)
@@ -82,10 +86,35 @@ test('stdio discovery, single use, denied writes, grant, replay, redaction and d
   assert.ok(!existsSync(f.dir))
 })
 
+if (process.platform === 'win32') test('Windows pipe grants only the current SID and disappears on revoke', async t => {
+  const f = await setup(t, async () => {})
+  assert.ok(f.path.startsWith('\\\\.\\pipe\\hivelogic-'))
+  assert.ok(!f.path.includes(f.server.profile) && !f.path.includes(f.token))
+  // Reopen after the provisioning handle was closed. Verify the actual listener,
+  // not the in-memory descriptor used when publishing the ticket.
+  const check = spawnSync(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+    ['-NoProfile', '-NonInteractive', '-Command', `
+      $ErrorActionPreference = 'Stop'
+      $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', $env:HL_TEST_PIPE, 'InOut')
+      try {
+        $pipe.Connect(1500)
+        $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        $rules = $pipe.GetAccessControl().GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+        if ($rules.Count -ne 1 -or $rules[0].IdentityReference -ne $sid -or $rules[0].AccessControlType -ne 'Allow') { exit 1 }
+      } finally { $pipe.Dispose() }
+    `], { env: { ...process.env, HL_TEST_PIPE: f.path.split('\\').at(-1) }, windowsHide: true, timeout: 8000 })
+  assert.equal(check.status, 0, check.stderr?.toString())
+  f.server.close()
+  await f.ended
+  assert.ok(!existsSync(f.dir))
+  const gone = createConnection(f.path)
+  await assert.rejects(once(gone, 'connect'), { code: 'ENOENT' })
+})
+
 test('wrong version, silent peer, explicit revocation and stale profile', async t => {
   const f = await setup(t, async () => {}, 5000, 100)
   for (const message of [{ token: f.token, version: '9' }, null]) {
-    const s = createConnection(f.dir + '/bridge')
+    const s = createConnection(f.path)
     await once(s, 'connect')
     if (message) s.write(JSON.stringify(message) + '\n')
     await once(s, 'close')
@@ -96,7 +125,7 @@ test('wrong version, silent peer, explicit revocation and stale profile', async 
   f.server.close()
   await closed
   assert.ok(!existsSync(f.dir))
-  assert.equal(spawnSync(process.execPath, f.args, { timeout: 2500 }).status, 1)
+  assert.equal(spawnSync(process.execPath, f.args, { timeout: 8000 }).status, 1)
 })
 
 test('expiry and stalled application dispose sockets', async t => {
@@ -132,23 +161,32 @@ test('cancelling an in-flight MCP request revokes the pairing', async t => {
 test('a leaked alias does not redeem a second client, even with the consumed ticket', async t => {
   const f = await setup(t, async () => {})
   const client = await f.connect()
-  const s = createConnection(f.dir + '/bridge')
+  const s = createConnection(f.path)
   await once(s, 'connect')
   s.write(JSON.stringify({ token: f.token, version: '0.1' }) + '\n')
   await once(s, 'close')
   assert.equal((await client.listTools()).tools.length, 15)
 })
 
-test('stale pairing files and unsafe permissions cannot revive an abandoned instance', t => {
+test('stale pairing files and unsafe permissions cannot revive an abandoned instance', async t => {
   const profile = randomUUID()
-  const dir = '/tmp/hl-' + profile
+  const dir = directory(profile)
   mkdirSync(dir, { mode: 0o700 })
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const token = randomUUID()
+  const pipe = process.platform === 'win32' ? randomUUID() : undefined
+  if (pipe) await windowsAcl(dir, true)
   for (const [mode, expires] of [[0o600, 0], [0o644, Date.now() + 60000], [0o600, Date.now() + 60000]]) {
     rmSync(dir + '/ticket', { force: true })
-    writeFileSync(dir + '/ticket', JSON.stringify({ token, expires }), { mode })
-    const result = spawnSync(process.execPath, [entry, '--profile', profile], { encoding: 'utf8', timeout: 2500 })
+    writeFileSync(dir + '/ticket', JSON.stringify({ token, expires, pipe }), { mode })
+    if (pipe && mode === 0o644) {
+      const grant = spawnSync(join(process.env.SystemRoot, 'System32', 'icacls.exe'),
+        [join(dir, 'ticket'), '/grant', '*S-1-1-0:R'], { windowsHide: true })
+      assert.equal(grant.status, 0)
+    }
+    if (!expires || mode === 0o644) await assert.rejects(readTicket(profile))
+    else assert.equal((await readTicket(profile)).token, token)
+    const result = spawnSync(process.execPath, [entry, '--profile', profile], { encoding: 'utf8', timeout: 8000 })
     assert.equal(result.status, 1)
     assert.ok(!result.stdout && !result.stderr.includes(token) && !result.stderr.includes(dir))
   }

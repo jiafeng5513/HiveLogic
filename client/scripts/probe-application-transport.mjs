@@ -31,9 +31,8 @@ async function client(path) {
 }
 
 async function probe() {
-  if (process.platform === 'win32') throw Error('Unix socket probe requires macOS or Linux')
-  const dir = await mkdtemp('/tmp/hl-app-')
-  const path = join(dir, 'probe.sock')
+  const dir = process.platform === 'win32' ? null : await mkdtemp('/tmp/hl-app-')
+  const path = dir ? join(dir, 'probe.sock') : '\\\\.\\pipe\\hl-probe-' + randomUUID()
   const token = randomUUID()
   let active
   let used = false
@@ -49,7 +48,7 @@ async function probe() {
   })
   let child
   try {
-    assert.equal((await stat(dir)).mode & 0o077, 0)
+    if (dir) assert.equal((await stat(dir)).mode & 0o077, 0)
     server.listen(path)
     await once(server, 'listening')
     child = spawn(process.execPath, [process.argv[1], '--client', path], {
@@ -62,12 +61,12 @@ async function probe() {
     active.destroy()
     assert.equal((await lines.next()).value, 'revoked')
     assert.equal((await done)[0], 0)
-    console.log('Unix socket OK: private directory, Node child, revoke, reject replay')
+    console.log(dir ? 'Unix socket' : 'Windows named pipe', 'OK: Node child, revoke, reject replay')
   } finally {
     if (child && child.exitCode === null) child.kill()
     active?.destroy()
     server.close()
-    await rm(dir, { force: true, recursive: true })
+    if (dir) await rm(dir, { force: true, recursive: true })
   }
 }
 

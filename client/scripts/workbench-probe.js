@@ -501,10 +501,13 @@ window.prepareMcp = async (cell, grant, cutoff) => {
   const shift = cell ? (50 + Math.floor(Math.random() * 300)) * 86400000 : 0
   const bars = breakoutBars().map(b => ({ ...b, time: b.time + shift }))
   target.setData(cutoff ? bars.slice(0, 61) : bars)
-  other.setData(breakoutBars().slice(0, 40))
+  const reference = breakoutBars().slice(0, 40)
+  other.setData(reference)
   host.activateCell(cell)
   target.setVisibleRange(bars[0].time, bars[12].time)
-  other.fitContent()
+  // Keep both ranges explicit. fitContent can move the left edge when the
+  // price axis settles at fractional display scaling on Windows.
+  other.setVisibleRange(reference[8].time, reference[20].time)
   await wait('offscreen', () => target.getVisibleTimeRange()?.to < bars[60].time && activeSource().cell === cell)
   await new Promise(resolve => setTimeout(resolve, 800))
   const untouched = JSON.stringify(other.getVisibleTimeRange())

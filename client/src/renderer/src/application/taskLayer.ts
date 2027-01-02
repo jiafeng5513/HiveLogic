@@ -3,7 +3,8 @@ import type { Output } from '../../../shared/application/contract'
 import { normalizeBarTime } from '../python/seriesCache'
 
 // Separate from native drawings, layout persistence and the user's undo stack.
-export function mountTaskLayer(chart: Chart, drawings: Output<'drawing_apply'>['drawings']) {
+export function mountTaskLayer(chart: Chart, drawings: Output<'drawing_apply'>['drawings'],
+  onFirstFrame?: (painted: boolean) => void) {
   const layer: ChartPlugin = { kind: 'overlay', plugin: {
     descriptor: { id: 'task-notes-' + crypto.randomUUID(), name: '任务标注', layer: 'overlay' },
     render(ctx, frame) {
@@ -35,12 +36,16 @@ export function mountTaskLayer(chart: Chart, drawings: Output<'drawing_apply'>['
         }
       }
       ctx.restore()
+      onFirstFrame?.(true)
+      onFirstFrame = undefined
     }
   } }
   chart.plugins.register(layer)
   if (!chart.plugins.list().includes(layer)) throw Error('任务图层未挂载')
   chart.requestRender()
   return () => {
+    onFirstFrame?.(false)
+    onFirstFrame = undefined
     if (!chart.plugins.list().includes(layer)) return false
     chart.plugins.unregister(pluginKey(layer))
     chart.requestRender()

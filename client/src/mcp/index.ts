@@ -5,7 +5,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { ListToolsRequestSchema, CallToolRequestSchema, type Tool as McpTool } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { version, tools, type Tool } from '../shared/application/contract'
-import { directory, limit, readTicket, receive } from '../shared/application/socket'
+import { limit, readTicket, receive } from '../shared/application/socket'
 
 const help: Record<Tool, string> = {
   app_context: 'Get activeChartRef and current permissions. No arguments.',
@@ -37,8 +37,8 @@ function schema(name: Tool): McpTool['inputSchema'] {
 
 async function main() {
   const profile = process.argv[2] === '--profile' ? process.argv[3] : ''
-  const token = readTicket(profile)
-  const socket = createConnection(directory(profile) + '/bridge')
+  const { token, path } = await readTicket(profile)
+  const socket = createConnection(path)
   const server = new Server({ name: 'hivelogic', version }, { capabilities: { tools: {} } })
   const transport = new StdioServerTransport()
   let protocol: string | undefined
@@ -58,7 +58,8 @@ async function main() {
     })
   }
   socket.on('error', () => socket.destroy())
-  socket.on('close', () => process.exit(0))
+  let paired = false
+  socket.on('close', () => process.exit(paired ? 0 : 1))
   receive(socket, limit, reply => {
     if (!pending) return void socket.destroy()
     const resolve = pending
@@ -70,6 +71,7 @@ async function main() {
   socket.setTimeout(5000, () => socket.destroy())
   await once(socket, 'connect')
   if (!(await exchange({ token, version })).paired) return void socket.destroy()
+  paired = true
   socket.setTimeout(0)
   server.onclose = () => socket.destroy()
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
