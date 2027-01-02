@@ -6,7 +6,7 @@
 
 | 想了解什么 | 从哪里开始 |
 | --- | --- |
-| 下一阶段如何让 Codex 操作 HiveLogic | [人与智能体共用的研究工作台](./strategy/6-人与智能体共用的研究工作台.md) → [计划 20 · 应用接口与 MCP](./implementation/20-HiveLogic应用接口与MCP.md) |
+| 外部 Codex 如何操作 HiveLogic | [人与智能体共用的研究工作台](./strategy/6-人与智能体共用的研究工作台.md) → [计划 20 · 应用接口与 MCP](./implementation/20-HiveLogic应用接口与MCP.md) |
 | 当前做到哪一步 | [总体规划](./implementation/02-总体规划.md)记录里程碑，[待办事项](./待办事项.md)跟踪尚未验收的工作 |
 | 接手编辑器和快捷键 | [计划 16 的修复与复验记录](./implementation/16-Python编辑器与语言智能服务.md#修复与复验记录)，再看更新后的人工检查清单 |
 | 编写和验证研究脚本 | [算法复用](./implementation/12-Python个人算法库与策略基础架构设计.md) → [SDK 声明](./implementation/15-Python%20SDK%20声明体系与开发体验重构.md) → [回测](./implementation/10-策略回测.md) |
@@ -34,7 +34,7 @@
 | [3-参考项目-*.md](./strategy/) | 各参考项目专文（含 [OpenBB](./strategy/3-参考项目-OpenBB.md)、[DeepSeek Harness](./strategy/3-参考项目-DeepSeekHarness.md)） |
 | [4-数据源和数据中台.md](./strategy/4-数据源和数据中台.md) | 数据域规划（待补） |
 | [5-智能体技术路线.md](./strategy/5-智能体技术路线.md) | 工作台 Copilot 的技术路线与早期调研 |
-| [人与智能体共用的研究工作台](./strategy/6-人与智能体共用的研究工作台.md) | AI 角色、授权、上下文、任务生命周期与 MCP 优先的开发顺序 |
+| [人与智能体共用的研究工作台](./strategy/6-人与智能体共用的研究工作台.md) | 统一助手、三个入口、上下文、记忆、用户技能与长期改进方向 |
 
 ## 实施（implementation）
 
@@ -61,5 +61,6 @@
 | [计划 18](./implementation/18-交互式教材与教学工作台.md) | 交互式教材与教学工作台。已支持历史与模拟图表、进度、附件和创作预览，Mac 整机断网已通过，MacBook 触控板体验正常，待独立用户走查 |
 | [计划 19](./implementation/19-三册教材初学者体验优化.md) | 学习中心、分步练习和三册回归 |
 | [计划 20](./implementation/20-HiveLogic应用接口与MCP.md) | 20.1～20.6 已验收，见[双平台稳定性记录](./implementation/20.6-稳定性验收.md)和[21 个工具的开发者交接](./implementation/20.6-MCP开发者交接.md) |
+| [计划 21](./implementation/21-原生AI助手与研究技能.md) | 原生 AI 助手与研究技能，21.1～21.8 待实施 |
 
 新文档：调研/边界进 `strategy/`；正在落地的共识、进度与子系统计划进 `implementation/`。交叉引用用相对路径。
