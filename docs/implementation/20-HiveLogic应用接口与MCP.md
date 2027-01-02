@@ -1,6 +1,6 @@
 # 计划 20 · HiveLogic Application API 与 MCP
 
-**2027-01-02 · 20.1～20.5 已验收，20.6 的 Windows 传输已完成。** 依据[战略共识](../strategy/6-人与智能体共用的研究工作台.md)。已确定应用接口独立建设、原生结构化调用优先、Codex 通过 MCP 先行验证。下文的目录、工具名、传输、限额和拆分是首版工程建议，按实测修订。[20.1 能力清单、架构决策与回归记录](./20.1-应用接口契约与验收.md)列出了已实现的入口。[20.2 配对与真实 Codex 验收](./20.2-MCP本地桥接与验收.md)记录了实测调用和复验命令。[20.3 图表操作与指标读取](./20.3-图表操作与指标读取验收.md)记录新增五个工具、权限边界与画布回读。[20.4 报告定位与上下文引用](./20.4-研究证据与上下文引用验收.md)记录报告查询、分别定位确认和成交、草稿与诊断授权。
+**2027-01-02 · 20.1～20.5 已验收，20.6 仅余项目负责人在 macOS 回归。** 依据[战略共识](../strategy/6-人与智能体共用的研究工作台.md)。已确定应用接口独立建设、原生结构化调用优先、Codex 通过 MCP 先行验证。下文的目录、工具名、传输、限额和拆分是首版工程建议，按实测修订。[20.1 能力清单、架构决策与回归记录](./20.1-应用接口契约与验收.md)列出了已实现的入口。[20.2 配对与真实 Codex 验收](./20.2-MCP本地桥接与验收.md)记录了实测调用和复验命令。[20.3 图表操作与指标读取](./20.3-图表操作与指标读取验收.md)记录新增五个工具、权限边界与画布回读。[20.4 报告定位与上下文引用](./20.4-研究证据与上下文引用验收.md)记录报告查询、分别定位确认和成交、草稿与诊断授权。
 
 ## 1. 交付目标
 
@@ -62,8 +62,8 @@ npm run build:mcp
 npm run test:mcp
 
 npm run verify:mcp
-npm run verify:mcp -- --codex
-npm run verify:mcp -- --codex --cutoff
+node scripts/verify-learning.cjs --workbench --mcp --codex
+node scripts/verify-learning.cjs --workbench --mcp --codex --cutoff
 ```
 
 实现时记录实测 Codex、Node、MCP SDK 和协商协议版本，按[Codex MCP 配置](https://developers.openai.com/codex/mcp/)、[MCP 传输规范](https://modelcontextprotocol.io/specification/latest/basic/transports)与[工具规范](https://modelcontextprotocol.io/specification/latest/server/tools)验证实际支持的交集。工具输入声明 schema，返回结构化结果并提供等价的简短文本摘要。协议错误与业务失败分别处理。日志和截图不得含配对秘密。
@@ -189,9 +189,11 @@ npm run verify:mcp -- --codex --cutoff
 ### 20.6　稳定性与交接
 
 - [x] Windows 命名管道、路径、授权与清理，见[20.6 Windows 传输与真实 Codex 验收](./20.6-Windows传输与Codex验收.md)。
-- [ ] 在 macOS 重跑本轮变更后的核心场景，单独记录平台结果。
-- [ ] 重复连接、切换图格和取消任务至少 20 轮。记录资源占用、残留监听、子进程、临时文件、调用延迟和响应体基线。停用后恢复原有功能，无遗留连接与跨任务状态。
-- [ ] 发布开发者联调指南、版本兼容表、可复制的任务与失败样例。整理原生 AI 可复用的工具、引用、授权及执行记录，按真实障碍确定计划 21 首批场景。
+- [ ] 由项目负责人在另一台 macOS 电脑重跑核心场景，在[20.6 稳定性验收](./20.6-稳定性验收.md)的回填区单独记录。
+- [x] 重复连接、切换图格和取消任务至少 20 轮。记录资源占用、残留监听、子进程、临时文件、调用延迟和响应体基线。停用后恢复原有功能，无遗留连接与跨任务状态。
+- [x] 发布开发者联调指南、版本兼容表、可复制的任务与失败样例。整理原生 AI 可复用的工具、引用、授权及执行记录，按真实障碍确定计划 21 首批场景。
+
+实施提交 `67a4b36`。Windows 连续 60 轮、926 次工具调用，详见[20.6 稳定性验收](./20.6-稳定性验收.md)。[开发者交接](./20.6-MCP开发者交接.md)收录版本、任务、失败复现与计划 21 场景。
 
 ## 7. 复验与记录
 
@@ -202,8 +204,10 @@ npm run verify:mcp -- --codex --cutoff
 | 协议联调 | `npm run test:mcp` | 真实 stdio 子进程接模拟应用端，检查发现、错误、取消及关闭，不启 Electron |
 | 应用联调 | `npm run verify:application` | 20.1 使用临时 Electron 工作区、内存调用者与独立图表观察器。20.2 另用 `npm run verify:mcp` 接入独立 MCP 客户端 |
 | 回归 | 现有 `npm run verify:breakout`、`npm run verify:pine`、`npm run verify:workbench` | 保留 GUI 单独可用的证据。涉及编辑器和教学时追加对应回归 |
-| 图表操作 | `npm run verify:tools`、`npm run verify:tools -- --codex` | 独立协议客户端、真实 Codex 及画布观察器 |
-| 报告与上下文 | `npm run verify:context`、`npm run verify:context -- --codex` | 原报告、确认与成交、磁盘与编辑器版本、选区及诊断 |
+| 图表操作 | `npm run verify:tools`、`node scripts/verify-learning.cjs --workbench --mcp --tools --codex` | 独立协议客户端、真实 Codex 及画布观察器 |
+| 报告与上下文 | `npm run verify:context`、`node scripts/verify-learning.cjs --workbench --mcp --context --codex` | 原报告、确认与成交、磁盘与编辑器版本、选区及诊断 |
+| 副本与执行 | `npm run verify:lab` | 预审脚本、图层、取消、恢复与冲突 |
+| 连续配对 | `npm run verify:stability` | 默认 20 轮，检查切格、跨会话拒绝、作业取消和资源释放 |
 | 真实用户路径 | Codex 对话及脱敏工具记录 | 执行第 1 节三条任务，禁止用脚本冒充真实模型验收 |
 
 遵循根目录 [AGENTS.md](../../AGENTS.md)。macOS 所有 Electron 命令从第一次启动就在沙箱外申请执行，构建、类型检查和不启动 Electron 的测试分开在沙箱内运行。为联调分配临时用户目录、工作区和通信端点。只复制必需样例，禁止写入日常工作区或变更全局配置。
@@ -217,6 +221,6 @@ npm run verify:mcp -- --codex --cutoff
 | 20.3 | 已通过 | [新开 ETHUSDT、任务图层、SMA 参数与数值、真实 Codex 回归](./20.3-图表操作与指标读取验收.md) |
 | 20.4 | 已通过 | [20.4 报告定位与上下文引用](./20.4-研究证据与上下文引用验收.md) |
 | 20.5 | 预审样例已通过 | [20.5 授权副本与运行验收](./20.5-授权副本与运行验收.md)，含取消、重跑和恢复 |
-| 20.6 | 部分完成 | [20.6 Windows 传输与真实 Codex 验收](./20.6-Windows传输与Codex验收.md)已通过，剩余 macOS 复测、稳定性和交接 |
+| 20.6 | 部分完成 | [20.6 Windows 传输与真实 Codex 验收](./20.6-Windows传输与Codex验收.md)、[20.6 稳定性验收](./20.6-稳定性验收.md)和[开发者交接](./20.6-MCP开发者交接.md)已通过，仅余 macOS 复测 |
 
-**第一组提交建议**　先用固定 80 根样本写图格身份、快照与精确定位测试。第二步提取现有 GUI 共享服务并跑回归。第三步打通本机只读桥接与授权，再允许定位。每一步能独立停用或回退。
+**下一步**　由项目负责人回填 macOS 结果。计划 21 的模型设置、图格问答、指标标注和报告查错入口见[开发者交接](./20.6-MCP开发者交接.md)。
